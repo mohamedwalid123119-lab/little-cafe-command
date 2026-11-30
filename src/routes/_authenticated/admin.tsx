@@ -25,6 +25,16 @@ type Tenant = {
   first_subscription_at?: string | null;
   latest_subscription?: { id: string; status: string; current_period_start: string | null; current_period_end: string | null; trial_ends_at: string | null; created_at: string; plan_name: string | null } | null;
 };
+type TenantMember = {
+  membership_id: string; user_id: string; email: string | null; display_name: string | null;
+  role: "owner" | "manager" | "cashier" | "barista" | "inventory_manager";
+  branch_id: string | null; branch_name: string | null; modules: string[]; is_active: boolean;
+  created_at: string; last_sign_in_at: string | null;
+};
+type TenantMemberDraft = {
+  membershipId: string; userId: string; email: string | null; displayName: string | null;
+  role: TenantMember["role"]; branchId: string | null; modules: string[]; isActive: boolean; reason: string;
+};
 type Subscription = {
   id: string; tenant_id: string; status: string; created_at: string;
   current_period_start: string | null; current_period_end: string | null;
@@ -151,6 +161,9 @@ function PlatformAdminPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
+  const [tenantMembers, setTenantMembers] = useState<TenantMember[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [memberDraft, setMemberDraft] = useState<TenantMemberDraft | null>(null);
   const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft | null>(null);
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -215,6 +228,15 @@ function PlatformAdminPage() {
     if (isPlatformAdmin) void loadDashboard();
     else setLoading(false);
   }, [isPlatformAdmin]);
+
+  useEffect(() => {
+    if (!selectedTenant?.id) {
+      setTenantMembers([]);
+      setMemberDraft(null);
+      return;
+    }
+    void loadTenantMembers(selectedTenant.id);
+  }, [selectedTenant?.id]);
 
   useEffect(() => {
     if (!isPlatformAdmin || tab !== "cafes") return;
@@ -361,6 +383,56 @@ function PlatformAdminPage() {
       await loadDashboard();
     }
     setSaving(false);
+  }
+
+  async function loadTenantMembers(tenantId: string) {
+    setMembersLoading(true);
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc("platform_admin_list_tenant_members", { _tenant_id: tenantId });
+    if (error) {
+      setErrorMessage(error.message);
+      setTenantMembers([]);
+    } else {
+      setTenantMembers((data ?? []) as TenantMember[]);
+    }
+    setMembersLoading(false);
+  }
+
+  function openMemberEditor(member: TenantMember) {
+    setMemberDraft({
+      membershipId: member.membership_id, userId: member.user_id,
+      email: member.email, displayName: member.display_name,
+      role: member.role, branchId: member.branch_id,
+      modules: [...(member.modules ?? [])], isActive: member.is_active, reason: "",
+    });
+    setErrorMessage("");
+    setSuccessMessage("");
+  }
+
+  async function saveTenantMember() {
+    if (!memberDraft || !selectedTenant) return;
+    if (memberDraft.reason.trim().length < 5) {
+      setErrorMessage(tr("اكتب سبب التعديل (5 أحرف على الأقل).", "Enter a reason (at least 5 characters)."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { error } = await rpc("platform_admin_update_tenant_member", {
+      _membership_id: memberDraft.membershipId,
+      _role: memberDraft.role,
+      _branch_id: memberDraft.branchId,
+      _modules: memberDraft.modules,
+      _is_active: memberDraft.isActive,
+      _reason: memberDraft.reason.trim(),
+    });
+    setSaving(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    setMemberDraft(null);
+    setSuccessMessage(tr("تم تحديث صلاحيات المستخدم وتسجيل العملية.", "User permissions updated and audited."));
+    await loadTenantMembers(selectedTenant.id);
   }
 
   async function startSupportSession() {
@@ -603,6 +675,64 @@ function PlatformAdminPage() {
                     <select value={supportDuration} onChange={e=>setSupportDuration(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="15">15 {tr("دقيقة", "minutes")}</option><option value="20">20 {tr("دقيقة", "minutes")}</option><option value="30">30 {tr("دقيقة", "minutes")}</option><option value="45">45 {tr("دقيقة", "minutes")}</option><option value="60">60 {tr("دقيقة", "minutes")}</option></select>
                     <Button onClick={()=>void startSupportSession()} disabled={saving || supportReason.trim().length < 5}>{tr("فتح نظام الكافيه", "Open cafe system")}</Button>
                   </div>
+                </CardContent>
+                <CardContent className="border-t space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">{tr("إدارة المستخدمين والصلاحيات", "Users & permissions")}</div>
+                      <p className="text-xs text-muted-foreground">{tr("إدارة عضويات هذا الكافيه دون تغيير هوية المستخدم أو الدخول بدلًا منه.", "Manage this cafe's memberships without impersonating the user.")}</p>
+                    </div>
+                    <Badge variant="outline">{tenantMembers.length} {tr("مستخدم", "users")}</Badge>
+                  </div>
+                  {membersLoading ? <LoadingLine text={tr("جارٍ تحميل المستخدمين...", "Loading users...")} /> : tenantMembers.length === 0 ? <Empty text={tr("لا يوجد مستخدمون مرتبطون بهذا الكافيه.", "No users are linked to this cafe.")} /> : (
+                    <div className="space-y-2">
+                      {tenantMembers.map((member) => (
+                        <div key={member.membership_id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                          <div className="min-w-0">
+                            <div className="font-medium">{member.display_name || member.email || member.user_id}</div>
+                            <div className="text-xs text-muted-foreground">{member.email || member.user_id} · {member.role} · {member.branch_name || tr("كل الفروع", "All branches")}</div>
+                            <div className="mt-1 flex flex-wrap gap-2 text-xs">
+                              <Badge variant={member.is_active ? "default" : "destructive"}>{member.is_active ? tr("نشط", "Active") : tr("معطل", "Disabled")}</Badge>
+                              <span className="text-muted-foreground">{tr("آخر دخول", "Last sign-in")}: {dateLabel(member.last_sign_in_at, locale)}</span>
+                            </div>
+                          </div>
+                          <Button size="sm" variant="outline" onClick={() => openMemberEditor(member)}><Pencil className="me-1 size-3" />{tr("تعديل الصلاحيات", "Edit permissions")}</Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {memberDraft && (
+                    <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                      <div className="font-medium">{tr("تعديل عضوية المستخدم", "Edit user membership")}: {memberDraft.displayName || memberDraft.email || memberDraft.userId}</div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="space-y-1 text-sm">{tr("الدور", "Role")}
+                          <select value={memberDraft.role} onChange={e => setMemberDraft({...memberDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
+                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="inventory_manager">Inventory manager</option>
+                          </select>
+                        </label>
+                        <label className="flex items-center gap-2 pt-6 text-sm">
+                          <input type="checkbox" checked={memberDraft.isActive} onChange={e=>setMemberDraft({...memberDraft,isActive:e.target.checked})} />
+                          {tr("حساب نشط", "Active membership")}
+                        </label>
+                      </div>
+                      <div>
+                        <div className="mb-2 text-sm font-medium">{tr("الوحدات المسموح بها", "Allowed modules")}</div>
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {PLAN_FEATURES.map(([key,label]) => (
+                            <label key={key} className="flex items-center gap-2 text-sm">
+                              <input type="checkbox" checked={memberDraft.modules.includes(key)} onChange={e=>setMemberDraft({...memberDraft,modules:e.target.checked ? [...memberDraft.modules,key] : memberDraft.modules.filter(item=>item!==key)})} />
+                              {tr(label, key.replaceAll("_"," "))}
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                      <Input value={memberDraft.reason} onChange={e=>setMemberDraft({...memberDraft,reason:e.target.value})} placeholder={tr("سبب التعديل (مطلوب)", "Reason for change (required)")} />
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button size="sm" variant="outline" onClick={()=>setMemberDraft(null)}>{tr("إلغاء", "Cancel")}</Button>
+                        <Button size="sm" onClick={()=>void saveTenantMember()} disabled={saving || memberDraft.reason.trim().length<5}><Save className="me-1 size-3" />{tr("حفظ الصلاحيات", "Save permissions")}</Button>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             )}
