@@ -30,6 +30,39 @@ function AppLayout() {
 
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const isArabic = language === "ar";
+  const { data: supportSession } = useQuery({
+    queryKey: ["active-support-session", user.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("platform_support_sessions")
+        .select("id, tenant_id, reason, expires_at")
+        .eq("actor_id", user.id)
+        .eq("access_mode", "operational")
+        .is("ended_at", null)
+        .gt("expires_at", new Date().toISOString())
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: 10000,
+  });
+
+  async function returnToPlatformAdmin() {
+    if (!supportSession) return;
+    const { error } = await supabase.rpc("platform_admin_end_support_session", {
+      _session_id: supportSession.id,
+      _reason: "closed_from_operational_support",
+    });
+    if (error) {
+      window.alert(error.message);
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
+    await queryClient.invalidateQueries({ queryKey: ["active-support-session", user.id] });
+    navigate({ to: "/admin", replace: true });
+  }
 
   const membership = memberships[0];
   const tenantId = membership?.tenant_id;
@@ -112,6 +145,17 @@ function AppLayout() {
       <AppSidebar items={localizedItems} onSignOut={signOut} />
 
       <SidebarInset>
+        {supportSession && (
+          <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/40 bg-amber-500/10 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-amber-700 dark:text-amber-300">وضع التشغيل الإداري — {tenantName || "كافيه العميل"}</p>
+              <p className="text-xs text-muted-foreground">تعمل بهويتك كسوبر أدمن. كل التعديلات تخضع لصلاحيات الجلسة وسجل التدقيق. تنتهي الجلسة تلقائيًا.</p>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => void returnToPlatformAdmin()}>
+              إنهاء الجلسة والعودة للسوبر أدمن
+            </Button>
+          </div>
+        )}
         <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b bg-background px-3">
           <SidebarTrigger />
 
