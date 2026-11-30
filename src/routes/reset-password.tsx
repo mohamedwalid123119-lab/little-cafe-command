@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { authService } from "@/lib/auth/service";
 import { friendlyError } from "@/lib/errors";
 
 export const Route = createFileRoute("/reset-password")({
@@ -39,7 +39,7 @@ function ResetPassword() {
 
     const isRecovery = window.location.hash.includes("type=recovery");
 
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = authService.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY" && active) {
         setReady(true);
       }
@@ -86,7 +86,7 @@ function ResetPassword() {
     setBusy(true);
 
     try {
-      const { error } = await supabase.auth.updateUser({ password });
+      const { error } = await authService.updateUser({ password });
 
       if (error) {
         throw error;
