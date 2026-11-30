@@ -56,7 +56,8 @@ TO authenticated
 USING (public.platform_admin_has_support_session(tenant_id));
 
 -- Preserve the existing FIFO stock-restoration and cancellation safeguards.
--- Only the authorization gate is extended to an active operational session.
+-- Operational support may bypass tenant membership and subscription write gates;
+-- order-state, cash-session, reason, and FIFO restoration checks remain enforced.
 create or replace function public.void_order(
   _order uuid,
   _reason text
@@ -87,17 +88,18 @@ begin
     raise exception 'الطلب غير موجود';
   end if;
 
-  if (
-    not public.platform_admin_has_operational_support_session(o.tenant_id)
-    and not exists (
-      select 1
-      from public.memberships
-      where tenant_id = o.tenant_id
-        and user_id = v_uid
-        and is_active
-        and role in ('owner', 'manager')
-    )
-  ) or not public.tenant_is_writable(o.tenant_id) then
+  if not public.platform_admin_has_operational_support_session(o.tenant_id)
+     and (
+       not exists (
+         select 1
+         from public.memberships
+         where tenant_id = o.tenant_id
+           and user_id = v_uid
+           and is_active
+           and role in ('owner', 'manager')
+       )
+       or not public.tenant_is_writable(o.tenant_id)
+     ) then
     raise exception 'إلغاء الطلبات متاح للمالك أو المدير فقط';
   end if;
 
