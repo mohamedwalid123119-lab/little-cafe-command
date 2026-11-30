@@ -565,10 +565,15 @@ AS $function$
       AND (m.role = 'owner' OR _module = ANY (coalesce(m.modules, public.role_default_modules(m.role))))
       AND NOT EXISTS (
         SELECT 1
-        FROM public.subscriptions s
-        JOIN public.subscription_plans p ON p.id = s.plan_id
-        WHERE s.tenant_id = _tenant
-          AND jsonb_typeof(p.features) = 'object'
+        FROM (
+          SELECT s.plan_id
+          FROM public.subscriptions s
+          WHERE s.tenant_id = _tenant
+          ORDER BY s.created_at DESC
+          LIMIT 1
+        ) current_subscription
+        JOIN public.subscription_plans p ON p.id = current_subscription.plan_id
+        WHERE jsonb_typeof(p.features) = 'object'
           AND p.features ? _module
           AND coalesce((p.features ->> _module)::boolean, true) = false
       )
