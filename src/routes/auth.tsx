@@ -154,6 +154,7 @@ function AuthPage() {
   const search = Route.useSearch();
 
   const [isRegister, setIsRegister] = useState(true);
+  const [isEmployeeLogin, setIsEmployeeLogin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [activeFaq, setActiveFaq] = useState<number | null>(0);
@@ -445,8 +446,25 @@ function AuthPage() {
               </p>
             </div>
 
-            <div className="space-y-3">
+            <div className="mb-4 rounded-xl border border-[#d6b45c]/30 bg-[#d6b45c]/5 p-3 text-center">
+              <p className="text-sm font-semibold text-white">موظف في كافيه مشترك في النظام؟</p>
               <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setIsRegister(false);
+                  setIsEmployeeLogin(true);
+                  openRegistration();
+                }}
+                className="mt-3 w-full border-[#d6b45c]/50 bg-transparent text-[#d6b45c] hover:bg-[#d6b45c]/10 hover:text-[#d6b45c]"
+              >
+                دخول الموظفين برقم الموبايل
+              </Button>
+            </div>
+
+            <div className="space-y-3">
+              {!isEmployeeLogin && <Button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleOAuth()}
@@ -458,26 +476,26 @@ function AuthPage() {
                   <span className="ml-2 text-lg font-black">G</span>
                 )}
                 المتابعة باستخدام Google
-              </Button>
+              </Button>}
 
             </div>
 
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-gray-700" />
-              <span className="text-xs text-gray-500">{isRegister ? "أو بالبريد الإلكتروني" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
+              <span className="text-xs text-gray-500">{isRegister ? "أو بالبريد الإلكتروني" : isEmployeeLogin ? "بيانات دخول الموظف" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
               <div className="h-px flex-1 bg-gray-700" />
             </div>
 
             <form onSubmit={submitEmail} className="space-y-4">
               <div className="space-y-2">
-                <Label className="text-gray-300">{isRegister ? "البريد الإلكتروني" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
+                <Label className="text-gray-300">{isRegister ? "البريد الإلكتروني" : isEmployeeLogin ? "رقم الموبايل المسجل لدى الكافيه" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
                 <Input
                   name="email"
                   type={isRegister ? "email" : "text"}
                   dir="ltr"
                   required
                   autoComplete={isRegister ? "email" : "username"}
-                  placeholder={isRegister ? "example@gmail.com" : "example@gmail.com أو 01012345678"}
+                  placeholder={isRegister ? "example@gmail.com" : isEmployeeLogin ? "01012345678" : "example@gmail.com أو 01012345678"}
                   className="border-gray-700 bg-[#0d0e0c] text-white"
                 />
               </div>
@@ -515,7 +533,10 @@ function AuthPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setIsRegister((value) => !value)}
+                onClick={() => {
+                  setIsRegister((value) => !value);
+                  setIsEmployeeLogin(false);
+                }}
                 className="mr-2 font-bold text-[#d6b45c] hover:underline"
               >
                 {isRegister ? "تسجيل الدخول" : "إنشاء حساب"}
