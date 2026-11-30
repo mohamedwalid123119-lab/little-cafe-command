@@ -35,6 +35,20 @@ import { authService } from "@/lib/auth/service";
 import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 
+const STAFF_LOGIN_DOMAIN = "login.cafeos.invalid";
+function normalizeEgyptianPhoneForLogin(value: string) {
+  let digits = value.replace(/\\D/g, "");
+  if (digits.startsWith("0020")) digits = digits.slice(2);
+  else if (digits.startsWith("0")) digits = "20" + digits.slice(1);
+  else if (!digits.startsWith("20")) digits = "20" + digits;
+  if (!/^20(10|11|12|15)\\d{8}$/.test(digits)) return null;
+  return digits;
+}
+function staffLoginEmail(value: string) {
+  const digits = normalizeEgyptianPhoneForLogin(value);
+  return digits ? `staff.${digits}@${STAFF_LOGIN_DOMAIN}` : null;
+}
+
 // Production callback target: never send deployed authentication flows to localhost.
 const APP_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
 
@@ -186,7 +200,7 @@ function AuthPage() {
     e.preventDefault();
 
     const form = new FormData(e.currentTarget);
-    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    const identifier = String(form.get("email") ?? "").trim();\n    const email = identifier.toLowerCase();
     const password = String(form.get("password") ?? "");
 
     if (!email || !password) {
@@ -439,13 +453,13 @@ function AuthPage() {
 
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-gray-700" />
-              <span className="text-xs text-gray-500">أو بالبريد الإلكتروني</span>
+              <span className="text-xs text-gray-500">{isRegister ? "أو بالبريد الإلكتروني" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
               <div className="h-px flex-1 bg-gray-700" />
             </div>
 
             <form onSubmit={submitEmail} className="space-y-4">
               <div className="space-y-2">
-                <Label className="text-gray-300">البريد الإلكتروني</Label>
+                <Label className="text-gray-300">{isRegister ? "البريد الإلكتروني" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
                 <Input
                   name="email"
                   type="email"
