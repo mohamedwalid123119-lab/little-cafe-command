@@ -343,6 +343,22 @@ END;
 $function$;
 
 
+-- Public plans are visible on signup; hidden/inactive plans remain visible to
+-- existing subscribers and platform administrators for account management.
+DROP POLICY IF EXISTS "plans readable" ON public.subscription_plans;
+CREATE POLICY "plans readable" ON public.subscription_plans
+  FOR SELECT TO authenticated
+  USING (
+    (is_active AND is_public)
+    OR public.has_role(auth.uid(), 'platform_admin'::public.app_role)
+    OR EXISTS (
+      SELECT 1
+      FROM public.subscriptions s
+      WHERE s.plan_id = subscription_plans.id
+        AND public.is_tenant_member(s.tenant_id)
+    )
+  );
+
 -- Tenant members can read a narrowly-scoped access state without receiving
 -- broad subscription-management privileges. This drives the in-app blocked banner.
 CREATE OR REPLACE FUNCTION public.get_my_tenant_access_state(_tenant uuid)
