@@ -25,6 +25,11 @@ type Tenant = {
   first_subscription_at?: string | null;
   latest_subscription?: { id: string; status: string; current_period_start: string | null; current_period_end: string | null; trial_ends_at: string | null; created_at: string; plan_name: string | null } | null;
 };
+type TenantProfileDraft = {
+  name: string; phone: string; city: string; currency: string; locale: string;
+  timezone: string; targetFoodCostPercent: string; vatPercent: string;
+  pricesIncludeVat: boolean; reason: string;
+};
 type TenantMember = {
   membership_id: string; user_id: string; email: string | null; display_name: string | null;
   role: "owner" | "manager" | "cashier" | "barista" | "inventory_manager";
@@ -164,6 +169,9 @@ function PlatformAdminPage() {
   const [tenantMembers, setTenantMembers] = useState<TenantMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
   const [memberDraft, setMemberDraft] = useState<TenantMemberDraft | null>(null);
+  const [profileDraft, setProfileDraft] = useState<TenantProfileDraft | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileEditing, setProfileEditing] = useState(false);
   const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft | null>(null);
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -228,6 +236,15 @@ function PlatformAdminPage() {
     if (isPlatformAdmin) void loadDashboard();
     else setLoading(false);
   }, [isPlatformAdmin]);
+
+  useEffect(() => {
+    if (!selectedTenant?.id) {
+      setProfileDraft(null);
+      setProfileEditing(false);
+      return;
+    }
+    void loadTenantProfile(selectedTenant.id);
+  }, [selectedTenant?.id]);
 
   useEffect(() => {
     if (!selectedTenant?.id) {
@@ -383,6 +400,64 @@ function PlatformAdminPage() {
       await loadDashboard();
     }
     setSaving(false);
+  }
+
+  async function loadTenantProfile(tenantId: string) {
+    setProfileLoading(true);
+    const { data, error } = await supabase.from("tenants")
+      .select("id,name,phone,city,currency,locale,timezone,target_food_cost_percent,vat_percent,prices_include_vat")
+      .eq("id", tenantId).maybeSingle();
+    if (error || !data) {
+      setErrorMessage(error?.message ?? tr("تعذر تحميل بيانات الكافيه.", "Could not load cafe profile."));
+      setProfileDraft(null);
+    } else {
+      const row = data as unknown as {
+        name: string; phone: string | null; city: string | null; currency: string;
+        locale: string; timezone: string; target_food_cost_percent: number;
+        vat_percent: number; prices_include_vat: boolean;
+      };
+      setProfileDraft({
+        name: row.name ?? "", phone: row.phone ?? "", city: row.city ?? "",
+        currency: row.currency ?? "EGP", locale: row.locale ?? "ar",
+        timezone: row.timezone ?? "Africa/Cairo",
+        targetFoodCostPercent: String(row.target_food_cost_percent ?? 30),
+        vatPercent: String(row.vat_percent ?? 0),
+        pricesIncludeVat: !!row.prices_include_vat, reason: "",
+      });
+    }
+    setProfileLoading(false);
+  }
+
+  async function saveTenantProfile() {
+    if (!selectedTenant || !profileDraft) return;
+    if (profileDraft.reason.trim().length < 5) {
+      setErrorMessage(tr("اكتب سبب التعديل (5 أحرف على الأقل).", "Enter a reason (at least 5 characters)."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { error } = await rpc("platform_admin_update_tenant_profile", {
+      _tenant_id: selectedTenant.id,
+      _name: profileDraft.name.trim(),
+      _phone: profileDraft.phone.trim() || null,
+      _city: profileDraft.city.trim() || null,
+      _currency: profileDraft.currency.trim().toUpperCase(),
+      _locale: profileDraft.locale,
+      _timezone: profileDraft.timezone.trim(),
+      _target_food_cost_percent: Number(profileDraft.targetFoodCostPercent),
+      _vat_percent: Number(profileDraft.vatPercent),
+      _prices_include_vat: profileDraft.pricesIncludeVat,
+      _reason: profileDraft.reason.trim(),
+    });
+    setSaving(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    setSelectedTenant({...selectedTenant,name:profileDraft.name.trim(),phone:profileDraft.phone.trim() || null,city:profileDraft.city.trim() || null});
+    setProfileEditing(false);
+    setSuccessMessage(tr("تم تحديث بيانات الكافيه وتسجيل القيم قبل وبعد.", "Cafe profile updated and before/after values audited."));
+    await Promise.all([loadTenantProfile(selectedTenant.id),loadTenantDirectory(directoryPage)]);
   }
 
   async function loadTenantMembers(tenantId: string) {
@@ -666,6 +741,30 @@ function PlatformAdminPage() {
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(selectedTenant.latest_subscription?.current_period_start ?? latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
                   <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(selectedTenant.latest_subscription?.current_period_end ?? selectedTenant.latest_subscription?.trial_ends_at ?? latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
                   {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
+                </CardContent>
+                <CardContent className="border-t space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div><div className="font-semibold">{tr("تعديل بيانات الكافيه", "Edit cafe profile")}</div><p className="text-xs text-muted-foreground">{tr("بيانات النشاط والعملة والضريبة وإعدادات التكلفة.", "Business details, currency, VAT and cost settings.")}</p></div>
+                    <Button size="sm" variant="outline" onClick={()=>setProfileEditing(!profileEditing)} disabled={profileLoading || !profileDraft}><Pencil className="me-1 size-3" />{profileEditing ? tr("إغلاق التعديل", "Close editor") : tr("تعديل البيانات", "Edit profile")}</Button>
+                  </div>
+                  {profileLoading && <LoadingLine text={tr("جارٍ تحميل بيانات الكافيه...", "Loading cafe profile...")} />}
+                  {profileEditing && profileDraft && (
+                    <div className="space-y-3 rounded-lg border p-3">
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <label className="space-y-1 text-sm">{tr("اسم الكافيه", "Cafe name")}<Input value={profileDraft.name} onChange={e=>setProfileDraft({...profileDraft,name:e.target.value})} /></label>
+                        <label className="space-y-1 text-sm">{tr("الهاتف", "Phone")}<Input value={profileDraft.phone} onChange={e=>setProfileDraft({...profileDraft,phone:e.target.value})} /></label>
+                        <label className="space-y-1 text-sm">{tr("المدينة", "City")}<Input value={profileDraft.city} onChange={e=>setProfileDraft({...profileDraft,city:e.target.value})} /></label>
+                        <label className="space-y-1 text-sm">{tr("العملة", "Currency")}<Input value={profileDraft.currency} maxLength={3} onChange={e=>setProfileDraft({...profileDraft,currency:e.target.value.toUpperCase()})} /></label>
+                        <label className="space-y-1 text-sm">{tr("لغة النظام", "System language")}<select value={profileDraft.locale} onChange={e=>setProfileDraft({...profileDraft,locale:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="ar">العربية</option><option value="en">English</option></select></label>
+                        <label className="space-y-1 text-sm">{tr("المنطقة الزمنية", "Timezone")}<Input value={profileDraft.timezone} onChange={e=>setProfileDraft({...profileDraft,timezone:e.target.value})} /></label>
+                        <label className="space-y-1 text-sm">{tr("الهدف المستهدف لتكلفة المواد %", "Target food cost %")}<Input inputMode="decimal" type="number" min="0" max="100" value={profileDraft.targetFoodCostPercent} onChange={e=>setProfileDraft({...profileDraft,targetFoodCostPercent:e.target.value})} /></label>
+                        <label className="space-y-1 text-sm">{tr("ضريبة القيمة المضافة %", "VAT %")}<Input inputMode="decimal" type="number" min="0" max="100" value={profileDraft.vatPercent} onChange={e=>setProfileDraft({...profileDraft,vatPercent:e.target.value})} /></label>
+                        <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={profileDraft.pricesIncludeVat} onChange={e=>setProfileDraft({...profileDraft,pricesIncludeVat:e.target.checked})} />{tr("أسعار البيع تشمل الضريبة", "Selling prices include VAT")}</label>
+                      </div>
+                      <Input value={profileDraft.reason} onChange={e=>setProfileDraft({...profileDraft,reason:e.target.value})} placeholder={tr("سبب التعديل (مطلوب)", "Reason for change (required)")} />
+                      <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={()=>setProfileEditing(false)}>{tr("إلغاء", "Cancel")}</Button><Button size="sm" onClick={()=>void saveTenantProfile()} disabled={saving || !profileDraft.name.trim() || profileDraft.reason.trim().length<5}><Save className="me-1 size-3" />{tr("حفظ بيانات الكافيه", "Save cafe profile")}</Button></div>
+                    </div>
+                  )}
                 </CardContent>
                 <CardContent className="border-t">
                   <div className="mb-2 font-semibold">{tr("جلسة دعم آمنة", "Secure support session")}</div>
