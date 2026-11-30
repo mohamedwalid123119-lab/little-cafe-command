@@ -30,6 +30,7 @@ type Subscription = {
   tenant: { name: string } | null;
   plan: { id: string; name_ar: string; price_egp: number; price_monthly_egp: number } | null;
 };
+type PlatformFeature = { id: string; feature_key: string; label_ar: string; is_active: boolean; sort_order: number };
 type Plan = {
   id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
   max_branches: number | null; max_users: number | null; max_products: number | null;
@@ -135,6 +136,7 @@ function PlatformAdminPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [featureCatalog, setFeatureCatalog] = useState<PlatformFeature[]>([]);
   const [activity, setActivity] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -155,7 +157,7 @@ function PlatformAdminPage() {
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
-    const [tenantResult, subscriptionResult, planResult, auditResult] = await Promise.all([
+    const [tenantResult, subscriptionResult, planResult, auditResult, featureResult] = await Promise.all([
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(500),
@@ -168,8 +170,9 @@ function PlatformAdminPage() {
       supabase.from("audit_logs")
         .select("id, action, summary, created_at")
         .is("tenant_id", null).order("created_at", { ascending: false }).limit(30),
+      supabase.from("platform_feature_catalog").select("id,feature_key,label_ar,is_active,sort_order").order("sort_order"),
     ]);
-    const firstError = tenantResult.error ?? subscriptionResult.error ?? planResult.error ?? auditResult.error;
+    const firstError = tenantResult.error ?? subscriptionResult.error ?? planResult.error ?? auditResult.error ?? featureResult.error;
     if (firstError) {
       setErrorMessage(firstError.message);
     } else {
@@ -177,6 +180,7 @@ function PlatformAdminPage() {
       setSubscriptions((subscriptionResult.data ?? []) as Subscription[]);
       setPlans((planResult.data ?? []) as Plan[]);
       setActivity((auditResult.data ?? []) as AuditEntry[]);
+      setFeatureCatalog((featureResult.data ?? []) as PlatformFeature[]);
     }
     setLoading(false);
   }
@@ -260,10 +264,10 @@ function PlatformAdminPage() {
       max_orders_per_month: plan.max_orders_per_month === null ? "" : String(plan.max_orders_per_month),
       trial_days: String(plan.trial_days), grace_period_days: String(plan.grace_period_days),
       features: Array.isArray(plan.features)
-        ? Object.fromEntries(PLAN_FEATURES.map(([key]) => [key, plan.features.includes(key)]))
+        ? Object.fromEntries((featureCatalog.length ? featureCatalog : PLAN_FEATURES.map(([key,label]) => ({feature_key:key,label_ar:label}))).map((feature) => [feature.feature_key, plan.features.includes(feature.feature_key)]))
         : (plan.features ?? {}), description: plan.description ?? "",
       is_active: plan.is_active, is_public: plan.is_public, sort_order: String(plan.sort_order),
-    } : { ...emptyPlanDraft, features: { ...emptyPlanDraft.features } });
+    } : { ...emptyPlanDraft, features: Object.fromEntries((featureCatalog.length ? featureCatalog : PLAN_FEATURES.map(([key]) => ({feature_key:key}))).map((feature) => [feature.feature_key, true])) });
     setSuccessMessage("");
   }
   async function loadAnalytics() {
@@ -685,7 +689,7 @@ function PlatformAdminPage() {
                     <label className="flex items-center gap-2"><input type="checkbox" checked={planDraft.is_active} onChange={e=>setPlanDraft({...planDraft,is_active:e.target.checked})} />{tr("الباقة مفعلة", "Plan active")}</label>
                     <label className="flex items-center gap-2"><input type="checkbox" checked={planDraft.is_public} onChange={e=>setPlanDraft({...planDraft,is_public:e.target.checked})} />{tr("تظهر في التسجيل", "Show on signup")}</label>
                   </div>
-                  <div><p className="mb-2 text-sm font-semibold">{tr("الميزات المتاحة", "Feature switches")}</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{PLAN_FEATURES.map(([key,label])=><label key={key} className="flex items-center gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={!!planDraft.features[key]} onChange={e=>setPlanDraft({...planDraft,features:{...planDraft.features,[key]:e.target.checked}})} />{ar ? label : key.replaceAll("_"," ")}</label>)}</div></div>
+                  <div><p className="mb-2 text-sm font-semibold">{tr("الميزات المتاحة", "Feature switches")}</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{(featureCatalog.length ? featureCatalog.filter((feature) => feature.is_active) : PLAN_FEATURES.map(([key,label]) => ({feature_key:key,label_ar:label}))).map((feature)=><label key={feature.feature_key} className="flex items-center gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={!!planDraft.features[feature.feature_key]} onChange={e=>setPlanDraft({...planDraft,features:{...planDraft.features,[feature.feature_key]:e.target.checked}})} />{ar ? feature.label_ar : feature.feature_key.replaceAll("_"," ")}</label>)}</div></div>
                   <div className="flex flex-wrap gap-2"><Button onClick={() => void savePlan()} disabled={saving || !planDraft.code.trim() || !planDraft.name_ar.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ الحفظ...", "Saving...") : tr("حفظ الباقة", "Save plan")}</Button><Button variant="outline" onClick={()=>setPlanDraft(null)}>{tr("إلغاء", "Cancel")}</Button></div>
                 </CardContent>
               </Card>
@@ -704,6 +708,7 @@ function PlatformAdminPage() {
             money={(value) => moneyLabel(value, locale)}
             tenants={tenants.map((tenant) => ({ id: tenant.id, name: tenant.name }))}
             plans={plans.map((plan) => ({ id: plan.id, name_ar: plan.name_ar }))}
+            onFeaturesChanged={() => void loadDashboard()}
           />
         )}
 
