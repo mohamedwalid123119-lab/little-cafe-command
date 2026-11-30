@@ -196,6 +196,7 @@ DECLARE
   v_end timestamptz;
   v_trial_end timestamptz;
   v_days integer;
+  v_trial_days integer;
 BEGIN
   IF v_actor IS NULL OR NOT EXISTS (
     SELECT 1 FROM public.user_roles
@@ -230,7 +231,7 @@ BEGIN
     RAISE EXCEPTION 'يجب اختيار باقة صالحة';
   END IF;
 
-  SELECT billing_period_days INTO v_days
+  SELECT billing_period_days, trial_days INTO v_days, v_trial_days
   FROM public.subscription_plans WHERE id = v_plan_id;
 
   v_days := coalesce(_billing_period_days, v_sub.billing_period_days, v_days, 30);
@@ -241,6 +242,9 @@ BEGIN
   v_start := coalesce(_period_start, v_sub.current_period_start, now());
   v_end := coalesce(_period_end, v_sub.current_period_end);
   v_trial_end := coalesce(_trial_ends_at, v_sub.trial_ends_at);
+  IF v_trial_end IS NULL AND v_status = 'trialing'::public.subscription_status THEN
+    v_trial_end := v_start + make_interval(days => coalesce(v_trial_days, 14));
+  END IF;
   IF v_end IS NULL AND v_status = 'active'::public.subscription_status THEN
     v_end := v_start + make_interval(days => v_days);
   END IF;
@@ -389,7 +393,7 @@ BEGIN
   LIMIT 1;
 
   IF NOT FOUND THEN
-    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+    RETURN NEW;
   END IF;
 
   IF TG_TABLE_NAME = 'branches' AND TG_OP = 'INSERT' THEN
@@ -408,7 +412,7 @@ BEGIN
       AND created_at >= date_trunc('month', now())
       AND created_at < date_trunc('month', now()) + interval '1 month';
   ELSE
-    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+    RETURN NEW;
   END IF;
 
   IF v_limit IS NOT NULL AND v_count >= v_limit THEN
