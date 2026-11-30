@@ -1445,6 +1445,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           description: string | null
+          discount_amount_egp: number
           due_at: string | null
           id: string
           invoice_number: string
@@ -1452,9 +1453,11 @@ export type Database = {
           payment_method: string | null
           period_end: string | null
           period_start: string | null
+          promotion_id: string | null
           reference: string | null
           status: string
           subscription_id: string | null
+          subtotal_egp: number
           tenant_id: string
           updated_at: string
         }
@@ -1463,6 +1466,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string | null
+          discount_amount_egp?: number
           due_at?: string | null
           id?: string
           invoice_number: string
@@ -1470,9 +1474,11 @@ export type Database = {
           payment_method?: string | null
           period_end?: string | null
           period_start?: string | null
+          promotion_id?: string | null
           reference?: string | null
           status?: string
           subscription_id?: string | null
+          subtotal_egp?: number
           tenant_id: string
           updated_at?: string
         }
@@ -1481,6 +1487,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string | null
+          discount_amount_egp?: number
           due_at?: string | null
           id?: string
           invoice_number?: string
@@ -1488,13 +1495,22 @@ export type Database = {
           payment_method?: string | null
           period_end?: string | null
           period_start?: string | null
+          promotion_id?: string | null
           reference?: string | null
           status?: string
           subscription_id?: string | null
+          subtotal_egp?: number
           tenant_id?: string
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "platform_billing_records_promotion_id_fkey"
+            columns: ["promotion_id"]
+            isOneToOne: false
+            referencedRelation: "platform_promotions"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "platform_billing_records_subscription_id_fkey"
             columns: ["subscription_id"]
@@ -2839,6 +2855,7 @@ export type Database = {
           _payment_method: string
           _period_end: string
           _period_start: string
+          _promotion_code?: string
           _record_id: string
           _reference: string
           _status: string
