@@ -36,7 +36,7 @@ import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 
 // Production callback target: never send deployed authentication flows to localhost.
-const APP_ORIGIN = "https://little-cafe-command.mohamedwalid123119.workers.dev";
+const APP_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
 
 
 export const Route = createFileRoute("/auth")({
