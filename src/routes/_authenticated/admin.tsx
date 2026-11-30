@@ -83,6 +83,7 @@ type PlatformAnalytics = {
   least_active: CafeAnalyticsRow[];
 };
 type AuditEntry = { id: string; action: string; summary: string | null; created_at: string };
+type OverviewSummary = { total: number; active: number; trial: number; attention: number; new_this_month: number; active_plans: number };
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
@@ -144,6 +145,7 @@ function PlatformAdminPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [featureCatalog, setFeatureCatalog] = useState<PlatformFeature[]>([]);
   const [activity, setActivity] = useState<AuditEntry[]>([]);
+  const [overviewSummary, setOverviewSummary] = useState<OverviewSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [search, setSearch] = useState("");
@@ -163,7 +165,7 @@ function PlatformAdminPage() {
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
-    const [tenantResult, subscriptionResult, planResult, auditResult, featureResult] = await Promise.all([
+    const [tenantResult, subscriptionResult, planResult, auditResult, featureResult, overviewResult] = await Promise.all([
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(1000),
@@ -177,8 +179,9 @@ function PlatformAdminPage() {
         .select("id, action, summary, created_at")
         .is("tenant_id", null).order("created_at", { ascending: false }).limit(30),
       supabase.from("platform_feature_catalog").select("id,feature_key,label_ar,is_active,sort_order").order("sort_order"),
+      supabase.rpc("platform_admin_overview_summary"),
     ]);
-    const firstError = tenantResult.error ?? subscriptionResult.error ?? planResult.error ?? auditResult.error ?? featureResult.error;
+    const firstError = tenantResult.error ?? subscriptionResult.error ?? planResult.error ?? auditResult.error ?? featureResult.error ?? overviewResult.error;
     if (firstError) {
       setErrorMessage(firstError.message);
     } else {
@@ -187,6 +190,7 @@ function PlatformAdminPage() {
       setPlans((planResult.data ?? []) as Plan[]);
       setActivity((auditResult.data ?? []) as AuditEntry[]);
       setFeatureCatalog((featureResult.data ?? []) as PlatformFeature[]);
+      setOverviewSummary((overviewResult.data ?? null) as unknown as OverviewSummary);
     }
     setLoading(false);
   }
@@ -231,20 +235,21 @@ function PlatformAdminPage() {
   }, [subscriptions]);
 
   const metrics = useMemo(() => ({
-    total: tenants.length,
-    active: tenants.filter((item) => item.status === "active").length,
-    trial: subscriptions.filter((item) => item.status === "trialing").length,
-    attention: subscriptions.filter((item) => ["past_due", "paused", "suspended", "expired"].includes(item.status)).length,
-    plans: plans.filter((item) => item.is_active).length,
-  }), [tenants, subscriptions, plans]);
+    total: overviewSummary?.total ?? tenants.length,
+    active: overviewSummary?.active ?? tenants.filter((item) => item.status === "active").length,
+    trial: overviewSummary?.trial ?? subscriptions.filter((item) => item.status === "trialing").length,
+    attention: overviewSummary?.attention ?? subscriptions.filter((item) => ["past_due", "paused", "suspended", "expired"].includes(item.status)).length,
+    plans: overviewSummary?.active_plans ?? plans.filter((item) => item.is_active).length,
+  }), [overviewSummary, tenants, subscriptions, plans]);
 
   const filteredTenants = directoryTenants;
 
-  const newTenants = useMemo(() => {
+  const fallbackNewTenants = useMemo(() => {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
     return tenants.filter((item) => new Date(item.created_at) >= start).length;
   }, [tenants]);
+  const newTenants = overviewSummary?.new_this_month ?? fallbackNewTenants;
 
   function dateInput(value: string | null | undefined) {
     if (!value) return "";
