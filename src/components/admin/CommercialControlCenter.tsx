@@ -50,16 +50,19 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
   const [featureDraft, setFeatureDraft] = useState({ id: "", feature_key: "", label_ar: "", description: "", category: "general", is_active: true, sort_order: "0" });
   const [expenseDraft, setExpenseDraft] = useState({ id: "", expense_date: "", category: "", description: "", vendor: "", amount_egp: "", payment_method: "cash", reference: "", is_recurring: false });
 
-  async function load() {
+  async function load(period = reportPeriod) {
     setLoading(true); setError("");
-    const [b, p, f, s, e] = await Promise.all([
+    const now = new Date();
+    const from = period === "all" ? undefined : new Date(now.getTime() - Number(period) * 86400000).toISOString();
+    const [b, p, f, s, e, summaryResult] = await Promise.all([
       supabase.from("platform_billing_records").select("id,invoice_number,tenant_id,subscription_id,amount_egp,subtotal_egp,discount_amount_egp,promotion_id,status,payment_method,reference,description,period_start,period_end,due_at,paid_at,created_at,tenant:tenants(name)").order("created_at", { ascending: false }).limit(1000),
       supabase.from("platform_promotions").select("*").order("created_at", { ascending: false }).limit(500),
       supabase.from("platform_feature_catalog").select("*").order("sort_order").limit(500),
       supabase.from("subscriptions").select("id,tenant_id,plan:subscription_plans(name_ar)").order("created_at", { ascending: false }).limit(1000),
       supabase.from("platform_expenses").select("*").order("expense_date", { ascending: false }).limit(1000),
+      supabase.rpc("platform_admin_financial_summary", { _from: from, _to: now.toISOString() }),
     ]);
-    const first = b.error ?? p.error ?? f.error ?? s.error ?? e.error;
+    const first = b.error ?? p.error ?? f.error ?? s.error ?? e.error ?? summaryResult.error;
     if (first) setError(first.message);
     else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); setSubscriptionOptions((s.data ?? []) as unknown as SubscriptionOption[]); setExpenses((e.data ?? []) as Expense[]); setFinancialSummary((summaryResult.data ?? null) as unknown as FinancialSummary); }
     setLoading(false);
