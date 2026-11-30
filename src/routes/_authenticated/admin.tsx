@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
   CheckCircle2, ChevronLeft, CreditCard, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
@@ -107,6 +107,7 @@ function statusTone(status: string): "default" | "secondary" | "destructive" | "
 
 function PlatformAdminPage() {
   const { isPlatformAdmin, user } = Route.useRouteContext();
+  const navigate = useNavigate();
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const ar = language === "ar";
   const locale = ar ? "ar-EG" : "en-US";
@@ -126,6 +127,8 @@ function PlatformAdminPage() {
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
+  const [supportReason, setSupportReason] = useState("");
+  const [supportDuration, setSupportDuration] = useState("20");
 
   async function loadDashboard() {
     setLoading(true);
@@ -252,6 +255,22 @@ function PlatformAdminPage() {
     }
     setSaving(false);
   }
+  async function startSupportSession() {
+    if (!selectedTenant || supportReason.trim().length < 5) return;
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { data, error } = await supabase.rpc("platform_admin_start_support_session", {
+      _tenant_id: selectedTenant.id,
+      _reason: supportReason.trim(),
+      _duration_minutes: Number(supportDuration),
+    });
+    setSaving(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    navigate({ to: "/support", search: { session: String(data) } });
+  }
+
   async function savePlan() {
     if (!planDraft) return;
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
@@ -465,6 +484,16 @@ function PlatformAdminPage() {
                   <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const first = [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]; const days = first ? daysBetween(first.created_at) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
                   <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
+                  {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
+                </CardContent>
+                <CardContent className="border-t">
+                  <div className="mb-2 font-semibold">{tr("جلسة دعم آمنة", "Secure support session")}</div>
+                  <p className="mb-3 text-xs text-muted-foreground">{tr("تفتح عرضًا للقراءة فقط لمدة محددة، مع تسجيل السبب ووقت الانتهاء. لا يتم الدخول بهوية صاحب الكافيه.", "Opens a time-limited read-only view with an audited reason and expiry. It does not impersonate the cafe owner.")}</p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input value={supportReason} onChange={e=>setSupportReason(e.target.value)} placeholder={tr("سبب الدخول للدعم (5 أحرف على الأقل)", "Support reason (at least 5 characters)")} className="min-w-0 flex-1" />
+                    <select value={supportDuration} onChange={e=>setSupportDuration(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="15">15 {tr("دقيقة", "minutes")}</option><option value="20">20 {tr("دقيقة", "minutes")}</option><option value="30">30 {tr("دقيقة", "minutes")}</option><option value="45">45 {tr("دقيقة", "minutes")}</option><option value="60">60 {tr("دقيقة", "minutes")}</option></select>
+                    <Button onClick={()=>void startSupportSession()} disabled={saving || supportReason.trim().length < 5}>{tr("فتح جلسة قراءة فقط", "Open read-only session")}</Button>
+                  </div>
                 </CardContent>
               </Card>
             )}
