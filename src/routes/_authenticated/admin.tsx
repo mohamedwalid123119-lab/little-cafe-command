@@ -26,7 +26,7 @@ type Tenant = {
 type Subscription = {
   id: string; tenant_id: string; status: string; created_at: string;
   current_period_start: string | null; current_period_end: string | null;
-  trial_ends_at: string | null; custom_price_egp: number | null; billing_period_days: number;
+  trial_ends_at: string | null; custom_price_egp: number | null; billing_period_days: number; plan_snapshot: Record<string, unknown> | null;
   tenant: { name: string } | null;
   plan: { id: string; name_ar: string; price_egp: number; price_monthly_egp: number } | null;
 };
@@ -162,7 +162,7 @@ function PlatformAdminPage() {
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(1000),
       supabase.from("subscriptions")
-        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, custom_price_egp, billing_period_days, tenant:tenants(name), plan:subscription_plans(id, name_ar, price_egp, price_monthly_egp)")
+        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, custom_price_egp, billing_period_days, plan_snapshot, tenant:tenants(name), plan:subscription_plans(id, name_ar, price_egp, price_monthly_egp)")
         .order("created_at", { ascending: false }).limit(1000),
       supabase.from("subscription_plans")
         .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
@@ -316,6 +316,25 @@ function PlatformAdminPage() {
     }
     setSaving(false);
   }
+  async function refreshSubscriptionSnapshot() {
+    if (!subscriptionDraft) return;
+    if (!subscriptionDraft.reason.trim()) {
+      setErrorMessage(tr("اكتب سبب تطبيق إعدادات الباقة.", "Enter a reason for applying the current plan settings."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { error } = await supabase.rpc("platform_admin_refresh_subscription_snapshot", {
+      _tenant_id: subscriptionDraft.tenantId,
+      _reason: subscriptionDraft.reason.trim(),
+    });
+    if (error) setErrorMessage(error.message);
+    else {
+      setSuccessMessage(tr("تم تطبيق إعدادات الباقة الحالية على الاشتراك وتسجيل العملية.", "Current plan settings were applied to this subscription and audited."));
+      await loadDashboard();
+    }
+    setSaving(false);
+  }
+
   async function startSupportSession() {
     if (!selectedTenant || supportReason.trim().length < 5) return;
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
@@ -624,7 +643,9 @@ function PlatformAdminPage() {
                   <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التعديل (إلزامي)", "Reason for change (required)")}<textarea value={subscriptionDraft.reason} onChange={e => setSubscriptionDraft({...subscriptionDraft,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: تجديد 90 يومًا بناءً على اتفاق العميل", "Example: 90-day renewal per customer agreement")} /></label>
                   <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
                     <Button onClick={() => void saveSubscription()} disabled={saving || !subscriptionDraft.reason.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ الحفظ...", "Saving...") : tr("حفظ وتطبيق", "Save & apply")}</Button>
+                    <Button type="button" variant="outline" onClick={() => void refreshSubscriptionSnapshot()} disabled={saving || !subscriptionDraft.reason.trim() || subscriptionDraft.planId !== (subscriptions.find(item => item.tenant_id === subscriptionDraft.tenantId)?.plan?.id ?? "")}>{tr("تطبيق إعدادات الباقة الحالية على الاشتراك", "Apply current plan settings to subscription")}</Button>
                     <Button variant="outline" onClick={() => setSubscriptionDraft(null)}>{tr("إلغاء", "Cancel")}</Button>
+                    <p className="w-full text-xs text-muted-foreground">{tr("تعديل الباقة لا يغيّر إعدادات المشتركين الحاليين تلقائيًا. استخدم الزر الثاني عند رغبتك في تطبيق التغييرات صراحةً؛ مع تسجيل السبب.", "Editing a plan does not automatically change existing subscribers. Use the second action to explicitly apply current settings, with an audited reason.")}</p>
                   </div>
                 </CardContent>
               </Card>
