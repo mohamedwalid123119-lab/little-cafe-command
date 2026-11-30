@@ -13,7 +13,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { AppPreferencesProvider } from "@/components/app-preferences";
-import { supabase } from "@/integrations/supabase/client";
+import { authService } from "@/lib/auth/service";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -145,7 +145,7 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = authService.onAuthStateChange((event) => {
       if (
         event !== "SIGNED_IN" &&
         event !== "SIGNED_OUT" &&
