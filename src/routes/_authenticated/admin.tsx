@@ -201,7 +201,7 @@ function PlatformAdminPage() {
     total: tenants.length,
     active: tenants.filter((item) => item.status === "active").length,
     trial: subscriptions.filter((item) => item.status === "trialing").length,
-    attention: subscriptions.filter((item) => ["past_due", "suspended", "expired"].includes(item.status)).length,
+    attention: subscriptions.filter((item) => ["past_due", "paused", "suspended", "expired"].includes(item.status)).length,
     plans: plans.filter((item) => item.is_active).length,
   }), [tenants, subscriptions, plans]);
 
@@ -663,6 +663,7 @@ function PlatformAdminPage() {
                     <label className="space-y-1 text-sm">{tr("الطلبات شهريًا", "Orders per month")}<input type="number" min="1" value={planDraft.max_orders_per_month} onChange={e=>setPlanDraft({...planDraft,max_orders_per_month:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                     <label className="space-y-1 text-sm">{tr("أيام التجربة", "Trial days")}<input type="number" min="0" max="365" value={planDraft.trial_days} onChange={e=>setPlanDraft({...planDraft,trial_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                     <label className="space-y-1 text-sm">{tr("مهلة السماح", "Grace period")}<input type="number" min="0" max="365" value={planDraft.grace_period_days} onChange={e=>setPlanDraft({...planDraft,grace_period_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("ترتيب العرض", "Display order")}<input type="number" value={planDraft.sort_order} onChange={e=>setPlanDraft({...planDraft,sort_order:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                     <label className="space-y-1 text-sm sm:col-span-2">{tr("وصف الباقة", "Description")}<input value={planDraft.description} onChange={e=>setPlanDraft({...planDraft,description:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                   </div>
                   <div className="flex flex-wrap gap-4 text-sm">
