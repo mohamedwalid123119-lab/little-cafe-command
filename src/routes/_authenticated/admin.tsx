@@ -118,6 +118,21 @@ export const Route = createFileRoute("/_authenticated/admin")({
   component: PlatformAdminPage,
 });
 
+async function edgeFunctionErrorMessage(error: unknown, data: unknown, fallback: string) {
+  const dataError = (data as { error?: unknown } | null)?.error;
+  if (dataError) return String(dataError);
+  const context = (error as { context?: Response } | null)?.context;
+  if (context) {
+    try {
+      const payload = await context.clone().json() as { error?: unknown };
+      if (payload?.error) return String(payload.error);
+    } catch {
+      // Fall through to the SDK error message.
+    }
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 function dateLabel(value: string | null | undefined, locale: string) {
   if (!value) return "—";
   const date = new Date(value);
@@ -564,7 +579,7 @@ function PlatformAdminPage() {
     });
     setSaving(false);
     if (error || data?.error) {
-      setErrorMessage(String(data?.error ?? error?.message ?? tr("تعذر إنشاء المستخدم.", "Could not create user.")));
+      setErrorMessage(await edgeFunctionErrorMessage(error, data, tr("تعذر إنشاء المستخدم.", "Could not create user.")));
       return;
     }
     setMemberCreateDraft(null);
@@ -590,7 +605,7 @@ function PlatformAdminPage() {
     });
     setSaving(false);
     if (error || data?.error) {
-      setErrorMessage(String(data?.error ?? error?.message ?? tr("تعذر تغيير كلمة المرور.", "Could not reset password.")));
+      setErrorMessage(await edgeFunctionErrorMessage(error, data, tr("تعذر تغيير كلمة المرور.", "Could not reset password.")));
       return;
     }
     setMemberResetDraft(null);
