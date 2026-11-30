@@ -35,6 +35,9 @@ import { authService } from "@/lib/auth/service";
 import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 
+// Production callback target: never send deployed authentication flows to localhost.
+const APP_ORIGIN = "https://little-cafe-command.mohamedwalid123119.workers.dev";
+
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -165,7 +168,7 @@ function AuthPage() {
         options: {
           redirectTo: new URL(
             search.redirect ?? "/app",
-            window.location.origin,
+            APP_ORIGIN,
           ).toString(),
         },
       });
@@ -203,6 +206,9 @@ function AuthPage() {
         const { data, error } = await authService.signUp({
           email,
           password,
+          options: {
+            emailRedirectTo: new URL("/onboarding", APP_ORIGIN).toString(),
+          },
         });
 
         if (error) throw error;
