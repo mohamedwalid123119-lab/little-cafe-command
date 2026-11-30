@@ -12,15 +12,48 @@ export const q = {
   myMemberships: (userId: string) =>
     queryOptions({
       queryKey: ["my-memberships", userId],
-      queryFn: () =>
-        run(
+      queryFn: async () => {
+        // An active operational support session becomes the current app context.
+        // The signed-in user remains the platform admin; no tenant identity is impersonated.
+        const { data: support, error: supportError } = await supabase
+          .from("platform_support_sessions")
+          .select("id, tenant_id")
+          .eq("actor_id", userId)
+          .eq("access_mode", "operational")
+          .is("ended_at", null)
+          .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (supportError) throw supportError;
+
+        if (support) {
+          const [tenantResult, branchResult] = await Promise.all([
+            supabase.from("tenants").select("id, name").eq("id", support.tenant_id).single(),
+            supabase.from("branches").select("id").eq("tenant_id", support.tenant_id)
+              .eq("is_active", true).order("is_main", { ascending: false }).limit(1).maybeSingle(),
+          ]);
+          if (tenantResult.error) throw tenantResult.error;
+          if (branchResult.error) throw branchResult.error;
+          return [{
+            id: support.id,
+            tenant_id: support.tenant_id,
+            role: "owner",
+            modules: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports", "employees", "settings", "multi_branch", "qr_menu", "advanced_analytics"],
+            branch_id: branchResult.data?.id ?? null,
+            tenant: tenantResult.data,
+          }];
+        }
+
+        return run(
           supabase
             .from("memberships")
             .select("id, tenant_id, role, modules, branch_id, tenant:tenants(name)")
             .eq("user_id", userId)
             .eq("is_active", true)
             .order("created_at"),
-        ),
+        );
+      },
     }),
   posCatalog: (t: string) =>
     queryOptions({
