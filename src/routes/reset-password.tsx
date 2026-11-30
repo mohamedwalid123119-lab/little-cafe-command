@@ -45,7 +45,7 @@ function ResetPassword() {
       }
     });
 
-    supabase.auth
+    authService
       .getSession()
       .then(({ data: sessionData }) => {
         if (active && sessionData.session) {
