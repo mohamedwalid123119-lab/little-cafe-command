@@ -145,7 +145,6 @@ function AppLayout() {
     if (!nextTenantId || nextTenantId === tenantId) return;
     window.localStorage.setItem("cafeos-active-tenant", nextTenantId);
     await queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
-    await queryClient.invalidateQueries();
     navigate({ to: "/app", replace: true });
   }
 
