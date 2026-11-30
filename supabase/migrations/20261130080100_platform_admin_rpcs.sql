@@ -241,6 +241,9 @@ BEGIN
   v_start := coalesce(_period_start, v_sub.current_period_start, now());
   v_end := coalesce(_period_end, v_sub.current_period_end);
   v_trial_end := coalesce(_trial_ends_at, v_sub.trial_ends_at);
+  IF v_end IS NULL AND v_status = 'active'::public.subscription_status THEN
+    v_end := v_start + make_interval(days => v_days);
+  END IF;
 
   IF v_end IS NOT NULL AND v_end <= v_start THEN
     RAISE EXCEPTION 'تاريخ نهاية الفترة يجب أن يكون بعد تاريخ البداية';
@@ -334,6 +337,110 @@ BEGIN
   RETURN v_subscription_id;
 END;
 $function$;
+
+
+-- Plan feature flags are enforced in PostgreSQL, not only hidden in the UI.
+CREATE OR REPLACE FUNCTION public.has_module(_tenant uuid, _module text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.memberships m
+    WHERE m.tenant_id = _tenant
+      AND m.user_id = auth.uid()
+      AND m.is_active
+      AND (m.role = 'owner' OR _module = ANY (coalesce(m.modules, public.role_default_modules(m.role))))
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.subscriptions s
+        JOIN public.subscription_plans p ON p.id = s.plan_id
+        WHERE s.tenant_id = _tenant
+          AND jsonb_typeof(p.features) = 'object'
+          AND p.features ? _module
+          AND coalesce((p.features ->> _module)::boolean, true) = false
+      )
+  );
+$function$;
+
+-- Enforce plan quotas at the database boundary, including inserts performed by RPCs.
+CREATE OR REPLACE FUNCTION public.enforce_subscription_limits()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_tenant uuid;
+  v_plan public.subscription_plans%ROWTYPE;
+  v_limit integer;
+  v_count bigint;
+BEGIN
+  v_tenant := CASE WHEN TG_OP = 'DELETE' THEN OLD.tenant_id ELSE NEW.tenant_id END;
+
+  SELECT p.* INTO v_plan
+  FROM public.subscriptions s
+  JOIN public.subscription_plans p ON p.id = s.plan_id
+  WHERE s.tenant_id = v_tenant
+  ORDER BY s.created_at DESC
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+
+  IF TG_TABLE_NAME = 'branches' AND TG_OP = 'INSERT' THEN
+    v_limit := v_plan.max_branches;
+    SELECT count(*) INTO v_count FROM public.branches WHERE tenant_id = v_tenant;
+  ELSIF TG_TABLE_NAME = 'memberships' AND TG_OP = 'INSERT' THEN
+    v_limit := v_plan.max_users;
+    SELECT count(*) INTO v_count FROM public.memberships WHERE tenant_id = v_tenant AND is_active;
+  ELSIF TG_TABLE_NAME = 'products' AND TG_OP = 'INSERT' THEN
+    v_limit := v_plan.max_products;
+    SELECT count(*) INTO v_count FROM public.products WHERE tenant_id = v_tenant AND is_active;
+  ELSIF TG_TABLE_NAME = 'orders' AND TG_OP = 'INSERT' THEN
+    v_limit := v_plan.max_orders_per_month;
+    SELECT count(*) INTO v_count FROM public.orders
+    WHERE tenant_id = v_tenant
+      AND created_at >= date_trunc('month', now())
+      AND created_at < date_trunc('month', now()) + interval '1 month';
+  ELSE
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+
+  IF v_limit IS NOT NULL AND v_count >= v_limit THEN
+    RAISE EXCEPTION 'تم الوصول إلى الحد الأقصى المسموح به في باقتك (%).', v_limit
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS enforce_plan_branch_limit ON public.branches;
+CREATE TRIGGER enforce_plan_branch_limit
+BEFORE INSERT ON public.branches
+FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
+
+DROP TRIGGER IF EXISTS enforce_plan_user_limit ON public.memberships;
+CREATE TRIGGER enforce_plan_user_limit
+BEFORE INSERT ON public.memberships
+FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
+
+DROP TRIGGER IF EXISTS enforce_plan_product_limit ON public.products;
+CREATE TRIGGER enforce_plan_product_limit
+BEFORE INSERT ON public.products
+FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
+
+DROP TRIGGER IF EXISTS enforce_plan_order_limit ON public.orders;
+CREATE TRIGGER enforce_plan_order_limit
+BEFORE INSERT ON public.orders
+FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
+
+REVOKE ALL ON FUNCTION public.enforce_subscription_limits() FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.platform_admin_upsert_plan(uuid,text,text,numeric,integer,integer,integer,integer,jsonb,boolean,boolean,integer,text,integer,integer,integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.platform_admin_upsert_plan(uuid,text,text,numeric,integer,integer,integer,integer,jsonb,boolean,boolean,integer,text,integer,integer,integer) TO authenticated;
