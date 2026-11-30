@@ -18,7 +18,7 @@ BEGIN
   INTO v_collected,v_due,v_overdue,v_refunded,v_invoice_count
   FROM public.platform_billing_records WHERE created_at>=v_from AND created_at<v_to;
   SELECT coalesce(sum(amount_egp),0),count(*) INTO v_expenses,v_expense_count
-  FROM public.platform_expenses WHERE expense_date>=v_from::date AND expense_date<v_to::date;
+  FROM public.platform_expenses WHERE expense_date>=v_from::date AND expense_date<=v_to::date;
   RETURN jsonb_build_object(
     'collected',v_collected,'outstanding',v_due,'overdue',v_overdue,'refunded',v_refunded,
     'expenses',v_expenses,'net_recorded',v_collected-v_expenses,
