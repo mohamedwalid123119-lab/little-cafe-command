@@ -2445,6 +2445,7 @@ export type Database = {
           pause_reason: string | null
           paused_at: string | null
           plan_id: string
+          plan_snapshot: Json
           status: Database["public"]["Enums"]["subscription_status"]
           tenant_id: string
           trial_ends_at: string | null
@@ -2462,6 +2463,7 @@ export type Database = {
           pause_reason?: string | null
           paused_at?: string | null
           plan_id: string
+          plan_snapshot?: Json
           status?: Database["public"]["Enums"]["subscription_status"]
           tenant_id: string
           trial_ends_at?: string | null
@@ -2479,6 +2481,7 @@ export type Database = {
           pause_reason?: string | null
           paused_at?: string | null
           plan_id?: string
+          plan_snapshot?: Json
           status?: Database["public"]["Enums"]["subscription_status"]
           tenant_id?: string
           trial_ends_at?: string | null
@@ -2911,6 +2914,10 @@ export type Database = {
           _subscription_id: string
           _tenant_id: string
         }
+        Returns: string
+      }
+      platform_admin_refresh_subscription_snapshot: {
+        Args: { _reason: string; _tenant_id: string }
         Returns: string
       }
       platform_admin_sales_analytics: {
