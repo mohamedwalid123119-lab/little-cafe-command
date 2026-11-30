@@ -409,7 +409,15 @@ BEGIN
     'admin_suspension_reason', v_tenant.admin_suspension_reason,
     'trial_ends_at', v_sub.trial_ends_at,
     'current_period_end', v_sub.current_period_end,
-    'grace_period_ends_at', v_sub.grace_period_ends_at
+    'grace_period_ends_at', v_sub.grace_period_ends_at,
+    'features', coalesce((
+      SELECT p.features
+      FROM public.subscriptions sub
+      JOIN public.subscription_plans p ON p.id = sub.plan_id
+      WHERE sub.tenant_id = _tenant
+      ORDER BY sub.created_at DESC
+      LIMIT 1
+    ), '{}'::jsonb)
   );
 END;
 $function$;
@@ -577,13 +585,19 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF TG_TABLE_NAME = 'branches' AND TG_OP = 'INSERT' THEN
+  IF TG_TABLE_NAME = 'branches' AND (
+    TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
+  ) THEN
     v_limit := v_plan.max_branches;
-    SELECT count(*) INTO v_count FROM public.branches WHERE tenant_id = v_tenant;
-  ELSIF TG_TABLE_NAME = 'memberships' AND TG_OP = 'INSERT' THEN
+    SELECT count(*) INTO v_count FROM public.branches WHERE tenant_id = v_tenant AND is_active;
+  ELSIF TG_TABLE_NAME = 'memberships' AND (
+    TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
+  ) THEN
     v_limit := v_plan.max_users;
     SELECT count(*) INTO v_count FROM public.memberships WHERE tenant_id = v_tenant AND is_active;
-  ELSIF TG_TABLE_NAME = 'products' AND TG_OP = 'INSERT' THEN
+  ELSIF TG_TABLE_NAME = 'products' AND (
+    TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
+  ) THEN
     v_limit := v_plan.max_products;
     SELECT count(*) INTO v_count FROM public.products WHERE tenant_id = v_tenant AND is_active;
   ELSIF TG_TABLE_NAME = 'orders' AND TG_OP = 'INSERT' THEN
@@ -607,17 +621,17 @@ $function$;
 
 DROP TRIGGER IF EXISTS enforce_plan_branch_limit ON public.branches;
 CREATE TRIGGER enforce_plan_branch_limit
-BEFORE INSERT ON public.branches
+BEFORE INSERT OR UPDATE OF is_active ON public.branches
 FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
 
 DROP TRIGGER IF EXISTS enforce_plan_user_limit ON public.memberships;
 CREATE TRIGGER enforce_plan_user_limit
-BEFORE INSERT ON public.memberships
+BEFORE INSERT OR UPDATE OF is_active ON public.memberships
 FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
 
 DROP TRIGGER IF EXISTS enforce_plan_product_limit ON public.products;
 CREATE TRIGGER enforce_plan_product_limit
-BEFORE INSERT ON public.products
+BEFORE INSERT OR UPDATE OF is_active ON public.products
 FOR EACH ROW EXECUTE FUNCTION public.enforce_subscription_limits();
 
 DROP TRIGGER IF EXISTS enforce_plan_order_limit ON public.orders;
