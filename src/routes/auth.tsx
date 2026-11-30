@@ -200,7 +200,8 @@ function AuthPage() {
     e.preventDefault();
 
     const form = new FormData(e.currentTarget);
-    const identifier = String(form.get("email") ?? "").trim();\n    const email = identifier.toLowerCase();
+    const identifier = String(form.get("email") ?? "").trim();
+    const email = identifier.toLowerCase();
     const password = String(form.get("password") ?? "");
 
     if (!identifier || !password) {
