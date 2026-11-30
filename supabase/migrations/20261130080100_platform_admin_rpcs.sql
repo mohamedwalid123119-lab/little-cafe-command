@@ -586,17 +586,17 @@ BEGIN
   END IF;
 
   IF TG_TABLE_NAME = 'branches' AND (
-    TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
+    (TG_OP = 'INSERT' AND NEW.is_active) OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
   ) THEN
     v_limit := v_plan.max_branches;
     SELECT count(*) INTO v_count FROM public.branches WHERE tenant_id = v_tenant AND is_active;
   ELSIF TG_TABLE_NAME = 'memberships' AND (
-    TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
+    (TG_OP = 'INSERT' AND NEW.is_active) OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
   ) THEN
     v_limit := v_plan.max_users;
     SELECT count(*) INTO v_count FROM public.memberships WHERE tenant_id = v_tenant AND is_active;
   ELSIF TG_TABLE_NAME = 'products' AND (
-    TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
+    (TG_OP = 'INSERT' AND NEW.is_active) OR (TG_OP = 'UPDATE' AND NEW.is_active AND NOT OLD.is_active)
   ) THEN
     v_limit := v_plan.max_products;
     SELECT count(*) INTO v_count FROM public.products WHERE tenant_id = v_tenant AND is_active;
