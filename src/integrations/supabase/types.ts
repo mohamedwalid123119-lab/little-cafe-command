@@ -2908,6 +2908,7 @@ export type Database = {
         }
         Returns: string
       }
+      platform_admin_overview_summary: { Args: never; Returns: Json }
       platform_admin_record_billing: {
         Args: {
           _amount_egp: number
