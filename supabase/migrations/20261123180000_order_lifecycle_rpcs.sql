@@ -318,7 +318,8 @@ begin
     raise exception 'الطلب غير موجود';
   end if;
 
-  if not public.can_write(v_order.tenant_id, 'pos') then
+  if not public.platform_admin_has_operational_support_session(v_order.tenant_id)
+     and not public.can_write(v_order.tenant_id, 'pos') then
     raise exception 'ليس لديك صلاحية تعديل الطلب';
   end if;
 
@@ -556,7 +557,8 @@ begin
     raise exception 'الطلب غير موجود';
   end if;
 
-  if not public.can_write(v_order.tenant_id, 'pos') then
+  if not public.platform_admin_has_operational_support_session(v_order.tenant_id)
+     and not public.can_write(v_order.tenant_id, 'pos') then
     raise exception 'ليس لديك صلاحية نقطة البيع';
   end if;
 
@@ -645,7 +647,8 @@ begin
     raise exception 'الطلب غير موجود';
   end if;
 
-  if not public.can_write(v_order.tenant_id, 'pos') then
+  if not public.platform_admin_has_operational_support_session(v_order.tenant_id)
+     and not public.can_write(v_order.tenant_id, 'pos') then
     raise exception 'ليس لديك صلاحية إتمام البيع';
   end if;
 
