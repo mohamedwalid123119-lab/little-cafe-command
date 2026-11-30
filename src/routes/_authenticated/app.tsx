@@ -47,6 +47,7 @@ function AppLayout() {
         trial_ends_at: string | null;
         current_period_end: string | null;
         grace_period_ends_at: string | null;
+        features: Record<string, boolean>;
       };
     },
   });
@@ -82,7 +83,7 @@ function AppLayout() {
         hasModule(
           { role: membership.role as TenantRole, modules: membership.modules },
           i.module
-        )
+        ) && accessState?.features?.[i.module] !== false
       )
     : NAV_ITEMS;
 
