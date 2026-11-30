@@ -3083,6 +3083,7 @@ export type Database = {
         | "manager"
         | "cashier"
         | "barista"
+        | "captain"
         | "inventory_manager"
       tenant_status: "trial" | "active" | "suspended" | "cancelled"
       unit_dimension: "mass" | "volume" | "count"
