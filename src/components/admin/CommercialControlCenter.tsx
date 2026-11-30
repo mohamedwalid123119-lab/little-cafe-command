@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +25,7 @@ type BillingRecord = {
 type Feature = { id: string; feature_key: string; label_ar: string; description: string | null; category: string; is_active: boolean; sort_order: number };
 type SubscriptionOption = { id: string; tenant_id: string; plan: { name_ar: string } | null };
 type Expense = { id: string; expense_date: string; category: string; description: string; vendor: string | null; amount_egp: number; payment_method: string | null; reference: string | null; is_recurring: boolean; created_at: string };
+type FinancialSummary = { collected: number; outstanding: number; overdue: number; refunded: number; expenses: number; net_recorded: number; invoice_count: number; expense_count: number };
 type Props = { ar: boolean; locale: string; money: (value: number) => string; tenants: Tenant[]; plans: Plan[]; onFeaturesChanged?: () => void };
 
 const field = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
@@ -38,6 +39,8 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
   const [features, setFeatures] = useState<Feature[]>([]);
   const [subscriptionOptions, setSubscriptionOptions] = useState<SubscriptionOption[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [financialSummary, setFinancialSummary] = useState<FinancialSummary | null>(null);
+  const [reportPeriod, setReportPeriod] = useState("30");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -58,19 +61,12 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     ]);
     const first = b.error ?? p.error ?? f.error ?? s.error ?? e.error;
     if (first) setError(first.message);
-    else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); setSubscriptionOptions((s.data ?? []) as unknown as SubscriptionOption[]); setExpenses((e.data ?? []) as Expense[]); }
+    else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); setSubscriptionOptions((s.data ?? []) as unknown as SubscriptionOption[]); setExpenses((e.data ?? []) as Expense[]); setFinancialSummary((summaryResult.data ?? null) as unknown as FinancialSummary); }
     setLoading(false);
   }
   useEffect(() => { void load(); }, []);
 
-  const totals = useMemo(() => ({
-    collected: billing.filter(x => x.status === "paid").reduce((s,x) => s + Number(x.amount_egp), 0),
-    due: billing.filter(x => x.status === "pending").reduce((s,x) => s + Number(x.amount_egp), 0),
-    refunded: billing.filter(x => x.status === "refunded").reduce((s,x) => s + Number(x.amount_egp), 0),
-    overdue: billing.filter(x => x.status === "pending" && x.due_at && new Date(x.due_at).getTime() < Date.now()).reduce((s,x) => s + Number(x.amount_egp), 0),
-    expenses: expenses.reduce((s,x) => s + Number(x.amount_egp), 0),
-    net: billing.filter(x => x.status === "paid").reduce((s,x) => s + Number(x.amount_egp), 0) - expenses.reduce((s,x) => s + Number(x.amount_egp), 0),
-  }), [billing, expenses]);
+  const totals = financialSummary ?? { collected: 0, outstanding: 0, overdue: 0, refunded: 0, expenses: 0, net_recorded: 0, invoice_count: 0, expense_count: 0 };
 
   function iso(value: string) { return value ? new Date(value + "T12:00:00").toISOString() : null; }
   function date(value: string | null) { return value ? new Date(value).toLocaleDateString(locale) : "—"; }
@@ -148,16 +144,16 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-bold">{tr("المركز التجاري والمالي","Commercial & billing center")}</h2><p className="text-sm text-muted-foreground">{tr("فواتير المنصة والتحصيل والمصروفات والعروض وكتالوج الميزات.","Platform invoices, collections, expenses, promotions and feature catalog.")}</p></div>
-      <Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "me-2 size-4 animate-spin" : "me-2 size-4"} />{tr("تحديث","Refresh")}</Button>
+      <div className="flex items-center gap-2"><select value={reportPeriod} onChange={e=>{setReportPeriod(e.target.value);void load(e.target.value);}} className={field}><option value="30">{tr("آخر 30 يومًا","Last 30 days")}</option><option value="90">{tr("آخر 90 يومًا","Last 90 days")}</option><option value="365">{tr("آخر سنة","Last year")}</option><option value="all">{tr("كل الفترات","All time")}</option></select><Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "me-2 size-4 animate-spin" : "me-2 size-4"} />{tr("تحديث","Refresh")}</Button></div>
     </div>
     {error && <div role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">{error}</div>}
     {success && <div role="status" className="rounded-lg border border-emerald-500/30 p-3 text-sm text-emerald-700 dark:text-emerald-300">{success}</div>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("المتحصل فعليًا","Collected (recorded)")}</p><p className="mt-2 text-2xl font-bold">{money(totals.collected)}</p></CardContent></Card>
-      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("مستحقات معلقة","Outstanding")}</p><p className="mt-2 text-2xl font-bold">{money(totals.due)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("مستحقات معلقة","Outstanding")}</p><p className="mt-2 text-2xl font-bold">{money(totals.outstanding)}</p></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("متأخرات","Overdue")}</p><p className="mt-2 text-2xl font-bold">{money(totals.overdue)}</p></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("مصروفات مسجلة","Recorded expenses")}</p><p className="mt-2 text-2xl font-bold">{money(totals.expenses)}</p></CardContent></Card>
-      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("صافي تشغيلي مسجل","Recorded net")}</p><p className={`mt-2 text-2xl font-bold ${totals.net < 0 ? "text-destructive" : ""}`}>{money(totals.net)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("صافي تشغيلي مسجل","Recorded net")}</p><p className={`mt-2 text-2xl font-bold ${totals.net_recorded < 0 ? "text-destructive" : ""}`}>{money(totals.net_recorded)}</p></CardContent></Card>
     </div>
     <div className="flex flex-wrap gap-2">
       <Button variant={section==="billing"?"default":"outline"} onClick={()=>setSection("billing")}><FileText className="me-2 size-4"/>{tr("الفواتير والتحصيل","Invoices & collections")}</Button>
