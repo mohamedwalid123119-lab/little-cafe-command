@@ -219,7 +219,10 @@ function PlatformAdminPage() {
   }, [tenants]);
 
   function dateInput(value: string | null | undefined) {
-    return value ? new Date(value).toISOString().slice(0, 10) : "";
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
   }
   function dateIso(value: string) {
     return value ? new Date(value + "T00:00:00").toISOString() : null;
@@ -597,7 +600,7 @@ function PlatformAdminPage() {
                   <label className="space-y-1 text-sm">{tr("سعر خاص (0 لفترة مجانية)", "Custom price (0 for free period)")}<input type="number" min="0" step="0.01" value={subscriptionDraft.customPrice} onChange={e => setSubscriptionDraft({...subscriptionDraft,customPrice:e.target.value})} placeholder={tr("استخدم سعر الباقة", "Use plan price")} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="mb-2 text-xs font-semibold text-muted-foreground">{tr("تجديد سريع من نهاية الفترة الحالية", "Quick renewal from current period end")}</p>
-                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const currentEnd = subscriptionDraft.periodEnd ? new Date(subscriptionDraft.periodEnd + "T00:00:00").getTime() : 0; const start = new Date(Math.max(Date.now(), currentEnd)); const end = new Date(start); end.setDate(end.getDate()+days); setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:start.toISOString().slice(0,10),periodEnd:end.toISOString().slice(0,10),billingPeriodDays:String(days),trialEndsAt:""}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
+                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const currentEnd = subscriptionDraft.periodEnd ? new Date(subscriptionDraft.periodEnd + "T00:00:00").getTime() : 0; const start = new Date(Math.max(Date.now(), currentEnd)); const end = new Date(start); end.setDate(end.getDate()+days); setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:dateInput(start.toISOString()),periodEnd:dateInput(end.toISOString()),billingPeriodDays:String(days),trialEndsAt:""}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
                   </div>
                   <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التعديل (إلزامي)", "Reason for change (required)")}<textarea value={subscriptionDraft.reason} onChange={e => setSubscriptionDraft({...subscriptionDraft,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: تجديد 90 يومًا بناءً على اتفاق العميل", "Example: 90-day renewal per customer agreement")} /></label>
                   <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
