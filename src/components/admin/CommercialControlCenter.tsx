@@ -50,6 +50,7 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
       supabase.from("platform_billing_records").select("id,invoice_number,tenant_id,subscription_id,amount_egp,status,payment_method,reference,description,period_start,period_end,due_at,paid_at,created_at,tenant:tenants(name)").order("created_at", { ascending: false }).limit(1000),
       supabase.from("platform_promotions").select("*").order("created_at", { ascending: false }).limit(500),
       supabase.from("platform_feature_catalog").select("*").order("sort_order").limit(500),
+      supabase.from("subscriptions").select("id,tenant_id,plan:subscription_plans(name_ar)").order("created_at", { ascending: false }).limit(1000),
     ]);
     const first = b.error ?? p.error ?? f.error ?? s.error;
     if (first) setError(first.message);
