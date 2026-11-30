@@ -37,11 +37,11 @@ import heroCoffee from "@/assets/hero-coffee.jpg";
 
 const STAFF_LOGIN_DOMAIN = "login.cafeos.invalid";
 function normalizeEgyptianPhoneForLogin(value: string) {
-  let digits = value.replace(/\\D/g, "");
+  let digits = value.replace(/\D/g, "");
   if (digits.startsWith("0020")) digits = digits.slice(2);
   else if (digits.startsWith("0")) digits = "20" + digits.slice(1);
   else if (!digits.startsWith("20")) digits = "20" + digits;
-  if (!/^20(10|11|12|15)\\d{8}$/.test(digits)) return null;
+  if (!/^20(10|11|12|15)\d{8}$/.test(digits)) return null;
   return digits;
 }
 function staffLoginEmail(value: string) {
@@ -203,8 +203,13 @@ function AuthPage() {
     const identifier = String(form.get("email") ?? "").trim();\n    const email = identifier.toLowerCase();
     const password = String(form.get("password") ?? "");
 
-    if (!email || !password) {
-      toast.error("أدخل البريد الإلكتروني وكلمة المرور");
+    if (!identifier || !password) {
+      toast.error("أدخل البريد الإلكتروني أو رقم الموبايل وكلمة المرور");
+      return;
+    }
+
+    if (isRegister && !email.includes("@")) {
+      toast.error("أدخل بريدًا إلكترونيًا صحيحًا لإنشاء حساب مالك الكافيه");
       return;
     }
 
@@ -239,8 +244,13 @@ function AuthPage() {
         return;
       }
 
+      const loginEmail = identifier.includes("@") ? email : staffLoginEmail(identifier);
+      if (!loginEmail) {
+        toast.error("رقم الموبايل غير صحيح. استخدم رقمًا مصريًا مثل 01012345678");
+        return;
+      }
       const { error } = await authService.signInWithPassword({
-        email,
+        email: loginEmail,
         password,
       });
 
@@ -462,11 +472,11 @@ function AuthPage() {
                 <Label className="text-gray-300">{isRegister ? "البريد الإلكتروني" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
                 <Input
                   name="email"
-                  type="email"
+                  type={isRegister ? "email" : "text"}
                   dir="ltr"
                   required
-                  autoComplete="email"
-                  placeholder="example@gmail.com"
+                  autoComplete={isRegister ? "email" : "username"}
+                  placeholder={isRegister ? "example@gmail.com" : "example@gmail.com أو 01012345678"}
                   className="border-gray-700 bg-[#0d0e0c] text-white"
                 />
               </div>
