@@ -646,10 +646,11 @@ function Settings({ tenantId }: { tenantId: string }) {
 
             <div className="rounded-lg bg-muted/40 p-3">
               <p className="text-xs text-muted-foreground">
-                {tr("السعر الشهري", "Monthly Price")}
+                {tr("سعر الفترة", "Period Price")}
               </p>
               <p className="mt-1 font-semibold">
-                {money(Number(subscription.plan?.price_monthly_egp ?? 0), language)}
+                {money(Number(subscription.custom_price_egp ?? subscription.plan?.price_egp ?? 0), language)}
+                <span className="ms-1 text-xs text-muted-foreground">/ {subscription.billing_period_days ?? subscription.plan?.billing_period_days ?? 30} {tr("يوم", "days")}</span>
               </p>
             </div>
 
