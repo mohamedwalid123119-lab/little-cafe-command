@@ -343,6 +343,79 @@ END;
 $function$;
 
 
+-- Tenant members can read a narrowly-scoped access state without receiving
+-- broad subscription-management privileges. This drives the in-app blocked banner.
+CREATE OR REPLACE FUNCTION public.get_my_tenant_access_state(_tenant uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_tenant public.tenants%ROWTYPE;
+  v_sub public.subscriptions%ROWTYPE;
+  v_state text := 'active';
+  v_can_operate boolean;
+BEGIN
+  IF auth.uid() IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.memberships
+    WHERE tenant_id = _tenant AND user_id = auth.uid() AND is_active
+  ) THEN
+    RAISE EXCEPTION 'غير مصرح بقراءة حالة هذا الحساب'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_tenant FROM public.tenants WHERE id = _tenant;
+  IF NOT FOUND THEN RAISE EXCEPTION 'الكافيه غير موجود'; END IF;
+
+  SELECT * INTO v_sub
+  FROM public.subscriptions
+  WHERE tenant_id = _tenant
+  ORDER BY created_at DESC
+  LIMIT 1;
+
+  IF v_tenant.status = 'suspended'::public.tenant_status THEN
+    v_state := 'admin_suspended';
+  ELSIF v_tenant.status = 'cancelled'::public.tenant_status
+     OR v_sub.status = 'cancelled'::public.subscription_status THEN
+    v_state := 'cancelled';
+  ELSIF v_sub.status = 'paused'::public.subscription_status THEN
+    v_state := 'paused';
+  ELSIF v_sub.status = 'past_due'::public.subscription_status
+     AND v_sub.grace_period_ends_at IS NOT NULL
+     AND v_sub.grace_period_ends_at > now() THEN
+    v_state := 'grace';
+  ELSIF v_sub.status = 'expired'::public.subscription_status
+     OR v_sub.status = 'suspended'::public.subscription_status
+     OR (v_sub.status = 'trialing'::public.subscription_status
+         AND (v_sub.trial_ends_at IS NULL OR v_sub.trial_ends_at <= now()))
+     OR (v_sub.status = 'active'::public.subscription_status
+         AND v_sub.current_period_end IS NOT NULL
+         AND v_sub.current_period_end <= now())
+     OR (v_sub.status = 'past_due'::public.subscription_status) THEN
+    v_state := 'expired';
+  END IF;
+
+  v_can_operate := public.tenant_is_writable(_tenant);
+
+  RETURN jsonb_build_object(
+    'tenant_id', _tenant,
+    'tenant_status', v_tenant.status,
+    'subscription_status', v_sub.status,
+    'access_state', v_state,
+    'can_operate', v_can_operate,
+    'admin_suspension_reason', v_tenant.admin_suspension_reason,
+    'trial_ends_at', v_sub.trial_ends_at,
+    'current_period_end', v_sub.current_period_end,
+    'grace_period_ends_at', v_sub.grace_period_ends_at
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.get_my_tenant_access_state(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_tenant_access_state(uuid) TO authenticated;
+
 -- Plan feature flags are enforced in PostgreSQL, not only hidden in the UI.
 CREATE OR REPLACE FUNCTION public.has_module(_tenant uuid, _module text)
 RETURNS boolean
