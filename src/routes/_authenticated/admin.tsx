@@ -22,6 +22,8 @@ import { CommercialControlCenter } from "@/components/admin/CommercialControlCen
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
   status: string; created_at: string; admin_suspension_reason?: string | null;
+  first_subscription_at?: string | null;
+  latest_subscription?: { id: string; status: string; current_period_start: string | null; current_period_end: string | null; trial_ends_at: string | null; created_at: string; plan_name: string | null } | null;
 };
 type Subscription = {
   id: string; tenant_id: string; status: string; created_at: string;
@@ -134,6 +136,10 @@ function PlatformAdminPage() {
 
   const [tab, setTab] = useState<TabId>("overview");
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [directoryTenants, setDirectoryTenants] = useState<Tenant[]>([]);
+  const [directoryTotal, setDirectoryTotal] = useState(0);
+  const [directoryPage, setDirectoryPage] = useState(1);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [featureCatalog, setFeatureCatalog] = useState<PlatformFeature[]>([]);
@@ -185,10 +191,32 @@ function PlatformAdminPage() {
     setLoading(false);
   }
 
+  async function loadTenantDirectory(page = 1, searchValue = search, statusValue = statusFilter) {
+    setDirectoryLoading(true);
+    const { data, error } = await supabase.rpc("platform_admin_list_tenants", {
+      _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
+    });
+    if (error) {
+      setErrorMessage(error.message);
+    } else {
+      const result = data as unknown as { page: number; total_count: number; items: Tenant[] };
+      setDirectoryTenants(result.items ?? []);
+      setDirectoryTotal(result.total_count ?? 0);
+      setDirectoryPage(result.page ?? page);
+    }
+    setDirectoryLoading(false);
+  }
+
   useEffect(() => {
     if (isPlatformAdmin) void loadDashboard();
     else setLoading(false);
   }, [isPlatformAdmin]);
+
+  useEffect(() => {
+    if (!isPlatformAdmin || tab !== "cafes") return;
+    const timer = window.setTimeout(() => void loadTenantDirectory(1, search, statusFilter), 250);
+    return () => window.clearTimeout(timer);
+  }, [isPlatformAdmin, tab, search, statusFilter]);
 
   useEffect(() => {
     if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
@@ -210,12 +238,7 @@ function PlatformAdminPage() {
     plans: plans.filter((item) => item.is_active).length,
   }), [tenants, subscriptions, plans]);
 
-  const filteredTenants = useMemo(() => tenants.filter((tenant) => {
-    const matchesSearch = [tenant.name, tenant.phone ?? "", tenant.city ?? "", tenant.id]
-      .join(" ").toLocaleLowerCase().includes(search.toLocaleLowerCase());
-    const matchesStatus = statusFilter === "all" || tenant.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  }), [tenants, search, statusFilter]);
+  const filteredTenants = directoryTenants;
 
   const newTenants = useMemo(() => {
     const now = new Date();
@@ -540,7 +563,7 @@ function PlatformAdminPage() {
           <div className="space-y-4">
             <section className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-xl font-bold">{tr("إدارة الكافيهات", "Cafe management")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("بحث ومراجعة حسابات جميع الكافيهات المسجلة.", "Search and review all registered cafe accounts.")}</p></div>
-              <Badge variant="outline">{numberLabel(filteredTenants.length, locale)} {tr("نتيجة", "results")}</Badge>
+              <Badge variant="outline">{numberLabel(directoryTotal, locale)} {tr("نتيجة", "results")}</Badge>
             </section>
             <Card>
               <CardContent className="p-4">
@@ -561,10 +584,10 @@ function PlatformAdminPage() {
                   <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
                   <Detail label={tr("تاريخ التسجيل", "Registered")} value={dateLabel(selectedTenant.created_at, locale)} />
                   <Detail label={tr("الحالة", "Status")} value={statusText(selectedTenant.status, ar)} />
-                  <Detail label={tr("أول سجل اشتراك", "First subscription record")} value={dateLabel([...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at, locale)} />
-                  <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const first = [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]; const days = first ? daysBetween(first.created_at) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
-                  <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
-                  <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
+                  <Detail label={tr("أول سجل اشتراك", "First subscription record")} value={dateLabel(selectedTenant.first_subscription_at ?? [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at, locale)} />
+                  <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const firstAt = selectedTenant.first_subscription_at ?? [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at; const days = firstAt ? daysBetween(firstAt) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
+                  <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(selectedTenant.latest_subscription?.current_period_start ?? latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
+                  <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(selectedTenant.latest_subscription?.current_period_end ?? selectedTenant.latest_subscription?.trial_ends_at ?? latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
                   {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
                 </CardContent>
                 <CardContent className="border-t">
@@ -585,7 +608,7 @@ function PlatformAdminPage() {
                     <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead><TableHead>{tr("الاشتراك", "Subscription")}</TableHead><TableHead /></TableRow></TableHeader>
                     <TableBody>
                       {loading ? <TableRow><TableCell colSpan={6}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
-                        const sub = latestByTenant.get(tenant.id);
+                        const sub = tenant.latest_subscription ?? latestByTenant.get(tenant.id);
                         return <TableRow key={tenant.id}>
                           <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
                           <TableCell>{tenant.city || "—"}</TableCell>
@@ -595,12 +618,12 @@ function PlatformAdminPage() {
                           <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
                         </TableRow>;
                       })}
-                      {!loading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={6}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
+                      {!loading && !directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={6}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
                     </TableBody>
                   </Table>
                 </div>
                 <div className="space-y-3 p-3 md:hidden">
-                  {loading ? <LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /> : filteredTenants.map((tenant) => {
+                  {loading || directoryLoading ? <LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /> : filteredTenants.map((tenant) => {
                     const sub = latestByTenant.get(tenant.id);
                     return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
                       <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></div>
@@ -608,10 +631,18 @@ function PlatformAdminPage() {
                       <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>
                     </button>;
                   })}
-                  {!loading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
+                  {!loading && !directoryLoading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
                 </div>
               </CardContent>
             </Card>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">{tr("يعرض 50 كافيه في الصفحة من إجمالي النتائج المطابقة.","Showing 50 cafes per page from all matching results.")}</p>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" disabled={directoryPage<=1 || directoryLoading} onClick={()=>void loadTenantDirectory(directoryPage-1)}>{tr("السابق","Previous")}</Button>
+                <span className="min-w-20 text-center text-xs tabular-nums">{directoryPage} / {Math.max(1,Math.ceil(directoryTotal/50))}</span>
+                <Button size="sm" variant="outline" disabled={directoryPage>=Math.ceil(directoryTotal/50) || directoryLoading} onClick={()=>void loadTenantDirectory(directoryPage+1)}>{tr("التالي","Next")}</Button>
+              </div>
+            </div>
           </div>
         )}
 
