@@ -1527,6 +1527,51 @@ export type Database = {
           },
         ]
       }
+      platform_expenses: {
+        Row: {
+          amount_egp: number
+          category: string
+          created_at: string
+          created_by: string | null
+          description: string
+          expense_date: string
+          id: string
+          is_recurring: boolean
+          payment_method: string | null
+          reference: string | null
+          updated_at: string
+          vendor: string | null
+        }
+        Insert: {
+          amount_egp: number
+          category: string
+          created_at?: string
+          created_by?: string | null
+          description: string
+          expense_date?: string
+          id?: string
+          is_recurring?: boolean
+          payment_method?: string | null
+          reference?: string | null
+          updated_at?: string
+          vendor?: string | null
+        }
+        Update: {
+          amount_egp?: number
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          expense_date?: string
+          id?: string
+          is_recurring?: boolean
+          payment_method?: string | null
+          reference?: string | null
+          updated_at?: string
+          vendor?: string | null
+        }
+        Relationships: []
+      }
       platform_feature_catalog: {
         Row: {
           category: string
@@ -2880,6 +2925,20 @@ export type Database = {
           _modules: string[]
           _reason: string
           _role: Database["public"]["Enums"]["tenant_role"]
+        }
+        Returns: string
+      }
+      platform_admin_upsert_expense: {
+        Args: {
+          _amount_egp: number
+          _category: string
+          _description: string
+          _expense_date: string
+          _expense_id: string
+          _is_recurring: boolean
+          _payment_method: string
+          _reference: string
+          _vendor: string
         }
         Returns: string
       }
