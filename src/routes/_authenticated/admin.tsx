@@ -162,6 +162,11 @@ function PlatformAdminPage() {
   const [directoryPage, setDirectoryPage] = useState(1);
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [subscriptionPage, setSubscriptionPage] = useState(1);
+  const [subscriptionTotal, setSubscriptionTotal] = useState(0);
+  const [subscriptionSearch, setSubscriptionSearch] = useState("");
+  const [subscriptionStatusFilter, setSubscriptionStatusFilter] = useState("all");
+  const [subscriptionsLoading, setSubscriptionsLoading] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [featureCatalog, setFeatureCatalog] = useState<PlatformFeature[]>([]);
   const [activity, setActivity] = useState<AuditEntry[]>([]);
@@ -191,6 +196,23 @@ function PlatformAdminPage() {
   const [analyticsError, setAnalyticsError] = useState("");
   const [analyticsDays, setAnalyticsDays] = useState("30");
 
+  async function loadSubscriptions(page = subscriptionPage, searchValue = subscriptionSearch, statusValue = subscriptionStatusFilter) {
+    setSubscriptionsLoading(true);
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc("platform_admin_list_subscriptions", {
+      _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
+    });
+    if (error) {
+      setErrorMessage(error.message);
+    } else {
+      const result = data as { items?: Subscription[]; total_count?: number; page?: number };
+      setSubscriptions(result.items ?? []);
+      setSubscriptionTotal(result.total_count ?? 0);
+      setSubscriptionPage(result.page ?? page);
+    }
+    setSubscriptionsLoading(false);
+  }
+
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
@@ -198,9 +220,9 @@ function PlatformAdminPage() {
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(1000),
-      supabase.from("subscriptions")
-        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, custom_price_egp, billing_period_days, plan_snapshot, tenant:tenants(name), plan:subscription_plans(id, name_ar, price_egp, price_monthly_egp)")
-        .order("created_at", { ascending: false }).limit(1000),
+      (supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>)("platform_admin_list_subscriptions", {
+        _page: 1, _page_size: 50, _search: null, _status: "all",
+      }),
       supabase.from("subscription_plans")
         .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
         .order("sort_order"),
@@ -215,7 +237,10 @@ function PlatformAdminPage() {
       setErrorMessage(firstError.message);
     } else {
       setTenants((tenantResult.data ?? []) as Tenant[]);
-      setSubscriptions((subscriptionResult.data ?? []) as Subscription[]);
+      const subscriptionData = subscriptionResult.data as unknown as { items?: Subscription[]; total_count?: number; page?: number };
+      setSubscriptions(subscriptionData?.items ?? []);
+      setSubscriptionTotal(subscriptionData?.total_count ?? 0);
+      setSubscriptionPage(subscriptionData?.page ?? 1);
       setPlans((planResult.data ?? []) as Plan[]);
       const auditData = auditResult.data as unknown as { items?: AuditEntry[]; total_count?: number };
       setActivity(auditData?.items ?? []);
@@ -914,7 +939,14 @@ function PlatformAdminPage() {
 
         {tab === "subscriptions" && (
           <div className="space-y-4">
-            <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("تعديل الباقة والحالة والمدد والتجديد والإيقاف من إجراء واحد موثق.", "Manage plan, status, periods, renewals and suspension through one audited action.")}</p></div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("تعديل الباقة والحالة والمدد والتجديد والإيقاف من إجراء واحد موثق.", "Manage plan, status, periods, renewals and suspension through one audited action.")}</p></div>
+              <Badge variant="outline">{numberLabel(subscriptionTotal,locale)} {tr("اشتراك", "subscriptions")}</Badge>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input value={subscriptionSearch} onChange={e=>setSubscriptionSearch(e.target.value)} placeholder={tr("ابحث باسم الكافيه أو الهاتف أو الباقة...", "Search cafe, phone or plan...")} className="flex-1" />
+              <select value={subscriptionStatusFilter} onChange={e=>setSubscriptionStatusFilter(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="all">{tr("كل الحالات","All statuses")}</option><option value="trialing">{tr("تجريبي","Trial")}</option><option value="active">{tr("نشط","Active")}</option><option value="past_due">{tr("متأخر","Past due")}</option><option value="paused">{tr("متوقف مؤقتًا","Paused")}</option><option value="suspended">{tr("موقوف","Suspended")}</option><option value="expired">{tr("منتهي","Expired")}</option><option value="cancelled">{tr("ملغي","Cancelled")}</option></select>
+            </div>
             {subscriptionDraft && (
               <Card className="border-amber-500/40">
                 <CardHeader className="flex flex-row items-start justify-between gap-3">
@@ -953,7 +985,7 @@ function PlatformAdminPage() {
                   <Table>
                     <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("الباقة", "Plan")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("بداية الفترة", "Period start")}</TableHead><TableHead>{tr("نهاية الفترة", "Period end")}</TableHead><TableHead>{tr("منذ إنشاء السجل", "Record age")}</TableHead><TableHead>{tr("الإجراء", "Action")}</TableHead></TableRow></TableHeader>
                     <TableBody>
-                      {loading ? <TableRow><TableCell colSpan={7}><LoadingLine text={tr("جارٍ تحميل الاشتراكات...", "Loading subscriptions...")} /></TableCell></TableRow> : subscriptions.map((item) => {
+                      {loading || subscriptionsLoading ? <TableRow><TableCell colSpan={7}><LoadingLine text={tr("جارٍ تحميل الاشتراكات...", "Loading subscriptions...")} /></TableCell></TableRow> : subscriptions.map((item) => {
                         const end = item.current_period_end ?? item.trial_ends_at;
                         const daysLeft = end ? Math.ceil((new Date(end).getTime() - Date.now()) / 86400000) : null;
                         const age = daysBetween(item.created_at);
@@ -967,12 +999,17 @@ function PlatformAdminPage() {
                           <TableCell><Button size="sm" variant="outline" onClick={() => openSubscriptionEditor(item)}><Pencil className="me-1 size-3" />{tr("إدارة", "Manage")}</Button></TableCell>
                         </TableRow>;
                       })}
-                      {!loading && subscriptions.length === 0 && <TableRow><TableCell colSpan={7}><Empty text={tr("لا توجد اشتراكات مسجلة.", "No subscriptions found.")} /></TableCell></TableRow>}
+                      {!loading && !subscriptionsLoading && subscriptions.length === 0 && <TableRow><TableCell colSpan={7}><Empty text={tr("لا توجد اشتراكات مطابقة.", "No matching subscriptions.")} /></TableCell></TableRow>}
                     </TableBody>
                   </Table>
                 </div>
               </CardContent>
             </Card>
+            <div className="flex items-center justify-center gap-3">
+              <Button size="sm" variant="outline" disabled={subscriptionPage<=1 || subscriptionsLoading} onClick={()=>void loadSubscriptions(subscriptionPage-1)}>{tr("السابق","Previous")}</Button>
+              <span className="text-xs tabular-nums">{subscriptionPage} / {Math.max(1,Math.ceil(subscriptionTotal/50))}</span>
+              <Button size="sm" variant="outline" disabled={subscriptionPage>=Math.ceil(subscriptionTotal/50) || subscriptionsLoading} onClick={()=>void loadSubscriptions(subscriptionPage+1)}>{tr("التالي","Next")}</Button>
+            </div>
             <div className="grid gap-3 sm:grid-cols-3">
               {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("لمدة", "For")} {plan.billing_period_days} {tr("يومًا", "days")}</p></CardContent></Card>)}
             </div>
