@@ -32,11 +32,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 
-type OAuthProvider = "google" | "lovable";
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -158,23 +156,21 @@ function AuthPage() {
     });
   };
 
-  async function handleOAuth(provider: OAuthProvider) {
+  async function handleOAuth() {
     setBusy(true);
 
     try {
-      const result = await lovable.auth.signInWithOAuth(provider, {
-        redirect_uri: window.location.origin,
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: new URL(
+            search.redirect ?? "/app",
+            window.location.origin,
+          ).toString(),
+        },
       });
 
-      if (result.redirected) return;
-      if (result.error) throw result.error;
-
-      toast.success("تم تسجيل الدخول بنجاح");
-
-      navigate({
-        to: search.redirect ?? "/app",
-        replace: true,
-      });
+      if (error) throw error;
     } catch (error) {
       toast.error(
         friendlyError(error as Parameters<typeof friendlyError>[0]),
@@ -422,7 +418,7 @@ function AuthPage() {
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() => handleOAuth("google")}
+                onClick={() => void handleOAuth()}
                 className="h-12 w-full bg-white font-bold text-black hover:bg-gray-200"
               >
                 {busy ? (
@@ -433,15 +429,6 @@ function AuthPage() {
                 المتابعة باستخدام Google
               </Button>
 
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={() => handleOAuth("lovable")}
-                variant="outline"
-                className="h-12 w-full border-[#6d5525] bg-[#20201e] font-bold text-white hover:bg-[#30302d] hover:text-white"
-              >
-                المتابعة باستخدام Lovable
-              </Button>
             </div>
 
             <div className="my-5 flex items-center gap-3">
@@ -452,7 +439,7 @@ function AuthPage() {
 
             <form onSubmit={submitEmail} className="space-y-4">
               <div className="space-y-2">
-                <Label className="text-gray-300">البريد الإلكتروني Gmail</Label>
+                <Label className="text-gray-300">البريد الإلكتروني</Label>
                 <Input
                   name="email"
                   type="email"
