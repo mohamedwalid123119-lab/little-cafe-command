@@ -141,7 +141,16 @@ function AppLayout() {
 
   const tenantName = (membership?.tenant as { name?: string } | null)?.name;
 
+  async function switchCafe(nextTenantId: string) {
+    if (!nextTenantId || nextTenantId === tenantId) return;
+    window.localStorage.setItem("cafeos-active-tenant", nextTenantId);
+    await queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
+    await queryClient.invalidateQueries();
+    navigate({ to: "/app", replace: true });
+  }
+
   async function signOut() {
+    window.localStorage.removeItem("cafeos-active-tenant");
     await queryClient.cancelQueries();
     queryClient.clear();
     await authService.signOut();
@@ -171,11 +180,22 @@ function AppLayout() {
             {currentTitle}
           </span>
 
-          {tenantName && (
-            <span className="ms-auto truncate text-sm text-muted-foreground">
-              {tenantName}
-            </span>
-          )}
+          {memberships.length > 1 && !supportSession ? (
+            <select
+              aria-label={isArabic ? "اختيار الكافيه" : "Select cafe"}
+              value={tenantId ?? ""}
+              onChange={(event) => void switchCafe(event.target.value)}
+              className="ms-auto h-8 max-w-[180px] truncate rounded-md border bg-background px-2 text-xs sm:max-w-[240px]"
+            >
+              {memberships.map((item) => (
+                <option key={item.id} value={item.tenant_id}>
+                  {(item.tenant as { name?: string } | null)?.name ?? item.tenant_id}
+                </option>
+              ))}
+            </select>
+          ) : tenantName ? (
+            <span className="ms-auto truncate text-sm text-muted-foreground">{tenantName}</span>
+          ) : null}
 
           <div className="flex shrink-0 items-center gap-1">
             <Button
