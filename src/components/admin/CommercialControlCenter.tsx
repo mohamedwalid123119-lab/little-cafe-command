@@ -23,17 +23,19 @@ type BillingRecord = {
   created_at: string; tenant: { name: string } | null;
 };
 type Feature = { id: string; feature_key: string; label_ar: string; description: string | null; category: string; is_active: boolean; sort_order: number };
-type Props = { ar: boolean; locale: string; money: (value: number) => string; tenants: Tenant[]; plans: Plan[] };
+type SubscriptionOption = { id: string; tenant_id: string; plan: { name_ar: string } | null };
+type Props = { ar: boolean; locale: string; money: (value: number) => string; tenants: Tenant[]; plans: Plan[]; onFeaturesChanged?: () => void };
 
 const field = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 const statusLabel: Record<string, string> = { pending: "مستحقة", paid: "مدفوعة", void: "ملغاة", refunded: "مستردة" };
 
-export function CommercialControlCenter({ ar, locale, money, tenants, plans }: Props) {
+export function CommercialControlCenter({ ar, locale, money, tenants, plans, onFeaturesChanged }: Props) {
   const tr = (a: string, e: string) => ar ? a : e;
   const [section, setSection] = useState<"billing" | "promotions" | "features">("billing");
   const [billing, setBilling] = useState<BillingRecord[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [features, setFeatures] = useState<Feature[]>([]);
+  const [subscriptionOptions, setSubscriptionOptions] = useState<SubscriptionOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -44,14 +46,14 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans }: P
 
   async function load() {
     setLoading(true); setError("");
-    const [b, p, f] = await Promise.all([
+    const [b, p, f, s] = await Promise.all([
       supabase.from("platform_billing_records").select("id,invoice_number,tenant_id,subscription_id,amount_egp,status,payment_method,reference,description,period_start,period_end,due_at,paid_at,created_at,tenant:tenants(name)").order("created_at", { ascending: false }).limit(1000),
       supabase.from("platform_promotions").select("*").order("created_at", { ascending: false }).limit(500),
       supabase.from("platform_feature_catalog").select("*").order("sort_order").limit(500),
     ]);
-    const first = b.error ?? p.error ?? f.error;
+    const first = b.error ?? p.error ?? f.error ?? s.error;
     if (first) setError(first.message);
-    else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); }
+    else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); setSubscriptionOptions((s.data ?? []) as unknown as SubscriptionOption[]); }
     setLoading(false);
   }
   useEffect(() => { void load(); }, []);
@@ -114,7 +116,7 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans }: P
     });
     setSaving(false);
     if (err) setError(err.message);
-    else { setFeatureDraft({id:"",feature_key:"",label_ar:"",description:"",category:"general",is_active:true,sort_order:"0"}); setSuccess(tr("تم حفظ الميزة في الكتالوج.","Feature saved to catalog.")); await load(); }
+    else { setFeatureDraft({id:"",feature_key:"",label_ar:"",description:"",category:"general",is_active:true,sort_order:"0"}); setSuccess(tr("تم حفظ الميزة في الكتالوج.","Feature saved to catalog.")); await load(); onFeaturesChanged?.(); }
   }
 
   return <div className="space-y-5">
@@ -140,7 +142,7 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans }: P
         <CardHeader><CardTitle>{billingDraft.id ? tr("تعديل سجل التحصيل","Edit billing record") : tr("تسجيل فاتورة أو تحصيل","Record invoice or collection")}</CardTitle><CardDescription>{tr("تسجيل يدوي موثق؛ لا يوجد ربط ببوابة دفع إلكترونية في هذه المرحلة.","Manually recorded and audited; no payment gateway is connected at this stage.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1 text-sm">{tr("الكافيه","Cafe")}<select className={field} value={billingDraft.tenant_id} onChange={e=>setBillingDraft({...billingDraft,tenant_id:e.target.value})}><option value="">{tr("اختر الكافيه","Select cafe")}</option>{tenants.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-          <label className="space-y-1 text-sm">{tr("الاشتراك (اختياري)","Subscription (optional)")}<select className={field} value={billingDraft.subscription_id} onChange={e=>setBillingDraft({...billingDraft,subscription_id:e.target.value})}><option value="">—</option></select><span className="text-xs text-muted-foreground">{tr("ربط الاشتراك المحدد سيضاف في تحديث لاحق؛ الفاتورة مرتبطة بالكافيه حاليًا.","Subscription linking will be enabled in a later iteration; invoice is currently linked to the cafe.")}</span></label>
+          <label className="space-y-1 text-sm">{tr("الاشتراك (اختياري)","Subscription (optional)")}<select className={field} value={billingDraft.subscription_id} onChange={e=>setBillingDraft({...billingDraft,subscription_id:e.target.value})}><option value="">—</option>{subscriptionOptions.filter(s=>s.tenant_id===billingDraft.tenant_id).map(s=><option key={s.id} value={s.id}>{s.plan?.name_ar ?? s.id.slice(0,8)} · {s.id.slice(0,8)}</option>)}</select></label>
           <label className="space-y-1 text-sm">{tr("المبلغ بالجنيه","Amount (EGP)")}<Input type="number" min="0" step="0.01" value={billingDraft.amount_egp} onChange={e=>setBillingDraft({...billingDraft,amount_egp:e.target.value})}/></label>
           <label className="space-y-1 text-sm">{tr("الحالة","Status")}<select className={field} value={billingDraft.status} onChange={e=>setBillingDraft({...billingDraft,status:e.target.value})}><option value="pending">مستحقة</option><option value="paid">مدفوعة</option><option value="void">ملغاة</option><option value="refunded">مستردة</option></select></label>
           <label className="space-y-1 text-sm">{tr("طريقة التحصيل","Payment method")}<select className={field} value={billingDraft.payment_method} onChange={e=>setBillingDraft({...billingDraft,payment_method:e.target.value})}><option value="cash">نقدي</option><option value="bank_transfer">تحويل بنكي</option><option value="wallet">محفظة</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></label>
