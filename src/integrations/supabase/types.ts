@@ -1898,6 +1898,10 @@ export type Database = {
         Args: { _duration_minutes: number; _reason: string; _tenant_id: string }
         Returns: string
       }
+      get_my_tenant_access_state: {
+        Args: { _tenant: string }
+        Returns: Json
+      }
       platform_admin_manage_subscription: {
         Args: {
           _billing_period_days: number | null
