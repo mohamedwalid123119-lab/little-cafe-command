@@ -2884,6 +2884,15 @@ export type Database = {
           user_id: string
         }[]
       }
+      platform_admin_list_tenants: {
+        Args: {
+          _page?: number
+          _page_size?: number
+          _search?: string
+          _status?: string
+        }
+        Returns: Json
+      }
       platform_admin_manage_subscription: {
         Args: {
           _billing_period_days: number
