@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, ArrowLeft, Building2, Clock3, Package, ShoppingBag, Users, Warehouse, XCircle } from "lucide-react";
 
@@ -235,7 +235,7 @@ function SupportView() {
   );
 }
 
-function Summary({ icon, label, value, note }: { icon: React.ReactNode; label: string; value: number; note?: string }) {
+function Summary({ icon, label, value, note }: { icon: ReactNode; label: string; value: number; note?: string }) {
   return <Card><CardContent className="flex items-start justify-between gap-3 p-4"><div><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-bold tabular-nums">{value}</p>{note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}</div><div className="rounded-xl bg-amber-500/10 p-3 text-amber-600">{icon}</div></CardContent></Card>;
 }
 function Empty({ text }: { text: string }) {
