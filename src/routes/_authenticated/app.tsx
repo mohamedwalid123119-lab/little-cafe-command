@@ -8,6 +8,7 @@ import { useAppPreferences } from "@/components/app-preferences";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { supabase } from "@/integrations/supabase/client";
+import { authService } from "@/lib/auth/service";
 import { activeNavItem, NAV_ITEMS } from "@/lib/nav";
 import { hasModule, type TenantRole } from "@/lib/permissions";
 import { q } from "@/lib/queries";
@@ -57,7 +58,7 @@ function AppLayout() {
   async function signOut() {
     await queryClient.cancelQueries();
     queryClient.clear();
-    await supabase.auth.signOut();
+    await authService.signOut();
     navigate({ to: "/auth", replace: true });
   }
 
