@@ -46,13 +46,20 @@ export const q = {
           }];
         }
 
-        return run(
+        const memberships = await run(
           supabase
             .from("memberships")
             .select("id, tenant_id, role, modules, branch_id, tenant:tenants(name)")
             .eq("user_id", userId)
             .eq("is_active", true)
             .order("created_at"),
+        );
+        const selectedTenantId = typeof window !== "undefined"
+          ? window.localStorage.getItem("cafeos-active-tenant")
+          : null;
+        if (!selectedTenantId) return memberships;
+        return [...memberships].sort((a, b) =>
+          Number(b.tenant_id === selectedTenantId) - Number(a.tenant_id === selectedTenantId)
         );
       },
     }),
