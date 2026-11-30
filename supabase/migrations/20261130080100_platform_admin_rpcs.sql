@@ -31,7 +31,7 @@ AS $function$
           )
           AND (
             (s.status = 'trialing'::public.subscription_status
-              AND (s.trial_ends_at IS NULL OR s.trial_ends_at > now()))
+              AND (s.trial_ends_at IS NOT NULL AND s.trial_ends_at > now()))
             OR
             (s.status = 'active'::public.subscription_status
               AND (s.current_period_end IS NULL OR s.current_period_end > now()))
