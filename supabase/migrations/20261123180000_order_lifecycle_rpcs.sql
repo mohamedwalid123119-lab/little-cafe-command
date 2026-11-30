@@ -41,7 +41,8 @@ begin
     raise exception 'يجب تسجيل الدخول أولاً';
   end if;
 
-  if not public.can_write(_tenant, 'pos') then
+  if not public.platform_admin_has_operational_support_session(_tenant)
+     and not public.can_write(_tenant, 'pos') then
     raise exception 'ليس لديك صلاحية نقطة البيع';
   end if;
 
