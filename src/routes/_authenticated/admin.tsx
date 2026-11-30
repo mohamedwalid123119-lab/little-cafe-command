@@ -101,7 +101,7 @@ function statusText(status: string, ar: boolean) {
 }
 function statusTone(status: string): "default" | "secondary" | "destructive" | "outline" {
   if (["active", "trial", "trialing"].includes(status)) return "default";
-  if (["past_due", "suspended", "expired"].includes(status)) return "destructive";
+  if (["past_due", "suspended", "paused", "expired"].includes(status)) return "destructive";
   return "secondary";
 }
 
@@ -558,7 +558,7 @@ function PlatformAdminPage() {
               </CardContent>
             </Card>
             <div className="grid gap-3 sm:grid-cols-3">
-              {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_monthly_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("سعر شهري معرف في النظام", "Configured monthly price")}</p></CardContent></Card>)}
+              {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("لمدة", "For")} {plan.billing_period_days} {tr("يومًا", "days")}</p></CardContent></Card>)}
             </div>
           </div>
         )}
