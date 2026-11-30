@@ -49,7 +49,7 @@ Provide the platform owner with one secure, responsive control plane for operati
 - Platform expenses are separately recorded with date, category, vendor, amount, payment method, reference, and recurring flag. The recurring flag is descriptive only; it does not schedule or create future expenses.
 - Financial summary totals are aggregated in PostgreSQL across all matching records, not calculated only from the latest ledger page. “Recorded net” means recorded collections minus recorded expenses; it is not audited accounting profit unless all revenue and expenses are entered.
 - Privileged commercial writes are exposed through SECURITY INVOKER public RPC wrappers that delegate to role-checked SECURITY DEFINER functions in the non-exposed private schema. Every mutation records before/after state in the platform audit log.
-- Existing subscription periods and historical price snapshots are not rewritten when a plan is edited. New plan values are used for future assignment/renewal unless a separate audited subscription change is made.
+- Each subscription stores a snapshot of plan price, limits, trial/grace settings, and feature entitlements. Editing a plan does not rewrite current subscribers. New subscriptions, plan changes, and renewals capture the current plan; an existing subscriber can also receive an explicit, reason-required, audited snapshot refresh from the subscription editor.
 
 ## Interaction and visual standards
 
