@@ -382,12 +382,13 @@ BEGIN
     v_state := 'cancelled';
   ELSIF v_sub.status = 'paused'::public.subscription_status THEN
     v_state := 'paused';
+  ELSIF v_sub.status = 'suspended'::public.subscription_status THEN
+    v_state := 'subscription_suspended';
   ELSIF v_sub.status = 'past_due'::public.subscription_status
      AND v_sub.grace_period_ends_at IS NOT NULL
      AND v_sub.grace_period_ends_at > now() THEN
     v_state := 'grace';
   ELSIF v_sub.status = 'expired'::public.subscription_status
-     OR v_sub.status = 'suspended'::public.subscription_status
      OR (v_sub.status = 'trialing'::public.subscription_status
          AND (v_sub.trial_ends_at IS NULL OR v_sub.trial_ends_at <= now()))
      OR (v_sub.status = 'active'::public.subscription_status
