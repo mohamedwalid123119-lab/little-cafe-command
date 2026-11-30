@@ -37,6 +37,7 @@ export const q = {
           if (branchResult.error) throw branchResult.error;
           return [{
             id: support.id,
+            support_session_id: support.id,
             tenant_id: support.tenant_id,
             role: "owner",
             modules: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports", "employees", "settings", "multi_branch", "qr_menu", "advanced_analytics"],
