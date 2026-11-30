@@ -229,6 +229,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/onboarding'
     | '/admin'
+    | '/support'
     | '/app/cost'
     | '/app/employees'
     | '/app/expenses'
