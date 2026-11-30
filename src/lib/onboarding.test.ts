@@ -10,8 +10,9 @@ describe("create cafe form", () => {
   it("requires a name of at least 2 characters", () => {
     expect(cafeSchema.safeParse({ ...ok, name: " ك " }).success).toBe(false);
   });
-  it("allows phone and address to be left empty", () => {
-    expect(cafeSchema.safeParse({ ...ok, phone: "", address: "" }).success).toBe(true);
+  it("requires a valid WhatsApp number", () => {
+    expect(cafeSchema.safeParse({ ...ok, phone: "" }).success).toBe(false);
+    expect(cafeSchema.safeParse({ ...ok, phone: "01012345678" }).success).toBe(true);
   });
   it("rejects a phone with letters", () => {
     expect(cafeSchema.safeParse({ ...ok, phone: "abc123" }).success).toBe(false);
