@@ -190,6 +190,93 @@ function PlatformAdminPage() {
     return tenants.filter((item) => new Date(item.created_at) >= start).length;
   }, [tenants]);
 
+  function dateInput(value: string | null | undefined) {
+    return value ? new Date(value).toISOString().slice(0, 10) : "";
+  }
+  function dateIso(value: string) {
+    return value ? new Date(value + "T00:00:00").toISOString() : null;
+  }
+  function openSubscriptionEditor(item: Subscription) {
+    const tenant = tenants.find((entry) => entry.id === item.tenant_id);
+    setSubscriptionDraft({
+      tenantId: item.tenant_id, tenantStatus: tenant?.status ?? "active",
+      status: item.status, planId: item.plan?.id ?? "",
+      periodStart: dateInput(item.current_period_start),
+      periodEnd: dateInput(item.current_period_end),
+      trialEndsAt: dateInput(item.trial_ends_at),
+      billingPeriodDays: String(item.billing_period_days ?? 30),
+      customPrice: item.custom_price_egp === null ? "" : String(item.custom_price_egp),
+      reason: "",
+    });
+    setSuccessMessage("");
+  }
+  function openPlanEditor(plan?: Plan) {
+    setPlanDraft(plan ? {
+      id: plan.id, code: plan.code, name_ar: plan.name_ar,
+      price_egp: String(plan.price_egp), billing_period_days: String(plan.billing_period_days),
+      max_branches: plan.max_branches === null ? "" : String(plan.max_branches),
+      max_users: plan.max_users === null ? "" : String(plan.max_users),
+      max_products: plan.max_products === null ? "" : String(plan.max_products),
+      max_orders_per_month: plan.max_orders_per_month === null ? "" : String(plan.max_orders_per_month),
+      trial_days: String(plan.trial_days), grace_period_days: String(plan.grace_period_days),
+      features: plan.features ?? {}, description: plan.description ?? "",
+      is_active: plan.is_active, is_public: plan.is_public, sort_order: String(plan.sort_order),
+    } : { ...emptyPlanDraft, features: { ...emptyPlanDraft.features } });
+    setSuccessMessage("");
+  }
+  async function saveSubscription() {
+    if (!subscriptionDraft) return;
+    if (!subscriptionDraft.reason.trim()) {
+      setErrorMessage(tr("اكتب سبب الإجراء قبل الحفظ.", "Enter a reason before saving."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { error } = await rpc("platform_admin_manage_subscription", {
+      _tenant_id: subscriptionDraft.tenantId,
+      _tenant_status: subscriptionDraft.tenantStatus || null,
+      _subscription_status: subscriptionDraft.status || null,
+      _plan_id: subscriptionDraft.planId || null,
+      _period_start: dateIso(subscriptionDraft.periodStart),
+      _period_end: dateIso(subscriptionDraft.periodEnd),
+      _trial_ends_at: dateIso(subscriptionDraft.trialEndsAt),
+      _custom_price_egp: subscriptionDraft.customPrice === "" ? null : Number(subscriptionDraft.customPrice),
+      _billing_period_days: subscriptionDraft.billingPeriodDays === "" ? null : Number(subscriptionDraft.billingPeriodDays),
+      _reason: subscriptionDraft.reason.trim(),
+    });
+    if (error) setErrorMessage(error.message);
+    else {
+      setSubscriptionDraft(null);
+      setSuccessMessage(tr("تم حفظ التعديلات وتسجيلها في سجل الإدارة.", "Changes saved and recorded in the admin audit log."));
+      await loadDashboard();
+    }
+    setSaving(false);
+  }
+  async function savePlan() {
+    if (!planDraft) return;
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const nullableNumber = (value: string) => value.trim() === "" ? null : Number(value);
+    const { error } = await rpc("platform_admin_upsert_plan", {
+      _plan_id: planDraft.id, _code: planDraft.code, _name_ar: planDraft.name_ar,
+      _price_egp: Number(planDraft.price_egp), _billing_period_days: Number(planDraft.billing_period_days),
+      _max_branches: nullableNumber(planDraft.max_branches), _max_users: nullableNumber(planDraft.max_users),
+      _trial_days: Number(planDraft.trial_days), _features: planDraft.features,
+      _is_active: planDraft.is_active, _is_public: planDraft.is_public,
+      _sort_order: Number(planDraft.sort_order), _description: planDraft.description,
+      _grace_period_days: Number(planDraft.grace_period_days),
+      _max_products: nullableNumber(planDraft.max_products),
+      _max_orders_per_month: nullableNumber(planDraft.max_orders_per_month),
+    });
+    if (error) setErrorMessage(error.message);
+    else {
+      setPlanDraft(null);
+      setSuccessMessage(tr("تم حفظ الباقة وتسجيل التعديل.", "Plan saved and change recorded."));
+      await loadDashboard();
+    }
+    setSaving(false);
+  }
+
   if (!isPlatformAdmin) {
     return (
       <main className="min-h-screen bg-background p-5 text-foreground" dir={ar ? "rtl" : "ltr"}>
