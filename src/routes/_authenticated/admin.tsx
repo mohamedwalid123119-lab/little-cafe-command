@@ -363,7 +363,12 @@ function PlatformAdminPage() {
 
         {errorMessage && (
           <div role="alert" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-            {tr("تعذر تحميل بيانات المنصة:", "Could not load platform data:")} {errorMessage}
+            {errorMessage}
+          </div>
+        )}
+        {successMessage && (
+          <div role="status" className="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
+            {successMessage}
           </div>
         )}
 
@@ -535,6 +540,45 @@ function PlatformAdminPage() {
             </Card>
             <div className="grid gap-3 sm:grid-cols-3">
               {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_monthly_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("سعر شهري معرف في النظام", "Configured monthly price")}</p></CardContent></Card>)}
+            </div>
+          </div>
+        )}
+
+        {tab === "plans" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("إدارة الباقات والأسعار", "Plans & pricing")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("أسعار ومدد وحدود وميزات قابلة للتعديل.", "Edit prices, durations, limits and features.")}</p></div>
+              <Button onClick={() => openPlanEditor()}><Plus className="me-2 size-4" />{tr("إنشاء باقة", "Create plan")}</Button>
+            </div>
+            {planDraft && (
+              <Card className="border-amber-500/40">
+                <CardHeader className="flex flex-row items-start justify-between gap-3"><div><CardTitle>{planDraft.id ? tr("تعديل الباقة", "Edit plan") : tr("باقة جديدة", "New plan")}</CardTitle><CardDescription>{tr("مدة مخصصة حتى 3650 يومًا مع حدود وميزات مستقلة.", "Custom duration up to 3650 days, with independent limits and features.")}</CardDescription></div><Button size="icon" variant="ghost" onClick={() => setPlanDraft(null)}><X className="size-4" /></Button></CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="space-y-1 text-sm">{tr("اسم الباقة", "Plan name")}<input value={planDraft.name_ar} onChange={e=>setPlanDraft({...planDraft,name_ar:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("الكود", "Code")}<input value={planDraft.code} onChange={e=>setPlanDraft({...planDraft,code:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("السعر بالجنيه", "Price (EGP)")}<input type="number" min="0" step="0.01" value={planDraft.price_egp} onChange={e=>setPlanDraft({...planDraft,price_egp:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("مدة الباقة بالأيام", "Duration (days)")}<input type="number" min="1" max="3650" value={planDraft.billing_period_days} onChange={e=>setPlanDraft({...planDraft,billing_period_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("عدد الفروع (فارغ = بلا حد)", "Branches (blank = unlimited)")}<input type="number" min="1" value={planDraft.max_branches} onChange={e=>setPlanDraft({...planDraft,max_branches:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("عدد المستخدمين", "Users")}<input type="number" min="1" value={planDraft.max_users} onChange={e=>setPlanDraft({...planDraft,max_users:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("عدد المنتجات", "Products")}<input type="number" min="1" value={planDraft.max_products} onChange={e=>setPlanDraft({...planDraft,max_products:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("الطلبات شهريًا", "Orders per month")}<input type="number" min="1" value={planDraft.max_orders_per_month} onChange={e=>setPlanDraft({...planDraft,max_orders_per_month:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("أيام التجربة", "Trial days")}<input type="number" min="0" max="365" value={planDraft.trial_days} onChange={e=>setPlanDraft({...planDraft,trial_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("مهلة السماح", "Grace period")}<input type="number" min="0" max="365" value={planDraft.grace_period_days} onChange={e=>setPlanDraft({...planDraft,grace_period_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm sm:col-span-2">{tr("وصف الباقة", "Description")}<input value={planDraft.description} onChange={e=>setPlanDraft({...planDraft,description:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  </div>
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={planDraft.is_active} onChange={e=>setPlanDraft({...planDraft,is_active:e.target.checked})} />{tr("الباقة مفعلة", "Plan active")}</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={planDraft.is_public} onChange={e=>setPlanDraft({...planDraft,is_public:e.target.checked})} />{tr("تظهر في التسجيل", "Show on signup")}</label>
+                  </div>
+                  <div><p className="mb-2 text-sm font-semibold">{tr("الميزات المتاحة", "Feature switches")}</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{PLAN_FEATURES.map(([key,label])=><label key={key} className="flex items-center gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={!!planDraft.features[key]} onChange={e=>setPlanDraft({...planDraft,features:{...planDraft.features,[key]:e.target.checked}})} />{ar ? label : key.replaceAll("_"," ")}</label>)}</div></div>
+                  <div className="flex flex-wrap gap-2"><Button onClick={() => void savePlan()} disabled={saving || !planDraft.code.trim() || !planDraft.name_ar.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ الحفظ...", "Saving...") : tr("حفظ الباقة", "Save plan")}</Button><Button variant="outline" onClick={()=>setPlanDraft(null)}>{tr("إلغاء", "Cancel")}</Button></div>
+                </CardContent>
+              </Card>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {plans.map(plan => <Card key={plan.id}><CardHeader className="pb-3"><div className="flex items-start justify-between gap-2"><div><CardTitle>{plan.name_ar}</CardTitle><CardDescription>{plan.code} · {plan.billing_period_days} {tr("يوم", "days")}</CardDescription></div><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("نشطة", "Active") : tr("مخفية", "Inactive")}</Badge></div></CardHeader><CardContent className="space-y-3"><p className="text-2xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp),locale)}</p><div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground"><span>{tr("الفروع", "Branches")}: {plan.max_branches ?? "∞"}</span><span>{tr("المستخدمون", "Users")}: {plan.max_users ?? "∞"}</span><span>{tr("التجربة", "Trial")}: {plan.trial_days}</span><span>{tr("السماح", "Grace")}: {plan.grace_period_days}</span></div><p className="text-xs text-muted-foreground">{Object.entries(plan.features ?? {}).filter(([,v])=>v).map(([k])=>k).join(" · ") || tr("لا توجد ميزات محددة", "No feature flags")}</p><Button variant="outline" className="w-full" onClick={()=>openPlanEditor(plan)}><Pencil className="me-2 size-4" />{tr("تعديل الباقة", "Edit plan")}</Button></CardContent></Card>)}
+              {!plans.length && <Empty text={tr("لا توجد باقات بعد.", "No plans yet.")} />}
             </div>
           </div>
         )}
