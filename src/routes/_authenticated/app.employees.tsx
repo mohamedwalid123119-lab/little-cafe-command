@@ -1,373 +1,49 @@
-
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-
+import { toast } from "sonner";
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
+import { supabase } from "@/integrations/supabase/client";
 
-export const Route = createFileRoute("/_authenticated/app/employees")({
-  head: () => ({
-    meta: [{ title: "Employees — CAFE OS" }],
-  }),
-  component: Page,
-});
-
+export const Route = createFileRoute("/_authenticated/app/employees")({ head: () => ({ meta: [{ title: "Employees — CAFE OS" }] }), component: Page });
 const authRoute = getRouteApi("/_authenticated");
-
-const roleLabels: Record<string, [string, string]> = {
-  owner: ["مالك الكافيه", "Cafe Owner"],
-  admin: ["مدير النظام", "System Admin"],
-  manager: ["مدير فرع", "Branch Manager"],
-  supervisor: ["مشرف", "Supervisor"],
-  cashier: ["كاشير", "Cashier"],
-  barista: ["باريستا", "Barista"],
-  staff: ["موظف", "Staff"],
-};
-
-const moduleLabels: Record<string, [string, string]> = {
-  dashboard: ["الرئيسية", "Dashboard"],
-  pos: ["نقطة البيع", "Point of Sale"],
-  inventory: ["المخزون", "Inventory"],
-  products: ["المنتجات", "Products"],
-  recipes: ["الوصفات", "Recipes"],
-  purchasing: ["المشتريات", "Purchasing"],
-  suppliers: ["الموردون", "Suppliers"],
-  employees: ["الموظفون", "Employees"],
-  expenses: ["المصروفات", "Expenses"],
-  reports: ["التقارير", "Reports"],
-  settings: ["الإعدادات", "Settings"],
-  cost: ["التكلفة", "Cost Analysis"],
-};
-
-function roleLabel(role: string, isArabic: boolean) {
-  const labels = roleLabels[role];
-  return labels ? labels[isArabic ? 0 : 1] : role;
+type StaffRole = "manager" | "cashier" | "barista" | "captain" | "inventory_manager";
+type Draft = { name:string; phone:string; password:string; role:StaffRole; branchId:string; modules:string[]; reason:string };
+type Edit = { id:string; name:string; phone:string; role:StaffRole; branchId:string; modules:string[]; active:boolean; reason:string };
+const roles:Record<StaffRole,string>={manager:"مدير",cashier:"كاشير",barista:"باريستا",captain:"كابتن",inventory_manager:"مسؤول مخزون"};
+const labels:Record<string,string>={dashboard:"لوحة التحكم",pos:"نقطة البيع",products:"المنتجات",recipes:"الوصفات",cost:"التكلفة والأرباح",inventory:"المخزون",purchasing:"المشتريات",suppliers:"الموردون",expenses:"المصروفات",reports:"التقارير",employees:"إدارة الموظفين",settings:"الإعدادات",multi_branch:"تعدد الفروع",qr_menu:"قائمة QR",advanced_analytics:"التحليلات المتقدمة"};
+const defaults:Record<StaffRole,string[]>={manager:["dashboard","pos","products","recipes","cost","inventory","purchasing","suppliers","expenses","reports"],cashier:["pos"],barista:["pos"],captain:["pos"],inventory_manager:["dashboard","inventory","purchasing","suppliers"]};
+const allModules=Object.keys(labels);
+function Page(){
+ const {user}=authRoute.useRouteContext(); const {data:ms}=useSuspenseQuery(q.myMemberships(user.id)); const m=ms[0]; const {language}=useAppPreferences();
+ if(!m)return <ModulePage module="employees">لا يوجد كافيه مرتبط بحسابك.</ModulePage>;
+ return <ModulePage module="employees" wide><Employees tenantId={m.tenant_id} canManage={m.role==="owner"}/></ModulePage>;
 }
-
-function moduleLabel(module: string, isArabic: boolean) {
-  const labels = moduleLabels[module];
-  return labels ? labels[isArabic ? 0 : 1] : module;
-}
-
-function Page() {
-  const { user } = authRoute.useRouteContext();
-  const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
-  const membership = memberships[0];
-  const { language } = useAppPreferences();
-  const isArabic = language === "ar";
-
-  if (!membership) {
-    return (
-      <ModulePage module="employees">
-        {isArabic
-          ? "لا يوجد كافيه مرتبط بحسابك حتى الآن."
-          : "No cafe is linked to your account yet."}
-      </ModulePage>
-    );
-  }
-
-  return (
-    <ModulePage module="employees" wide>
-      <Employees tenantId={membership.tenant_id} />
-    </ModulePage>
-  );
-}
-
-function Employees({ tenantId }: { tenantId: string }) {
-  const { data: members } = useSuspenseQuery(q.members(tenantId));
-  const { language } = useAppPreferences();
-  const isArabic = language === "ar";
-
-  const t = {
-    title: isArabic ? "إدارة الموظفين" : "Employee Management",
-    description: isArabic
-      ? "متابعة أعضاء فريق الكافيه وحساباتهم وصلاحياتهم."
-      : "Manage cafe team members, accounts and permissions.",
-    total: isArabic ? "إجمالي الأعضاء" : "Total Members",
-    active: isArabic ? "أعضاء نشطون" : "Active Members",
-    inactive: isArabic ? "أعضاء غير نشطين" : "Inactive Members",
-    filters: isArabic ? "البحث والتصفية" : "Search & Filters",
-    searchLabel: isArabic ? "البحث بالاسم أو الهاتف" : "Search by Name or Phone",
-    searchPlaceholder: isArabic ? "اسم الموظف أو رقم الهاتف" : "Employee name or phone",
-    status: isArabic ? "حالة العضوية" : "Membership Status",
-    allStatuses: isArabic ? "كل الحالات" : "All Statuses",
-    activeOption: isArabic ? "نشط" : "Active",
-    inactiveOption: isArabic ? "غير نشط" : "Inactive",
-    job: isArabic ? "الوظيفة" : "Role",
-    allJobs: isArabic ? "كل الوظائف" : "All Roles",
-    team: isArabic ? "فريق العمل" : "Team Members",
-    results: isArabic ? "عدد النتائج:" : "Results:",
-    employee: isArabic ? "الموظف" : "Employee",
-    phone: isArabic ? "الهاتف" : "Phone",
-    role: isArabic ? "الوظيفة" : "Role",
-    state: isArabic ? "الحالة" : "Status",
-    details: isArabic ? "التفاصيل" : "Details",
-    close: isArabic ? "إغلاق" : "Close",
-    viewDetails: isArabic ? "عرض التفاصيل" : "View Details",
-    noResults: isArabic ? "لا توجد نتائج مطابقة للبحث." : "No matching results found.",
-    noName: isArabic ? "اسم غير مسجل" : "Unnamed",
-    notRegistered: isArabic ? "غير مسجل" : "Not registered",
-    joined: isArabic ? "تاريخ الانضمام" : "Joined Date",
-    permissions: isArabic ? "صلاحيات الوصول" : "Access Permissions",
-    noPermissions: isArabic
-      ? "لا توجد صلاحيات مخصصة مسجلة لهذه العضوية."
-      : "No custom permissions are registered for this membership.",
-    note: isArabic
-      ? "الشاشة تعرض بيانات العضويات والصلاحيات الحالية. إضافة الموظفين وتعديل أدوارهم تحتاج إلى مسار دعوات آمن على الخادم."
-      : "This screen displays current membership and permission data. Adding employees and changing their roles requires a secure server-side invitation flow.",
-  };
-
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [selectedMember, setSelectedMember] = useState<string | null>(null);
-
-  const filteredMembers = useMemo(() => {
-    const term = search.trim().toLowerCase();
-
-    return members.filter((member) => {
-      const name = member.profile?.full_name ?? "";
-      const phone = member.profile?.phone ?? "";
-
-      const matchesSearch =
-        !term ||
-        name.toLowerCase().includes(term) ||
-        phone.toLowerCase().includes(term);
-
-      const matchesStatus =
-        statusFilter === "all" ||
-        (statusFilter === "active" && member.is_active) ||
-        (statusFilter === "inactive" && !member.is_active);
-
-      const matchesRole =
-        roleFilter === "all" || member.role === roleFilter;
-
-      return matchesSearch && matchesStatus && matchesRole;
-    });
-  }, [members, search, statusFilter, roleFilter]);
-
-  const activeCount = members.filter((member) => member.is_active).length;
-  const inactiveCount = members.length - activeCount;
-
-  const currentMember = members.find(
-    (member) => member.id === selectedMember,
-  );
-
-  return (
-    <div dir={isArabic ? "rtl" : "ltr"} className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">{t.title}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t.description}</p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">{t.total}</p>
-          <p className="mt-2 text-2xl font-bold">{members.length}</p>
-        </div>
-
-        <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">{t.active}</p>
-          <p className="mt-2 text-2xl font-bold text-green-600">
-            {activeCount}
-          </p>
-        </div>
-
-        <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">{t.inactive}</p>
-          <p className="mt-2 text-2xl font-bold">{inactiveCount}</p>
-        </div>
-      </div>
-
-      <section className="rounded-xl border bg-card p-4">
-        <h3 className="mb-4 font-bold">{t.filters}</h3>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              {t.searchLabel}
-            </label>
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full rounded-lg border bg-background p-3"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              {t.status}
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="w-full rounded-lg border bg-background p-3"
-            >
-              <option value="all">{t.allStatuses}</option>
-              <option value="active">{t.activeOption}</option>
-              <option value="inactive">{t.inactiveOption}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              {t.job}
-            </label>
-            <select
-              value={roleFilter}
-              onChange={(event) => setRoleFilter(event.target.value)}
-              className="w-full rounded-lg border bg-background p-3"
-            >
-              <option value="all">{t.allJobs}</option>
-              {Array.from(new Set(members.map((member) => member.role))).map(
-                (role) => (
-                  <option key={role} value={role}>
-                    {roleLabel(role, isArabic)}
-                  </option>
-                ),
-              )}
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="border-b p-4">
-          <h3 className="font-bold">{t.team}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t.results} {filteredMembers.length}
-          </p>
-        </div>
-
-        {filteredMembers.length === 0 ? (
-          <p className="p-10 text-center text-sm text-muted-foreground">
-            {t.noResults}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className={`w-full min-w-[650px] text-sm ${isArabic ? "text-right" : "text-left"}`}>
-              <thead className="bg-muted/50">
-                <tr>
-                  <th className="p-3">{t.employee}</th>
-                  <th className="p-3">{t.phone}</th>
-                  <th className="p-3">{t.role}</th>
-                  <th className="p-3">{t.state}</th>
-                  <th className="p-3">{t.details}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredMembers.map((member) => (
-                  <tr key={member.id} className="border-t">
-                    <td className="p-3 font-semibold">
-                      {member.profile?.full_name || t.noName}
-                    </td>
-                    <td className="p-3">
-                      {member.profile?.phone || "—"}
-                    </td>
-                    <td className="p-3">
-                      {roleLabel(member.role, isArabic)}
-                    </td>
-                    <td className="p-3">
-                      {member.is_active ? (
-                        <span className="rounded-full bg-green-100 px-3 py-1 text-xs text-green-800">
-                          {t.activeOption}
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-muted px-3 py-1 text-xs">
-                          {t.inactiveOption}
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedMember(
-                            selectedMember === member.id ? null : member.id,
-                          )
-                        }
-                        className="rounded-lg border px-3 py-2"
-                      >
-                        {selectedMember === member.id
-                          ? t.close
-                          : t.viewDetails}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {currentMember && (
-        <section className="rounded-xl border bg-card p-4">
-          <h3 className="text-lg font-bold">
-            {currentMember.profile?.full_name || t.noName}
-          </h3>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-xs text-muted-foreground">{t.role}</p>
-              <p className="mt-1 font-semibold">
-                {roleLabel(currentMember.role, isArabic)}
-              </p>
-            </div>
-
-            <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-xs text-muted-foreground">{t.phone}</p>
-              <p className="mt-1 font-semibold">
-                {currentMember.profile?.phone || t.notRegistered}
-              </p>
-            </div>
-
-            <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-xs text-muted-foreground">{t.joined}</p>
-              <p className="mt-1 font-semibold">
-                {new Date(currentMember.created_at).toLocaleDateString(
-                  isArabic ? "ar-EG" : "en-US",
-                )}
-              </p>
-            </div>
-
-            <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-xs text-muted-foreground">{t.state}</p>
-              <p className="mt-1 font-semibold">
-                {currentMember.is_active ? t.activeOption : t.inactiveOption}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5">
-            <h4 className="mb-3 font-bold">{t.permissions}</h4>
-
-            {currentMember.modules?.length ? (
-              <div className="flex flex-wrap gap-2">
-                {currentMember.modules.map((module) => (
-                  <span
-                    key={module}
-                    className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
-                  >
-                    {moduleLabel(module, isArabic)}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">
-                {t.noPermissions}
-              </p>
-            )}
-          </div>
-        </section>
-      )}
-
-      <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-        {t.note}
-      </div>
-    </div>
-  );
+function Employees({tenantId,canManage}:{tenantId:string;canManage:boolean}){
+ const {data:members}=useSuspenseQuery(q.members(tenantId)); const {data:branches}=useSuspenseQuery(q.branches(tenantId));
+ const qc=useQueryClient(); const [search,setSearch]=useState(""); const [roleFilter,setRoleFilter]=useState("all"); const [status,setStatus]=useState("all");
+ const [creating,setCreating]=useState(false); const [editing,setEditing]=useState<Edit|null>(null); const [busy,setBusy]=useState(false);
+ const [draft,setDraft]=useState<Draft>({name:"",phone:"",password:"",role:"cashier",branchId:branches.find(b=>b.is_main)?.id??branches[0]?.id??"",modules:[...defaults.cashier],reason:"إضافة موظف جديد"});
+ const field="w-full rounded-lg border bg-background px-3 py-2.5 text-sm"; const label="mb-1 block text-sm font-medium";
+ const filtered=useMemo(()=>members.filter(m=>{const s=search.trim().toLowerCase();return(!s||(m.profile?.full_name??"").toLowerCase().includes(s)||(m.profile?.phone??"").includes(s))&&(roleFilter==="all"||m.role===roleFilter)&&(status==="all"||(status==="active"?m.is_active:!m.is_active));}),[members,search,roleFilter,status]);
+ const refresh=()=>qc.invalidateQueries({queryKey:["members",tenantId]});
+ const toggle=(arr:string[],v:string)=>arr.includes(v)?arr.filter(x=>x!==v):[...arr,v];
+ async function create(e:React.FormEvent){e.preventDefault();setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"create",tenant_id:tenantId,display_name:draft.name,phone:draft.phone,password:draft.password,role:draft.role,branch_id:draft.branchId||null,modules:draft.modules,reason:draft.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر إنشاء الحساب");return;}toast.success("تم إنشاء حساب الموظف");setCreating(false);setDraft({...draft,name:"",phone:"",password:"",modules:[...defaults.cashier]});await refresh();}
+ async function save(e:React.FormEvent){e.preventDefault();if(!editing)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"update",tenant_id:tenantId,membership_id:editing.id,role:editing.role,branch_id:editing.branchId||null,modules:editing.modules,is_active:editing.active,reason:editing.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر حفظ التعديلات");return;}toast.success("تم تحديث صلاحيات الموظف");setEditing(null);await refresh();}
+ const active=members.filter(m=>m.is_active).length;
+ return <div dir="rtl" className="space-y-6">
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">إدارة الموظفين</h2><p className="mt-1 text-sm text-muted-foreground">إنشاء حسابات الفريق وتحديد صلاحيات كل موظف.</p></div>{canManage&&<button onClick={()=>setCreating(!creating)} className="rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground">{creating?"إغلاق":"+ إضافة موظف"}</button>}</div>
+  <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">إجمالي الموظفين</p><p className="mt-2 text-2xl font-bold">{members.length}</p></div><div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">نشط</p><p className="mt-2 text-2xl font-bold text-green-600">{active}</p></div><div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">موقوف</p><p className="mt-2 text-2xl font-bold">{members.length-active}</p></div></div>
+  {!canManage&&<div className="rounded-xl border border-amber-500/40 p-4 text-sm">إدارة الحسابات والصلاحيات متاحة لمالك الكافيه فقط.</div>}
+  {creating&&canManage&&<form onSubmit={create} className="space-y-4 rounded-xl border bg-card p-4"><div><h3 className="text-lg font-bold">إضافة موظف جديد</h3><p className="text-sm text-muted-foreground">الموظف هيدخل من نفس رابط CAFE OS برقم الموبايل وكلمة المرور.</p></div>
+   <div className="grid gap-3 sm:grid-cols-2"><div><label className={label}>اسم الموظف</label><input className={field} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} required/></div><div><label className={label}>رقم الموبايل</label><input className={field} value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} placeholder="01012345678" inputMode="tel" required/></div><div><label className={label}>كلمة المرور الأولية</label><input className={field} type="password" minLength={8} value={draft.password} onChange={e=>setDraft({...draft,password:e.target.value})} required/></div><div><label className={label}>الوظيفة</label><select className={field} value={draft.role} onChange={e=>{const role=e.target.value as StaffRole;setDraft({...draft,role,modules:[...defaults[role]]});}}>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></div><div><label className={label}>الفرع</label><select className={field} value={draft.branchId} onChange={e=>setDraft({...draft,branchId:e.target.value})}><option value="">غير محدد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></div></div>
+   <div><p className="mb-2 text-sm font-semibold">صلاحيات الوصول</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{allModules.map(k=><label key={k} className="flex items-center gap-2 rounded-lg border p-2.5 text-sm"><input type="checkbox" checked={draft.modules.includes(k)} onChange={()=>setDraft(d=>({...d,modules:toggle(d.modules,k) }))}/>{labels[k]}</label>)}</div></div>
+   <div><label className={label}>سبب الإجراء</label><input className={field} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})} minLength={5} required/></div><div className="flex justify-end"><button disabled={busy} className="rounded-lg bg-primary px-5 py-2 font-semibold text-primary-foreground">{busy?"جارٍ الإنشاء...":"إنشاء الحساب"}</button></div>
+  </form>}
+  <div className="grid gap-3 md:grid-cols-3"><input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="بحث بالاسم أو رقم الموبايل"/><select className={field} value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">كل الوظائف</option>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select><select className={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="all">كل الحالات</option><option value="active">نشط</option><option value="inactive">موقوف</option></select></div>
+  <section className="overflow-x-auto rounded-xl border bg-card"><table className="w-full min-w-[680px] text-right text-sm"><thead className="bg-muted/50"><tr>{["الموظف","الموبايل","الوظيفة","الفرع","الحالة","الإجراء"].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{filtered.map(m=><tr key={m.id} className="border-t"><td className="p-3 font-semibold">{m.profile?.full_name??"بدون اسم"}</td><td className="p-3">{m.profile?.phone??"—"}</td><td className="p-3">{roles[m.role as StaffRole]??m.role}</td><td className="p-3">{branches.find(b=>b.id===m.branch_id)?.name??"غير محدد"}</td><td className="p-3">{m.is_active?"نشط":"موقوف"}</td><td className="p-3">{canManage&&m.role!=="owner"&&<button className="rounded-md border px-3 py-1.5" onClick={()=>setEditing({id:m.id,name:m.profile?.full_name??"",phone:m.profile?.phone??"",role:m.role as StaffRole,branchId:m.branch_id??"",modules:m.modules??defaults[m.role as StaffRole]??[],active:m.is_active,reason:"تعديل صلاحيات الموظف"})}>تعديل الصلاحيات</button>}</td></tr>)}</tbody></table>{filtered.length===0&&<p className="p-8 text-center text-sm text-muted-foreground">لا توجد نتائج.</p>}</section>
+  {editing&&<form onSubmit={save} className="space-y-4 rounded-xl border bg-card p-4"><h3 className="text-lg font-bold">تعديل صلاحيات {editing.name||editing.phone}</h3><div className="grid gap-3 sm:grid-cols-2"><div><label className={label}>الوظيفة</label><select className={field} value={editing.role} onChange={e=>{const role=e.target.value as StaffRole;setEditing({...editing,role,modules:[...defaults[role]]});}}>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></div><div><label className={label}>الفرع</label><select className={field} value={editing.branchId} onChange={e=>setEditing({...editing,branchId:e.target.value})}><option value="">غير محدد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></div></div><div><p className="mb-2 text-sm font-semibold">الصلاحيات</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{allModules.map(k=><label key={k} className="flex items-center gap-2 rounded-lg border p-2.5 text-sm"><input type="checkbox" checked={editing.modules.includes(k)} onChange={()=>setEditing(d=>d?{...d,modules:toggle(d.modules,k)}:d)}/>{labels[k]}</label>)}</div></div><label className="flex items-center gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={editing.active} onChange={e=>setEditing({...editing,active:e.target.checked})}/>الحساب نشط ومسموح له بالدخول</label><div><label className={label}>سبب التعديل</label><input className={field} value={editing.reason} onChange={e=>setEditing({...editing,reason:e.target.value})} minLength={5} required/></div><div className="flex justify-end gap-2"><button type="button" className="rounded-lg border px-4 py-2" onClick={()=>setEditing(null)}>إلغاء</button><button disabled={busy} className="rounded-lg bg-primary px-5 py-2 text-primary-foreground">{busy?"جارٍ الحفظ...":"حفظ التعديلات"}</button></div></form>}
+ </div>;
 }
