@@ -156,6 +156,38 @@ function SupportView() {
 
   const tenant = supportSession?.tenant;
   const orderTotal = snapshot?.orders.reduce((sum, order) => sum + Number(order.total || 0), 0) ?? 0;
+  const diagnostics = snapshot ? [
+    {
+      title: "وجود فرع نشط",
+      ok: snapshot.branches.some((branch) => branch.is_active),
+      detail: snapshot.branches.some((branch) => branch.is_active)
+        ? "يوجد فرع واحد نشط على الأقل."
+        : "لا يوجد أي فرع نشط؛ راجع إعدادات الفروع.",
+    },
+    {
+      title: "وجود منتجات نشطة",
+      ok: snapshot.products.some((product) => product.is_active),
+      detail: snapshot.products.some((product) => product.is_active)
+        ? "قائمة المنتجات تحتوي على منتجات نشطة."
+        : "لا توجد منتجات نشطة؛ قد تتعطل عمليات البيع.",
+    },
+    {
+      title: "وجود عضو فريق نشط",
+      ok: snapshot.members.some((member) => member.is_active),
+      detail: snapshot.members.some((member) => member.is_active)
+        ? "يوجد مستخدم نشط واحد على الأقل."
+        : "لا يوجد أعضاء فريق نشطون في هذا الكافيه.",
+    },
+    {
+      title: "وجود حركة طلبات حديثة",
+      ok: snapshot.orders.length > 0,
+      detail: snapshot.orders.length > 0
+        ? `تم العثور على ${snapshot.orders.length} طلبًا ضمن أحدث 20 طلبًا.`
+        : "لم يتم العثور على طلبات ضمن أحدث 20 طلبًا؛ تحقق مما إذا كان الكافيه بدأ التشغيل.",
+      informational: true,
+    },
+  ] : [];
+  const diagnosticIssues = diagnostics.filter((item) => !item.ok && !item.informational).length;
 
   return (
     <main className="min-h-screen bg-background p-3 text-foreground sm:p-6">
@@ -203,6 +235,37 @@ function SupportView() {
                   <Summary icon={<Package />} label="المنتجات" value={snapshot.products.length} />
                   <Summary icon={<Users />} label="أعضاء الفريق" value={snapshot.members.length} />
                 </section>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <AlertTriangle className="size-4" />فحص تشغيلي أولي
+                    </CardTitle>
+                    <CardDescription>
+                      فحوص مبنية على البيانات المقروءة من الكافيه. هذه المرحلة تشخيصية فقط ولا تنفذ أي تعديل.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    <div className="mb-3 flex items-center justify-between rounded-lg border p-3">
+                      <span className="text-sm font-medium">الملاحظات التي تحتاج مراجعة</span>
+                      <Badge variant={diagnosticIssues > 0 ? "destructive" : "default"}>{diagnosticIssues}</Badge>
+                    </div>
+                    {diagnostics.map((item) => (
+                      <div key={item.title} className="flex items-start gap-3 rounded-lg border p-3">
+                        <span className={item.ok ? "text-emerald-600" : item.informational ? "text-muted-foreground" : "text-destructive"}>
+                          {item.ok ? "✓" : item.informational ? "i" : "!"}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">{item.title}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{item.detail}</p>
+                        </div>
+                        <Badge className="ms-auto shrink-0" variant={item.ok ? "secondary" : item.informational ? "outline" : "destructive"}>
+                          {item.ok ? "سليم" : item.informational ? "معلومة" : "مراجعة"}
+                        </Badge>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
 
                 <section className="grid gap-4 xl:grid-cols-2">
                   <Card>
