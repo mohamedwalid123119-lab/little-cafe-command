@@ -2857,6 +2857,10 @@ export type Database = {
         Args: { _reason: string; _session_id: string }
         Returns: undefined
       }
+      platform_admin_financial_summary: {
+        Args: { _from?: string; _to?: string }
+        Returns: Json
+      }
       platform_admin_has_support_session: {
         Args: { _tenant: string }
         Returns: boolean
