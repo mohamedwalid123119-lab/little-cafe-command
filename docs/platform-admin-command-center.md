@@ -41,6 +41,16 @@ Provide the platform owner with one secure, responsive control plane for operati
    - Cafe owners must not see platform-admin identity or internal admin audit details in their cafe activity feed.
    - System health, background jobs, integration status, error rates, and support queue belong in later operational modules.
 
+## Commercial and financial center (implemented incrementally)
+
+- Platform plan editor uses a live feature catalog. Feature display labels, descriptions, categories, availability, and ordering are editable; technical feature keys remain stable after creation because they are referenced by plan entitlements and runtime checks.
+- Platform promotion records support percentage/fixed discounts, validity windows, optional plan restrictions, and maximum issued uses. A valid code can be applied when a platform admin issues an invoice; automatic customer self-checkout redemption is not yet integrated.
+- Platform billing records preserve invoice number, tenant, optional subscription, subtotal, discount, net amount, status, payment method, reference, due date, and paid date. These are manually recorded platform billing entries; they are not a payment gateway or bank reconciliation.
+- Platform expenses are separately recorded with date, category, vendor, amount, payment method, reference, and recurring flag. The recurring flag is descriptive only; it does not schedule or create future expenses.
+- Financial summary totals are aggregated in PostgreSQL across all matching records, not calculated only from the latest ledger page. “Recorded net” means recorded collections minus recorded expenses; it is not audited accounting profit unless all revenue and expenses are entered.
+- Privileged commercial writes are exposed through SECURITY INVOKER public RPC wrappers that delegate to role-checked SECURITY DEFINER functions in the non-exposed private schema. Every mutation records before/after state in the platform audit log.
+- Existing subscription periods and historical price snapshots are not rewritten when a plan is edited. New plan values are used for future assignment/renewal unless a separate audited subscription change is made.
+
 ## Interaction and visual standards
 
 - Premium dark visual language with restrained black/charcoal surfaces and warm gold accents; provide a complete light theme.
