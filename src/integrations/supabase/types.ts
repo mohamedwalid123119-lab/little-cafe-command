@@ -102,6 +102,74 @@ export type Database = {
           },
         ]
       }
+      cafe_members: {
+        Row: {
+          cafe_id: string
+          created_at: string
+          display_name: string | null
+          id: string
+          is_active: boolean
+          permissions: Json
+          role: string
+          user_id: string
+          username: string | null
+        }
+        Insert: {
+          cafe_id: string
+          created_at?: string
+          display_name?: string | null
+          id?: string
+          is_active?: boolean
+          permissions?: Json
+          role?: string
+          user_id: string
+          username?: string | null
+        }
+        Update: {
+          cafe_id?: string
+          created_at?: string
+          display_name?: string | null
+          id?: string
+          is_active?: boolean
+          permissions?: Json
+          role?: string
+          user_id?: string
+          username?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cafe_members_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cafes: {
+        Row: {
+          created_at: string
+          currency: string
+          id: string
+          name: string
+          owner_id: string
+        }
+        Insert: {
+          created_at?: string
+          currency?: string
+          id?: string
+          name: string
+          owner_id: string
+        }
+        Update: {
+          created_at?: string
+          currency?: string
+          id?: string
+          name?: string
+          owner_id?: string
+        }
+        Relationships: []
+      }
       cash_sessions: {
         Row: {
           branch_id: string
@@ -402,6 +470,146 @@ export type Database = {
           },
         ]
       }
+      inventory_cost_allocations: {
+        Row: {
+          branch_id: string
+          cost_layer_id: string
+          created_at: string
+          id: string
+          ingredient_id: string
+          movement_id: string
+          quantity: number
+          tenant_id: string
+          unit_cost: number
+        }
+        Insert: {
+          branch_id: string
+          cost_layer_id: string
+          created_at?: string
+          id?: string
+          ingredient_id: string
+          movement_id: string
+          quantity: number
+          tenant_id: string
+          unit_cost: number
+        }
+        Update: {
+          branch_id?: string
+          cost_layer_id?: string
+          created_at?: string
+          id?: string
+          ingredient_id?: string
+          movement_id?: string
+          quantity?: number
+          tenant_id?: string
+          unit_cost?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_cost_allocations_branch_id_tenant_id_fkey"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_allocations_cost_layer_id_fkey"
+            columns: ["cost_layer_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_cost_layers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_allocations_ingredient_id_tenant_id_fkey"
+            columns: ["ingredient_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "ingredients"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_allocations_movement_id_fkey"
+            columns: ["movement_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_movements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_allocations_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_cost_layers: {
+        Row: {
+          branch_id: string
+          created_at: string
+          id: string
+          ingredient_id: string
+          original_quantity: number
+          received_at: string
+          remaining_quantity: number
+          source_movement_id: string
+          tenant_id: string
+          unit_cost: number
+        }
+        Insert: {
+          branch_id: string
+          created_at?: string
+          id?: string
+          ingredient_id: string
+          original_quantity: number
+          received_at: string
+          remaining_quantity: number
+          source_movement_id: string
+          tenant_id: string
+          unit_cost: number
+        }
+        Update: {
+          branch_id?: string
+          created_at?: string
+          id?: string
+          ingredient_id?: string
+          original_quantity?: number
+          received_at?: string
+          remaining_quantity?: number
+          source_movement_id?: string
+          tenant_id?: string
+          unit_cost?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_cost_layers_branch_id_tenant_id_fkey"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_layers_ingredient_id_tenant_id_fkey"
+            columns: ["ingredient_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "ingredients"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_layers_source_movement_id_fkey"
+            columns: ["source_movement_id"]
+            isOneToOne: true
+            referencedRelation: "inventory_movements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_cost_layers_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inventory_movements: {
         Row: {
           branch_id: string
@@ -462,6 +670,454 @@ export type Database = {
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_categories: {
+        Row: {
+          cafe_id: string
+          created_at: string
+          id: string
+          name: string
+        }
+        Insert: {
+          cafe_id: string
+          created_at?: string
+          id?: string
+          name: string
+        }
+        Update: {
+          cafe_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "categories_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_expenses: {
+        Row: {
+          amount: number
+          cafe_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          notes: string | null
+          title: string
+        }
+        Insert: {
+          amount: number
+          cafe_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          notes?: string | null
+          title: string
+        }
+        Update: {
+          amount?: number
+          cafe_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          notes?: string | null
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "expenses_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_ingredients: {
+        Row: {
+          cafe_id: string
+          cost_per_unit: number
+          created_at: string
+          current_stock: number
+          id: string
+          minimum_stock: number
+          name: string
+          unit: string
+        }
+        Insert: {
+          cafe_id: string
+          cost_per_unit?: number
+          created_at?: string
+          current_stock?: number
+          id?: string
+          minimum_stock?: number
+          name: string
+          unit: string
+        }
+        Update: {
+          cafe_id?: string
+          cost_per_unit?: number
+          created_at?: string
+          current_stock?: number
+          id?: string
+          minimum_stock?: number
+          name?: string
+          unit?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ingredients_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_order_items: {
+        Row: {
+          id: string
+          order_id: string
+          product_id: string | null
+          product_name: string
+          quantity: number
+          total_price: number
+          unit_price: number
+        }
+        Insert: {
+          id?: string
+          order_id: string
+          product_id?: string | null
+          product_name: string
+          quantity: number
+          total_price: number
+          unit_price: number
+        }
+        Update: {
+          id?: string
+          order_id?: string
+          product_id?: string | null
+          product_name?: string
+          quantity?: number
+          total_price?: number
+          unit_price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_orders: {
+        Row: {
+          cafe_id: string
+          created_at: string
+          created_by: string | null
+          discount: number
+          id: string
+          order_number: number
+          shift_id: string | null
+          status: string
+          subtotal: number
+          total: number
+        }
+        Insert: {
+          cafe_id: string
+          created_at?: string
+          created_by?: string | null
+          discount?: number
+          id?: string
+          order_number?: never
+          shift_id?: string | null
+          status?: string
+          subtotal?: number
+          total?: number
+        }
+        Update: {
+          cafe_id?: string
+          created_at?: string
+          created_by?: string | null
+          discount?: number
+          id?: string
+          order_number?: never
+          shift_id?: string | null
+          status?: string
+          subtotal?: number
+          total?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "orders_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_shift_id_fkey"
+            columns: ["shift_id"]
+            isOneToOne: false
+            referencedRelation: "shifts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_products: {
+        Row: {
+          cafe_id: string
+          category_id: string | null
+          created_at: string
+          description: string | null
+          id: string
+          is_available: boolean
+          name: string
+          selling_price: number
+          updated_at: string
+        }
+        Insert: {
+          cafe_id: string
+          category_id?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_available?: boolean
+          name: string
+          selling_price?: number
+          updated_at?: string
+        }
+        Update: {
+          cafe_id?: string
+          category_id?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_available?: boolean
+          name?: string
+          selling_price?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "products_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_recipe_items: {
+        Row: {
+          id: string
+          ingredient_id: string
+          quantity: number
+          recipe_id: string
+        }
+        Insert: {
+          id?: string
+          ingredient_id: string
+          quantity: number
+          recipe_id: string
+        }
+        Update: {
+          id?: string
+          ingredient_id?: string
+          quantity?: number
+          recipe_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipe_items_ingredient_id_fkey"
+            columns: ["ingredient_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_ingredients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recipe_items_recipe_id_fkey"
+            columns: ["recipe_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_recipes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_recipes: {
+        Row: {
+          cafe_id: string
+          created_at: string
+          id: string
+          name: string
+          product_id: string
+        }
+        Insert: {
+          cafe_id: string
+          created_at?: string
+          id?: string
+          name: string
+          product_id: string
+        }
+        Update: {
+          cafe_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          product_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipes_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recipes_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: true
+            referencedRelation: "legacy_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_stock_movements: {
+        Row: {
+          cafe_id: string
+          created_at: string
+          id: string
+          ingredient_id: string
+          movement_type: string
+          notes: string | null
+          quantity: number
+        }
+        Insert: {
+          cafe_id: string
+          created_at?: string
+          id?: string
+          ingredient_id: string
+          movement_type: string
+          notes?: string | null
+          quantity: number
+        }
+        Update: {
+          cafe_id?: string
+          created_at?: string
+          id?: string
+          ingredient_id?: string
+          movement_type?: string
+          notes?: string | null
+          quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_movements_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_ingredient_id_fkey"
+            columns: ["ingredient_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_ingredients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_subscriptions: {
+        Row: {
+          cafe_id: string
+          ends_at: string | null
+          id: string
+          plan: string
+          starts_at: string | null
+          status: string
+        }
+        Insert: {
+          cafe_id: string
+          ends_at?: string | null
+          id?: string
+          plan?: string
+          starts_at?: string | null
+          status?: string
+        }
+        Update: {
+          cafe_id?: string
+          ends_at?: string | null
+          id?: string
+          plan?: string
+          starts_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: true
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legacy_suppliers: {
+        Row: {
+          cafe_id: string
+          created_at: string
+          id: string
+          name: string
+          notes: string | null
+          phone: string | null
+        }
+        Insert: {
+          cafe_id: string
+          created_at?: string
+          id?: string
+          name: string
+          notes?: string | null
+          phone?: string | null
+        }
+        Update: {
+          cafe_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          notes?: string | null
+          phone?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suppliers_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
             referencedColumns: ["id"]
           },
         ]
@@ -741,6 +1397,262 @@ export type Database = {
           },
         ]
       }
+      payments: {
+        Row: {
+          amount: number
+          cafe_id: string
+          created_at: string
+          id: string
+          method: string
+          order_id: string
+        }
+        Insert: {
+          amount: number
+          cafe_id: string
+          created_at?: string
+          id?: string
+          method: string
+          order_id: string
+        }
+        Update: {
+          amount?: number
+          cafe_id?: string
+          created_at?: string
+          id?: string
+          method?: string
+          order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payments_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_billing_records: {
+        Row: {
+          amount_egp: number
+          created_at: string
+          created_by: string | null
+          description: string | null
+          due_at: string | null
+          id: string
+          invoice_number: string
+          paid_at: string | null
+          payment_method: string | null
+          period_end: string | null
+          period_start: string | null
+          reference: string | null
+          status: string
+          subscription_id: string | null
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          amount_egp: number
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          invoice_number: string
+          paid_at?: string | null
+          payment_method?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          reference?: string | null
+          status?: string
+          subscription_id?: string | null
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          amount_egp?: number
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          invoice_number?: string
+          paid_at?: string | null
+          payment_method?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          reference?: string | null
+          status?: string
+          subscription_id?: string | null
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_billing_records_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "subscriptions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_billing_records_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_feature_catalog: {
+        Row: {
+          category: string
+          created_at: string
+          description: string | null
+          feature_key: string
+          id: string
+          is_active: boolean
+          label_ar: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          created_at?: string
+          description?: string | null
+          feature_key: string
+          id?: string
+          is_active?: boolean
+          label_ar: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          description?: string | null
+          feature_key?: string
+          id?: string
+          is_active?: boolean
+          label_ar?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      platform_promotions: {
+        Row: {
+          code: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          discount_type: string
+          discount_value: number
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          max_redemptions: number | null
+          name: string
+          plan_id: string | null
+          redemption_count: number
+          starts_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          discount_type: string
+          discount_value: number
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          max_redemptions?: number | null
+          name: string
+          plan_id?: string | null
+          redemption_count?: number
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          discount_type?: string
+          discount_value?: number
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          max_redemptions?: number | null
+          name?: string
+          plan_id?: string | null
+          redemption_count?: number
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_promotions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_support_sessions: {
+        Row: {
+          access_mode: string
+          actor_id: string
+          created_at: string
+          ended_at: string | null
+          ended_reason: string | null
+          expires_at: string
+          id: string
+          reason: string
+          tenant_id: string
+        }
+        Insert: {
+          access_mode?: string
+          actor_id: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at: string
+          id?: string
+          reason: string
+          tenant_id: string
+        }
+        Update: {
+          access_mode?: string
+          actor_id?: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at?: string
+          id?: string
+          reason?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_support_sessions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_modifiers: {
         Row: {
           modifier_id: string
@@ -912,50 +1824,6 @@ export type Database = {
           },
         ]
       }
-      platform_support_sessions: {
-        Row: {
-          access_mode: string
-          actor_id: string
-          created_at: string
-          ended_at: string | null
-          ended_reason: string | null
-          expires_at: string
-          id: string
-          reason: string
-          tenant_id: string
-        }
-        Insert: {
-          access_mode?: string
-          actor_id: string
-          created_at?: string
-          ended_at?: string | null
-          ended_reason?: string | null
-          expires_at: string
-          id?: string
-          reason: string
-          tenant_id: string
-        }
-        Update: {
-          access_mode?: string
-          actor_id?: string
-          created_at?: string
-          ended_at?: string | null
-          ended_reason?: string | null
-          expires_at?: string
-          id?: string
-          reason?: string
-          tenant_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "platform_support_sessions_tenant_id_fkey"
-            columns: ["tenant_id"]
-            isOneToOne: false
-            referencedRelation: "tenants"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       profiles: {
         Row: {
           created_at: string
@@ -987,6 +1855,7 @@ export type Database = {
           ingredient_id: string
           line_total: number | null
           purchase_id: string
+          purchase_total: number
           quantity: number
           tenant_id: string
           unit_cost: number
@@ -997,6 +1866,7 @@ export type Database = {
           ingredient_id: string
           line_total?: number | null
           purchase_id: string
+          purchase_total?: number
           quantity: number
           tenant_id: string
           unit_cost: number
@@ -1007,6 +1877,7 @@ export type Database = {
           ingredient_id?: string
           line_total?: number | null
           purchase_id?: string
+          purchase_total?: number
           quantity?: number
           tenant_id?: string
           unit_cost?: number
@@ -1328,6 +2199,47 @@ export type Database = {
           },
         ]
       }
+      shifts: {
+        Row: {
+          cafe_id: string
+          closed_at: string | null
+          closed_by: string | null
+          closing_cash: number | null
+          id: string
+          opened_at: string
+          opened_by: string | null
+          opening_cash: number
+        }
+        Insert: {
+          cafe_id: string
+          closed_at?: string | null
+          closed_by?: string | null
+          closing_cash?: number | null
+          id?: string
+          opened_at?: string
+          opened_by?: string | null
+          opening_cash?: number
+        }
+        Update: {
+          cafe_id?: string
+          closed_at?: string | null
+          closed_by?: string | null
+          closing_cash?: number | null
+          id?: string
+          opened_at?: string
+          opened_by?: string | null
+          opening_cash?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shifts_cafe_id_fkey"
+            columns: ["cafe_id"]
+            isOneToOne: false
+            referencedRelation: "cafes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscription_history: {
         Row: {
           created_at: string
@@ -1469,8 +2381,8 @@ export type Database = {
           custom_price_egp: number | null
           grace_period_ends_at: string | null
           id: string
-          paused_at: string | null
           pause_reason: string | null
+          paused_at: string | null
           plan_id: string
           status: Database["public"]["Enums"]["subscription_status"]
           tenant_id: string
@@ -1486,8 +2398,8 @@ export type Database = {
           custom_price_egp?: number | null
           grace_period_ends_at?: string | null
           id?: string
-          paused_at?: string | null
           pause_reason?: string | null
+          paused_at?: string | null
           plan_id: string
           status?: Database["public"]["Enums"]["subscription_status"]
           tenant_id: string
@@ -1503,8 +2415,8 @@ export type Database = {
           custom_price_egp?: number | null
           grace_period_ends_at?: string | null
           id?: string
-          paused_at?: string | null
           pause_reason?: string | null
+          paused_at?: string | null
           plan_id?: string
           status?: Database["public"]["Enums"]["subscription_status"]
           tenant_id?: string
@@ -1847,10 +2759,21 @@ export type Database = {
         }
         Returns: Json
       }
+      detailed_profit_report: {
+        Args: {
+          _branch: string
+          _cash_session?: string
+          _from: string
+          _tenant: string
+          _to: string
+        }
+        Returns: Json
+      }
       duplicate_recipe: {
         Args: { _name: string; _source: string }
         Returns: string
       }
+      get_my_tenant_access_state: { Args: { _tenant: string }; Returns: Json }
       has_module: {
         Args: { _module: string; _tenant: string }
         Returns: boolean
@@ -1862,11 +2785,135 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_cafe_member: { Args: { target_cafe: string }; Returns: boolean }
       is_tenant_member: { Args: { _tenant: string }; Returns: boolean }
       is_tenant_owner: { Args: { _tenant: string }; Returns: boolean }
       period_kpis: {
         Args: { _branch: string; _from: string; _tenant: string; _to: string }
         Returns: Json
+      }
+      platform_admin_end_support_session: {
+        Args: { _reason: string; _session_id: string }
+        Returns: undefined
+      }
+      platform_admin_has_support_session: {
+        Args: { _tenant: string }
+        Returns: boolean
+      }
+      platform_admin_list_tenant_members: {
+        Args: { _tenant_id: string }
+        Returns: {
+          branch_id: string
+          branch_name: string
+          created_at: string
+          display_name: string
+          email: string
+          is_active: boolean
+          last_sign_in_at: string
+          membership_id: string
+          modules: string[]
+          role: Database["public"]["Enums"]["tenant_role"]
+          user_id: string
+        }[]
+      }
+      platform_admin_manage_subscription: {
+        Args: {
+          _billing_period_days: number
+          _custom_price_egp: number
+          _period_end: string
+          _period_start: string
+          _plan_id: string
+          _reason: string
+          _subscription_status: Database["public"]["Enums"]["subscription_status"]
+          _tenant_id: string
+          _tenant_status: Database["public"]["Enums"]["tenant_status"]
+          _trial_ends_at: string
+        }
+        Returns: string
+      }
+      platform_admin_record_billing: {
+        Args: {
+          _amount_egp: number
+          _description: string
+          _due_at: string
+          _payment_method: string
+          _period_end: string
+          _period_start: string
+          _record_id: string
+          _reference: string
+          _status: string
+          _subscription_id: string
+          _tenant_id: string
+        }
+        Returns: string
+      }
+      platform_admin_sales_analytics: {
+        Args: { _from: string; _to: string }
+        Returns: Json
+      }
+      platform_admin_start_support_session: {
+        Args: { _duration_minutes: number; _reason: string; _tenant_id: string }
+        Returns: string
+      }
+      platform_admin_update_tenant_member: {
+        Args: {
+          _branch_id: string
+          _is_active: boolean
+          _membership_id: string
+          _modules: string[]
+          _reason: string
+          _role: Database["public"]["Enums"]["tenant_role"]
+        }
+        Returns: string
+      }
+      platform_admin_upsert_feature: {
+        Args: {
+          _category: string
+          _description: string
+          _feature_id: string
+          _feature_key: string
+          _is_active: boolean
+          _label_ar: string
+          _sort_order: number
+        }
+        Returns: string
+      }
+      platform_admin_upsert_plan: {
+        Args: {
+          _billing_period_days: number
+          _code: string
+          _description: string
+          _features: Json
+          _grace_period_days: number
+          _is_active: boolean
+          _is_public: boolean
+          _max_branches: number
+          _max_orders_per_month: number
+          _max_products: number
+          _max_users: number
+          _name_ar: string
+          _plan_id: string
+          _price_egp: number
+          _sort_order: number
+          _trial_days: number
+        }
+        Returns: string
+      }
+      platform_admin_upsert_promotion: {
+        Args: {
+          _code: string
+          _description: string
+          _discount_type: string
+          _discount_value: number
+          _ends_at: string
+          _is_active: boolean
+          _max_redemptions: number
+          _name: string
+          _plan_id: string
+          _promotion_id: string
+          _starts_at: string
+        }
+        Returns: string
       }
       recalc_recipe: {
         Args: { _reason?: string; _recipe: string }
@@ -1886,62 +2933,6 @@ export type Database = {
       }
       seed_demo_data: { Args: { _tenant: string }; Returns: undefined }
       shares_tenant_with: { Args: { _other: string }; Returns: boolean }
-      platform_admin_sales_analytics: {
-        Args: { _from: string; _to: string }
-        Returns: Json
-      }
-      platform_admin_end_support_session: {
-        Args: { _reason: string; _session_id: string }
-        Returns: undefined
-      }
-      platform_admin_has_support_session: {
-        Args: { _tenant: string }
-        Returns: boolean
-      }
-      platform_admin_start_support_session: {
-        Args: { _duration_minutes: number; _reason: string; _tenant_id: string }
-        Returns: string
-      }
-      get_my_tenant_access_state: {
-        Args: { _tenant: string }
-        Returns: Json
-      }
-      platform_admin_manage_subscription: {
-        Args: {
-          _billing_period_days: number | null
-          _custom_price_egp: number | null
-          _period_end: string | null
-          _period_start: string | null
-          _plan_id: string | null
-          _reason: string
-          _subscription_status: Database["public"]["Enums"]["subscription_status"] | null
-          _tenant_id: string
-          _tenant_status: Database["public"]["Enums"]["tenant_status"] | null
-          _trial_ends_at: string | null
-        }
-        Returns: string
-      }
-      platform_admin_upsert_plan: {
-        Args: {
-          _billing_period_days: number
-          _code: string
-          _description: string | null
-          _features: Json
-          _grace_period_days: number
-          _is_active: boolean
-          _is_public: boolean
-          _max_branches: number | null
-          _max_orders_per_month: number | null
-          _max_products: number | null
-          _max_users: number | null
-          _name_ar: string
-          _plan_id: string | null
-          _price_egp: number
-          _sort_order: number
-          _trial_days: number
-        }
-        Returns: string
-      }
       tenant_is_writable: { Args: { _tenant: string }; Returns: boolean }
       unit_dim: {
         Args: { _code: string }
@@ -2111,6 +3102,7 @@ export const Constants = {
         "suspended",
         "cancelled",
         "expired",
+        "paused",
       ],
       tenant_role: [
         "owner",
