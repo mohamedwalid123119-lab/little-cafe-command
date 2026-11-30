@@ -24,6 +24,7 @@ type BillingRecord = {
 };
 type Feature = { id: string; feature_key: string; label_ar: string; description: string | null; category: string; is_active: boolean; sort_order: number };
 type SubscriptionOption = { id: string; tenant_id: string; plan: { name_ar: string } | null };
+type Expense = { id: string; expense_date: string; category: string; description: string; vendor: string | null; amount_egp: number; payment_method: string | null; reference: string | null; is_recurring: boolean; created_at: string };
 type Props = { ar: boolean; locale: string; money: (value: number) => string; tenants: Tenant[]; plans: Plan[]; onFeaturesChanged?: () => void };
 
 const field = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
@@ -31,11 +32,12 @@ const statusLabel: Record<string, string> = { pending: "مستحقة", paid: "م
 
 export function CommercialControlCenter({ ar, locale, money, tenants, plans, onFeaturesChanged }: Props) {
   const tr = (a: string, e: string) => ar ? a : e;
-  const [section, setSection] = useState<"billing" | "promotions" | "features">("billing");
+  const [section, setSection] = useState<"billing" | "promotions" | "features" | "expenses">("billing");
   const [billing, setBilling] = useState<BillingRecord[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [features, setFeatures] = useState<Feature[]>([]);
   const [subscriptionOptions, setSubscriptionOptions] = useState<SubscriptionOption[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -43,18 +45,20 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
   const [billingDraft, setBillingDraft] = useState({ id: "", tenant_id: "", subscription_id: "", amount_egp: "", promotion_code: "", status: "pending", payment_method: "cash", reference: "", description: "", period_start: "", period_end: "", due_at: "" });
   const [promotionDraft, setPromotionDraft] = useState({ id: "", code: "", name: "", description: "", discount_type: "percent", discount_value: "10", starts_at: "", ends_at: "", max_redemptions: "", plan_id: "", is_active: true });
   const [featureDraft, setFeatureDraft] = useState({ id: "", feature_key: "", label_ar: "", description: "", category: "general", is_active: true, sort_order: "0" });
+  const [expenseDraft, setExpenseDraft] = useState({ id: "", expense_date: "", category: "", description: "", vendor: "", amount_egp: "", payment_method: "cash", reference: "", is_recurring: false });
 
   async function load() {
     setLoading(true); setError("");
-    const [b, p, f, s] = await Promise.all([
+    const [b, p, f, s, e] = await Promise.all([
       supabase.from("platform_billing_records").select("id,invoice_number,tenant_id,subscription_id,amount_egp,subtotal_egp,discount_amount_egp,promotion_id,status,payment_method,reference,description,period_start,period_end,due_at,paid_at,created_at,tenant:tenants(name)").order("created_at", { ascending: false }).limit(1000),
       supabase.from("platform_promotions").select("*").order("created_at", { ascending: false }).limit(500),
       supabase.from("platform_feature_catalog").select("*").order("sort_order").limit(500),
       supabase.from("subscriptions").select("id,tenant_id,plan:subscription_plans(name_ar)").order("created_at", { ascending: false }).limit(1000),
+      supabase.from("platform_expenses").select("*").order("expense_date", { ascending: false }).limit(1000),
     ]);
-    const first = b.error ?? p.error ?? f.error ?? s.error;
+    const first = b.error ?? p.error ?? f.error ?? s.error ?? e.error;
     if (first) setError(first.message);
-    else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); setSubscriptionOptions((s.data ?? []) as unknown as SubscriptionOption[]); }
+    else { setBilling((b.data ?? []) as unknown as BillingRecord[]); setPromotions((p.data ?? []) as Promotion[]); setFeatures((f.data ?? []) as Feature[]); setSubscriptionOptions((s.data ?? []) as unknown as SubscriptionOption[]); setExpenses((e.data ?? []) as Expense[]); }
     setLoading(false);
   }
   useEffect(() => { void load(); }, []);
@@ -63,10 +67,14 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     collected: billing.filter(x => x.status === "paid").reduce((s,x) => s + Number(x.amount_egp), 0),
     due: billing.filter(x => x.status === "pending").reduce((s,x) => s + Number(x.amount_egp), 0),
     refunded: billing.filter(x => x.status === "refunded").reduce((s,x) => s + Number(x.amount_egp), 0),
-  }), [billing]);
+    overdue: billing.filter(x => x.status === "pending" && x.due_at && new Date(x.due_at).getTime() < Date.now()).reduce((s,x) => s + Number(x.amount_egp), 0),
+    expenses: expenses.reduce((s,x) => s + Number(x.amount_egp), 0),
+    net: billing.filter(x => x.status === "paid").reduce((s,x) => s + Number(x.amount_egp), 0) - expenses.reduce((s,x) => s + Number(x.amount_egp), 0),
+  }), [billing, expenses]);
 
   function iso(value: string) { return value ? new Date(value + "T12:00:00").toISOString() : null; }
   function date(value: string | null) { return value ? new Date(value).toLocaleDateString(locale) : "—"; }
+  function dateOnly(value: string) { return value ? new Date(value + "T12:00:00").toLocaleDateString(locale) : "—"; }
   function clearMessages() { setError(""); setSuccess(""); }
 
   async function saveBilling() {
@@ -106,6 +114,22 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     if (err) setError(err.message);
     else { setPromotionDraft({id:"",code:"",name:"",description:"",discount_type:"percent",discount_value:"10",starts_at:"",ends_at:"",max_redemptions:"",plan_id:"",is_active:true}); setSuccess(tr("تم حفظ العرض. ملاحظة: تعريف العرض لا يعني تفعيل تطبيقه في الدفع بعد.","Promotion saved. Note: defining a promotion does not yet apply it during checkout.")); await load(); }
   }
+  async function saveExpense() {
+    clearMessages();
+    if (!expenseDraft.expense_date || !expenseDraft.category.trim() || !expenseDraft.description.trim() || Number(expenseDraft.amount_egp) <= 0) { setError(tr("أكمل تاريخ المصروف وتصنيفه ووصفه ومبلغًا صحيحًا.","Enter an expense date, category, description and valid amount.")); return; }
+    setSaving(true);
+    const { error: err } = await supabase.rpc("platform_admin_upsert_expense", {
+      _expense_id: expenseDraft.id || null, _expense_date: expenseDraft.expense_date,
+      _category: expenseDraft.category, _description: expenseDraft.description, _vendor: expenseDraft.vendor,
+      _amount_egp: Number(expenseDraft.amount_egp), _payment_method: expenseDraft.payment_method || null,
+      _reference: expenseDraft.reference, _is_recurring: expenseDraft.is_recurring,
+    });
+    setSaving(false);
+    if (err) setError(err.message);
+    else { setExpenseDraft({id:"",expense_date:"",category:"",description:"",vendor:"",amount_egp:"",payment_method:"cash",reference:"",is_recurring:false}); setSuccess(tr("تم حفظ المصروف وتسجيله في سجل الإدارة.","Expense saved and audited.")); await load(); }
+  }
+  function editExpense(row: Expense) { setExpenseDraft({id:row.id,expense_date:row.expense_date,category:row.category,description:row.description,vendor:row.vendor??"",amount_egp:String(row.amount_egp),payment_method:row.payment_method??"cash",reference:row.reference??"",is_recurring:row.is_recurring}); window.scrollTo({top:0,behavior:"smooth"}); }
+
   async function saveFeature() {
     clearMessages();
     if (!featureDraft.feature_key.trim() || !featureDraft.label_ar.trim()) { setError(tr("أدخل مفتاح الميزة واسمها.","Enter a feature key and label.")); return; }
@@ -128,15 +152,18 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     </div>
     {error && <div role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">{error}</div>}
     {success && <div role="status" className="rounded-lg border border-emerald-500/30 p-3 text-sm text-emerald-700 dark:text-emerald-300">{success}</div>}
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("المتحصل فعليًا","Collected (recorded)")}</p><p className="mt-2 text-2xl font-bold">{money(totals.collected)}</p></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("مستحقات معلقة","Outstanding")}</p><p className="mt-2 text-2xl font-bold">{money(totals.due)}</p></CardContent></Card>
-      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("مبالغ مستردة","Refunded")}</p><p className="mt-2 text-2xl font-bold">{money(totals.refunded)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("متأخرات","Overdue")}</p><p className="mt-2 text-2xl font-bold">{money(totals.overdue)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("مصروفات مسجلة","Recorded expenses")}</p><p className="mt-2 text-2xl font-bold">{money(totals.expenses)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tr("صافي تشغيلي مسجل","Recorded net")}</p><p className={`mt-2 text-2xl font-bold ${totals.net < 0 ? "text-destructive" : ""}`}>{money(totals.net)}</p></CardContent></Card>
     </div>
     <div className="flex flex-wrap gap-2">
       <Button variant={section==="billing"?"default":"outline"} onClick={()=>setSection("billing")}><FileText className="me-2 size-4"/>{tr("الفواتير والتحصيل","Invoices & collections")}</Button>
       <Button variant={section==="promotions"?"default":"outline"} onClick={()=>setSection("promotions")}><BadgePercent className="me-2 size-4"/>{tr("العروض والكوبونات","Promotions")}</Button>
       <Button variant={section==="features"?"default":"outline"} onClick={()=>setSection("features")}><BookOpenCheck className="me-2 size-4"/>{tr("كتالوج الميزات","Feature catalog")}</Button>
+      <Button variant={section==="expenses"?"default":"outline"} onClick={()=>setSection("expenses")}><FileText className="me-2 size-4"/>{tr("مصروفات المنصة","Platform expenses")}</Button>
     </div>
 
     {section==="billing" && <>
@@ -161,7 +188,7 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     </>}
 
     {section==="promotions" && <>
-      <Card><CardHeader><CardTitle>{promotionDraft.id?tr("تعديل العرض","Edit promotion"):tr("إنشاء عرض أو كوبون","Create promotion or coupon")}</CardTitle><CardDescription>{tr("إدارة تعريف العرض ومدته وحدود استخدامه. ربطه بعملية الدفع يحتاج مرحلة تكامل لاحقة.","Manage promotion terms and usage limits. Applying it at checkout requires a later integration phase.")}</CardDescription></CardHeader>
+      <Card><CardHeader><CardTitle>{promotionDraft.id?tr("تعديل العرض","Edit promotion"):tr("إنشاء عرض أو كوبون","Create promotion or coupon")}</CardTitle><CardDescription>{tr("إدارة تعريف العرض ومدته وحدود استخدامه. ربطه بعملية الدفع يحتاج مرحلة تكامل لاحقة.","Manage promotion terms and usage limits. Applying it automatically in customer checkout requires a later integration phase.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1 text-sm">{tr("كود العرض","Promotion code")}<Input value={promotionDraft.code} onChange={e=>setPromotionDraft({...promotionDraft,code:e.target.value.toUpperCase()})} placeholder="WELCOME20"/></label>
           <label className="space-y-1 text-sm">{tr("اسم العرض","Promotion name")}<Input value={promotionDraft.name} onChange={e=>setPromotionDraft({...promotionDraft,name:e.target.value})}/></label>
@@ -179,8 +206,25 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
       <Card><CardHeader><CardTitle>{tr("العروض المسجلة","Saved promotions")}</CardTitle></CardHeader><CardContent className="p-0"><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>{tr("العرض","Promotion")}</TableHead><TableHead>{tr("الخصم","Discount")}</TableHead><TableHead>{tr("الاستخدام","Usage")}</TableHead><TableHead>{tr("الحالة","Status")}</TableHead><TableHead/></TableRow></TableHeader><TableBody>{promotions.map(p=><TableRow key={p.id}><TableCell className="font-mono">{p.code}</TableCell><TableCell>{p.name}</TableCell><TableCell>{p.discount_type==="percent"?p.discount_value+"%":money(Number(p.discount_value))}</TableCell><TableCell>{p.redemption_count} / {p.max_redemptions ?? "∞"}</TableCell><TableCell><Badge variant={p.is_active?"default":"secondary"}>{p.is_active?tr("نشط","Active"):tr("متوقف","Inactive")}</Badge></TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>setPromotionDraft({id:p.id,code:p.code,name:p.name,description:p.description??"",discount_type:p.discount_type,discount_value:String(p.discount_value),starts_at:p.starts_at?.slice(0,16)??"",ends_at:p.ends_at?.slice(0,16)??"",max_redemptions:p.max_redemptions===null?"":String(p.max_redemptions),plan_id:p.plan_id??"",is_active:p.is_active})}>{tr("تعديل","Edit")}</Button></TableCell></TableRow>)}</TableBody></Table></div></CardContent></Card>
     </>}
 
+    {section==="expenses" && <>
+      <Card><CardHeader><CardTitle>{expenseDraft.id ? tr("تعديل مصروف","Edit expense") : tr("تسجيل مصروف للمنصة","Record platform expense")}</CardTitle><CardDescription>{tr("يُستخدم لحساب صافي تشغيلي مسجل من الإيرادات المحصلة ناقص المصروفات المدخلة. ليس ربحًا محاسبيًا نهائيًا ما لم تُسجل كل المصروفات.","Recorded net equals collected revenue minus entered expenses; it is not a final accounting profit unless all expenses are recorded.")}</CardDescription></CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1 text-sm">{tr("تاريخ المصروف","Expense date")}<Input type="date" value={expenseDraft.expense_date} onChange={e=>setExpenseDraft({...expenseDraft,expense_date:e.target.value})}/></label>
+          <label className="space-y-1 text-sm">{tr("التصنيف","Category")}<Input value={expenseDraft.category} onChange={e=>setExpenseDraft({...expenseDraft,category:e.target.value})} placeholder={tr("استضافة، تسويق، أدوات...","Hosting, marketing, tools...")}/></label>
+          <label className="space-y-1 text-sm">{tr("المبلغ بالجنيه","Amount (EGP)")}<Input type="number" min="0.01" step="0.01" value={expenseDraft.amount_egp} onChange={e=>setExpenseDraft({...expenseDraft,amount_egp:e.target.value})}/></label>
+          <label className="space-y-1 text-sm">{tr("المورد / الجهة","Vendor")}<Input value={expenseDraft.vendor} onChange={e=>setExpenseDraft({...expenseDraft,vendor:e.target.value})}/></label>
+          <label className="space-y-1 text-sm sm:col-span-2">{tr("الوصف","Description")}<Input value={expenseDraft.description} onChange={e=>setExpenseDraft({...expenseDraft,description:e.target.value})}/></label>
+          <label className="space-y-1 text-sm">{tr("طريقة الدفع","Payment method")}<select className={field} value={expenseDraft.payment_method} onChange={e=>setExpenseDraft({...expenseDraft,payment_method:e.target.value})}><option value="cash">نقدي</option><option value="bank_transfer">تحويل بنكي</option><option value="wallet">محفظة</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></label>
+          <label className="space-y-1 text-sm">{tr("رقم مرجعي","Reference")}<Input value={expenseDraft.reference} onChange={e=>setExpenseDraft({...expenseDraft,reference:e.target.value})}/></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={expenseDraft.is_recurring} onChange={e=>setExpenseDraft({...expenseDraft,is_recurring:e.target.checked})}/>{tr("مصروف متكرر","Recurring expense")}</label>
+          <div className="sm:col-span-2 lg:col-span-4 flex gap-2"><Button onClick={()=>void saveExpense()} disabled={saving}><Save className="me-2 size-4"/>{tr("حفظ المصروف","Save expense")}</Button>{expenseDraft.id && <Button variant="outline" onClick={()=>setExpenseDraft({id:"",expense_date:"",category:"",description:"",vendor:"",amount_egp:"",payment_method:"cash",reference:"",is_recurring:false})}>{tr("إلغاء التعديل","Cancel edit")}</Button>}</div>
+        </CardContent>
+      </Card>
+      <Card><CardHeader><CardTitle>{tr("سجل مصروفات المنصة","Platform expense ledger")}</CardTitle></CardHeader><CardContent className="p-0"><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tr("التاريخ","Date")}</TableHead><TableHead>{tr("التصنيف","Category")}</TableHead><TableHead>{tr("الوصف","Description")}</TableHead><TableHead>{tr("الجهة","Vendor")}</TableHead><TableHead>{tr("المبلغ","Amount")}</TableHead><TableHead>{tr("متكرر","Recurring")}</TableHead><TableHead/></TableRow></TableHeader><TableBody>{expenses.map(row=><TableRow key={row.id}><TableCell>{dateOnly(row.expense_date)}</TableCell><TableCell>{row.category}</TableCell><TableCell>{row.description}</TableCell><TableCell>{row.vendor??"—"}</TableCell><TableCell className="font-semibold">{money(Number(row.amount_egp))}</TableCell><TableCell>{row.is_recurring?tr("نعم","Yes"):"—"}</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>editExpense(row)}><Pencil className="me-1 size-3"/>{tr("تعديل","Edit")}</Button></TableCell></TableRow>)}{!expenses.length && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">{tr("لا توجد مصروفات مسجلة.","No expenses recorded.")}</TableCell></TableRow>}</TableBody></Table></div></CardContent></Card>
+    </>}
+
     {section==="features" && <>
-      <Card><CardHeader><CardTitle>{featureDraft.id?tr("تعديل ميزة","Edit feature"):tr("إضافة ميزة للكتالوج","Add feature to catalog")}</CardTitle><CardDescription>{tr("إيقاف الميزة يحافظ على سجلاتها ولا يحذفها. تفعيل الميزات داخل كل باقة وربطها بقيود التطبيق يجري على مراحل.","Deactivation preserves the feature record. Plan assignment and runtime enforcement will be connected in staged work.")}</CardDescription></CardHeader>
+      <Card><CardHeader><CardTitle>{featureDraft.id?tr("تعديل ميزة","Edit feature"):tr("إضافة ميزة للكتالوج","Add feature to catalog")}</CardTitle><CardDescription>{tr("إيقاف الميزة يحافظ على سجلاتها ولا يحذفها. تفعيل الميزات داخل كل باقة وربطها بقيود التطبيق يجري على مراحل.","Deactivation preserves the feature record. Plan assignment is available in the plan editor; module-by-module runtime enforcement remains a separate integration step.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1 text-sm">{tr("مفتاح تقني (إنجليزي)","Feature key")}<Input value={featureDraft.feature_key} onChange={e=>setFeatureDraft({...featureDraft,feature_key:e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,"_")})} placeholder="advanced_kitchen"/></label>
           <label className="space-y-1 text-sm">{tr("الاسم بالعربية","Arabic label")}<Input value={featureDraft.label_ar} onChange={e=>setFeatureDraft({...featureDraft,label_ar:e.target.value})}/></label>
