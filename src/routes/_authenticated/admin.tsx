@@ -32,7 +32,7 @@ type TenantProfileDraft = {
 };
 type TenantMember = {
   membership_id: string; user_id: string; email: string | null; display_name: string | null; phone: string | null;
-  role: "owner" | "manager" | "cashier" | "barista" | "inventory_manager";
+  role: "owner" | "manager" | "cashier" | "barista" | "captain" | "inventory_manager";
   branch_id: string | null; branch_name: string | null; modules: string[]; is_active: boolean;
   created_at: string; last_sign_in_at: string | null;
 };
