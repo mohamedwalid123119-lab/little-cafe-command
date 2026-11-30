@@ -17,7 +17,7 @@ type Promotion = {
 };
 type BillingRecord = {
   id: string; invoice_number: string; tenant_id: string; subscription_id: string | null;
-  amount_egp: number; status: "pending" | "paid" | "void" | "refunded";
+  amount_egp: number; subtotal_egp: number; discount_amount_egp: number; promotion_id: string | null; status: "pending" | "paid" | "void" | "refunded";
   payment_method: string | null; reference: string | null; description: string | null;
   period_start: string | null; period_end: string | null; due_at: string | null; paid_at: string | null;
   created_at: string; tenant: { name: string } | null;
@@ -40,14 +40,14 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [billingDraft, setBillingDraft] = useState({ id: "", tenant_id: "", subscription_id: "", amount_egp: "", status: "pending", payment_method: "cash", reference: "", description: "", period_start: "", period_end: "", due_at: "" });
+  const [billingDraft, setBillingDraft] = useState({ id: "", tenant_id: "", subscription_id: "", amount_egp: "", promotion_code: "", status: "pending", payment_method: "cash", reference: "", description: "", period_start: "", period_end: "", due_at: "" });
   const [promotionDraft, setPromotionDraft] = useState({ id: "", code: "", name: "", description: "", discount_type: "percent", discount_value: "10", starts_at: "", ends_at: "", max_redemptions: "", plan_id: "", is_active: true });
   const [featureDraft, setFeatureDraft] = useState({ id: "", feature_key: "", label_ar: "", description: "", category: "general", is_active: true, sort_order: "0" });
 
   async function load() {
     setLoading(true); setError("");
     const [b, p, f, s] = await Promise.all([
-      supabase.from("platform_billing_records").select("id,invoice_number,tenant_id,subscription_id,amount_egp,status,payment_method,reference,description,period_start,period_end,due_at,paid_at,created_at,tenant:tenants(name)").order("created_at", { ascending: false }).limit(1000),
+      supabase.from("platform_billing_records").select("id,invoice_number,tenant_id,subscription_id,amount_egp,subtotal_egp,discount_amount_egp,promotion_id,status,payment_method,reference,description,period_start,period_end,due_at,paid_at,created_at,tenant:tenants(name)").order("created_at", { ascending: false }).limit(1000),
       supabase.from("platform_promotions").select("*").order("created_at", { ascending: false }).limit(500),
       supabase.from("platform_feature_catalog").select("*").order("sort_order").limit(500),
       supabase.from("subscriptions").select("id,tenant_id,plan:subscription_plans(name_ar)").order("created_at", { ascending: false }).limit(1000),
@@ -77,15 +77,16 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
       _record_id: billingDraft.id || null, _tenant_id: billingDraft.tenant_id,
       _subscription_id: billingDraft.subscription_id || null, _amount_egp: Number(billingDraft.amount_egp),
       _status: billingDraft.status, _payment_method: billingDraft.payment_method || null,
+      _promotion_code: billingDraft.id ? null : (billingDraft.promotion_code || null),
       _reference: billingDraft.reference, _description: billingDraft.description,
       _period_start: iso(billingDraft.period_start), _period_end: iso(billingDraft.period_end), _due_at: iso(billingDraft.due_at),
     });
     setSaving(false);
     if (err) setError(err.message);
-    else { setBillingDraft({ id:"",tenant_id:"",subscription_id:"",amount_egp:"",status:"pending",payment_method:"cash",reference:"",description:"",period_start:"",period_end:"",due_at:"" }); setSuccess(tr("تم حفظ سجل الفاتورة.","Billing record saved.")); await load(); }
+    else { setBillingDraft({ id:"",tenant_id:"",subscription_id:"",amount_egp:"",promotion_code:"",status:"pending",payment_method:"cash",reference:"",description:"",period_start:"",period_end:"",due_at:"" }); setSuccess(tr("تم حفظ سجل الفاتورة.","Billing record saved.")); await load(); }
   }
   function editBilling(row: BillingRecord) {
-    setBillingDraft({ id:row.id,tenant_id:row.tenant_id,subscription_id:row.subscription_id ?? "",amount_egp:String(row.amount_egp),status:row.status,payment_method:row.payment_method ?? "cash",reference:row.reference ?? "",description:row.description ?? "",period_start:row.period_start?.slice(0,10) ?? "",period_end:row.period_end?.slice(0,10) ?? "",due_at:row.due_at?.slice(0,10) ?? "" });
+    setBillingDraft({ id:row.id,tenant_id:row.tenant_id,subscription_id:row.subscription_id ?? "",amount_egp:String(row.subtotal_egp ?? row.amount_egp),promotion_code:"",status:row.status,payment_method:row.payment_method ?? "cash",reference:row.reference ?? "",description:row.description ?? "",period_start:row.period_start?.slice(0,10) ?? "",period_end:row.period_end?.slice(0,10) ?? "",due_at:row.due_at?.slice(0,10) ?? "" });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   async function savePromotion() {
@@ -144,7 +145,8 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1 text-sm">{tr("الكافيه","Cafe")}<select className={field} value={billingDraft.tenant_id} onChange={e=>setBillingDraft({...billingDraft,tenant_id:e.target.value})}><option value="">{tr("اختر الكافيه","Select cafe")}</option>{tenants.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
           <label className="space-y-1 text-sm">{tr("الاشتراك (اختياري)","Subscription (optional)")}<select className={field} value={billingDraft.subscription_id} onChange={e=>setBillingDraft({...billingDraft,subscription_id:e.target.value})}><option value="">—</option>{subscriptionOptions.filter(s=>s.tenant_id===billingDraft.tenant_id).map(s=><option key={s.id} value={s.id}>{s.plan?.name_ar ?? s.id.slice(0,8)} · {s.id.slice(0,8)}</option>)}</select></label>
-          <label className="space-y-1 text-sm">{tr("المبلغ بالجنيه","Amount (EGP)")}<Input type="number" min="0" step="0.01" value={billingDraft.amount_egp} onChange={e=>setBillingDraft({...billingDraft,amount_egp:e.target.value})}/></label>
+          <label className="space-y-1 text-sm">{tr("السعر قبل الخصم (جنيه)","Subtotal (EGP)")}<Input type="number" min="0" step="0.01" value={billingDraft.amount_egp} onChange={e=>setBillingDraft({...billingDraft,amount_egp:e.target.value})}/></label>
+          <label className="space-y-1 text-sm">{tr("كود الخصم","Promotion code")}<Input value={billingDraft.promotion_code} disabled={!!billingDraft.id} onChange={e=>setBillingDraft({...billingDraft,promotion_code:e.target.value.toUpperCase()})} placeholder="WELCOME20"/><span className="text-xs text-muted-foreground">{billingDraft.id ? tr("الكوبون المثبت لا يتغير بعد إصدار الفاتورة.","Applied promotion is locked after invoice creation.") : tr("اختياري؛ سيتم التحقق من الصلاحية والحدود تلقائيًا.","Optional; validity and usage limits are checked automatically.")}</span></label>
           <label className="space-y-1 text-sm">{tr("الحالة","Status")}<select className={field} value={billingDraft.status} onChange={e=>setBillingDraft({...billingDraft,status:e.target.value})}><option value="pending">مستحقة</option><option value="paid">مدفوعة</option><option value="void">ملغاة</option><option value="refunded">مستردة</option></select></label>
           <label className="space-y-1 text-sm">{tr("طريقة التحصيل","Payment method")}<select className={field} value={billingDraft.payment_method} onChange={e=>setBillingDraft({...billingDraft,payment_method:e.target.value})}><option value="cash">نقدي</option><option value="bank_transfer">تحويل بنكي</option><option value="wallet">محفظة</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></label>
           <label className="space-y-1 text-sm">{tr("تاريخ الاستحقاق","Due date")}<Input type="date" value={billingDraft.due_at} onChange={e=>setBillingDraft({...billingDraft,due_at:e.target.value})}/></label>
@@ -152,10 +154,10 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
           <label className="space-y-1 text-sm">{tr("نهاية الفترة","Period end")}<Input type="date" value={billingDraft.period_end} onChange={e=>setBillingDraft({...billingDraft,period_end:e.target.value})}/></label>
           <label className="space-y-1 text-sm">{tr("رقم مرجعي","Reference")}<Input value={billingDraft.reference} onChange={e=>setBillingDraft({...billingDraft,reference:e.target.value})}/></label>
           <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("وصف","Description")}<Input value={billingDraft.description} onChange={e=>setBillingDraft({...billingDraft,description:e.target.value})}/></label>
-          <div className="flex gap-2 sm:col-span-2 lg:col-span-4"><Button onClick={()=>void saveBilling()} disabled={saving}><Save className="me-2 size-4"/>{saving?tr("جارٍ الحفظ...","Saving..."):tr("حفظ الفاتورة","Save invoice")}</Button>{billingDraft.id && <Button variant="outline" onClick={()=>setBillingDraft({id:"",tenant_id:"",subscription_id:"",amount_egp:"",status:"pending",payment_method:"cash",reference:"",description:"",period_start:"",period_end:"",due_at:""})}>{tr("إلغاء التعديل","Cancel edit")}</Button>}</div>
+          <div className="flex gap-2 sm:col-span-2 lg:col-span-4"><Button onClick={()=>void saveBilling()} disabled={saving}><Save className="me-2 size-4"/>{saving?tr("جارٍ الحفظ...","Saving..."):tr("حفظ الفاتورة","Save invoice")}</Button>{billingDraft.id && <Button variant="outline" onClick={()=>setBillingDraft({id:"",tenant_id:"",subscription_id:"",amount_egp:"",promotion_code:"",status:"pending",payment_method:"cash",reference:"",description:"",period_start:"",period_end:"",due_at:""})}>{tr("إلغاء التعديل","Cancel edit")}</Button>}</div>
         </CardContent>
       </Card>
-      <Card><CardHeader><CardTitle>{tr("سجل فواتير المنصة","Platform invoice ledger")}</CardTitle></CardHeader><CardContent className="p-0"><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tr("رقم الفاتورة","Invoice")}</TableHead><TableHead>{tr("الكافيه","Cafe")}</TableHead><TableHead>{tr("المبلغ","Amount")}</TableHead><TableHead>{tr("الحالة","Status")}</TableHead><TableHead>{tr("الاستحقاق","Due")}</TableHead><TableHead>{tr("التحصيل","Paid at")}</TableHead><TableHead/></TableRow></TableHeader><TableBody>{billing.map(row=><TableRow key={row.id}><TableCell className="font-mono text-xs">{row.invoice_number}</TableCell><TableCell>{row.tenant?.name ?? tenants.find(t=>t.id===row.tenant_id)?.name ?? "—"}</TableCell><TableCell>{money(Number(row.amount_egp))}</TableCell><TableCell><Badge variant={row.status==="paid"?"default":row.status==="pending"?"destructive":"secondary"}>{tr(statusLabel[row.status],row.status)}</Badge></TableCell><TableCell>{date(row.due_at)}</TableCell><TableCell>{date(row.paid_at)}</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>editBilling(row)}><Pencil className="me-1 size-3"/>{tr("تعديل","Edit")}</Button></TableCell></TableRow>)}{!billing.length && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">{tr("لا توجد فواتير مسجلة.","No invoices recorded.")}</TableCell></TableRow>}</TableBody></Table></div></CardContent></Card>
+      <Card><CardHeader><CardTitle>{tr("سجل فواتير المنصة","Platform invoice ledger")}</CardTitle></CardHeader><CardContent className="p-0"><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tr("رقم الفاتورة","Invoice")}</TableHead><TableHead>{tr("الكافيه","Cafe")}</TableHead><TableHead>{tr("قبل الخصم","Subtotal")}</TableHead><TableHead>{tr("الخصم","Discount")}</TableHead><TableHead>{tr("الإجمالي","Total")}</TableHead><TableHead>{tr("الحالة","Status")}</TableHead><TableHead>{tr("الاستحقاق","Due")}</TableHead><TableHead>{tr("التحصيل","Paid at")}</TableHead><TableHead/></TableRow></TableHeader><TableBody>{billing.map(row=><TableRow key={row.id}><TableCell className="font-mono text-xs">{row.invoice_number}</TableCell><TableCell>{row.tenant?.name ?? tenants.find(t=>t.id===row.tenant_id)?.name ?? "—"}</TableCell><TableCell>{money(Number(row.subtotal_egp ?? row.amount_egp))}</TableCell><TableCell>{money(Number(row.discount_amount_egp ?? 0))}{row.promotion_id ? <p className="text-xs text-muted-foreground">{promotions.find(p=>p.id===row.promotion_id)?.code ?? "Coupon"}</p> : null}</TableCell><TableCell className="font-semibold">{money(Number(row.amount_egp))}</TableCell><TableCell><Badge variant={row.status==="paid"?"default":row.status==="pending"?"destructive":"secondary"}>{tr(statusLabel[row.status],row.status)}</Badge></TableCell><TableCell>{date(row.due_at)}</TableCell><TableCell>{date(row.paid_at)}</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>editBilling(row)}><Pencil className="me-1 size-3"/>{tr("تعديل","Edit")}</Button></TableCell></TableRow>)}{!billing.length && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground">{tr("لا توجد فواتير مسجلة.","No invoices recorded.")}</TableCell></TableRow>}</TableBody></Table></div></CardContent></Card>
     </>}
 
     {section==="promotions" && <>
