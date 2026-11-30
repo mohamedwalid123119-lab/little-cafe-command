@@ -31,7 +31,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { authService } from "@/lib/auth/service";
 import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 
@@ -160,7 +160,7 @@ function AuthPage() {
     setBusy(true);
 
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { error } = await authService.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: new URL(
@@ -200,7 +200,7 @@ function AuthPage() {
 
     try {
       if (isRegister) {
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error } = await authService.signUp({
           email,
           password,
         });
@@ -219,7 +219,7 @@ function AuthPage() {
         return;
       }
 
-      const { error } = await supabase.auth.signInWithPassword({
+      const { error } = await authService.signInWithPassword({
         email,
         password,
       });
