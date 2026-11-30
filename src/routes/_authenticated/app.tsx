@@ -1,6 +1,6 @@
 
 import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Languages, Moon, Sun } from "lucide-react";
 
 import { AppSidebar } from "@/components/app-sidebar";
@@ -32,6 +32,50 @@ function AppLayout() {
   const isArabic = language === "ar";
 
   const membership = memberships[0];
+  const tenantId = membership?.tenant_id;
+  const { data: accessState } = useQuery({
+    queryKey: ["tenant-access-state", tenantId],
+    enabled: !!tenantId,
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_my_tenant_access_state", { _tenant: tenantId! });
+      if (error) throw error;
+      return data as {
+        access_state: string;
+        can_operate: boolean;
+        admin_suspension_reason: string | null;
+        trial_ends_at: string | null;
+        current_period_end: string | null;
+        grace_period_ends_at: string | null;
+      };
+    },
+  });
+  const accessMessages: Record<string, { title: string; body: string }> = {
+    admin_suspended: {
+      title: isArabic ? "حساب الكافيه موقوف إداريًا" : "Cafe account administratively suspended",
+      body: isArabic ? "تم إيقاف العمليات مؤقتًا بواسطة إدارة المنصة. بياناتك وسجلاتك محفوظة. السبب: " + (accessState?.admin_suspension_reason || "يرجى التواصل مع إدارة CAFE OS.") : "Operations are temporarily disabled by platform administration. Your data and history are preserved. Reason: " + (accessState?.admin_suspension_reason || "Contact CAFE OS support."),
+    },
+    paused: {
+      title: isArabic ? "الاشتراك متوقف مؤقتًا" : "Subscription paused",
+      body: isArabic ? "الحساب متاح للعرض فقط، والعمليات غير متاحة حتى استئناف الاشتراك." : "This account is view-only. Operations remain unavailable until the subscription is resumed.",
+    },
+    subscription_suspended: {
+      title: isArabic ? "الاشتراك موقوف" : "Subscription suspended",
+      body: isArabic ? "تم تعليق الاشتراك. تواصل مع إدارة المنصة لمعرفة المطلوب لإعادة التفعيل." : "The subscription has been suspended. Contact platform administration to restore access.",
+    },
+    expired: {
+      title: isArabic ? "انتهت صلاحية الاشتراك" : "Subscription expired",
+      body: isArabic ? "يمكنك مراجعة بياناتك، لكن العمليات متوقفة حتى تجديد الاشتراك." : "You can review your data, but operations are disabled until renewal.",
+    },
+    cancelled: {
+      title: isArabic ? "الاشتراك ملغي" : "Subscription cancelled",
+      body: isArabic ? "الحساب للعرض فقط. تواصل مع إدارة المنصة إذا كنت تريد إعادة الاشتراك." : "This account is view-only. Contact platform administration if you want to reactivate.",
+    },
+    grace: {
+      title: isArabic ? "الاشتراك يحتاج إلى تجديد" : "Subscription renewal required",
+      body: isArabic ? "الحساب داخل مهلة السماح الحالية. يرجى التجديد قبل انتهاء المهلة لتجنب إيقاف العمليات." : "The account is in its grace period. Renew before it ends to avoid operational suspension.",
+    },
+  };
 
   const items = membership
     ? NAV_ITEMS.filter((i) =>
@@ -118,6 +162,13 @@ function AppLayout() {
             </Button>
           </div>
         </header>
+
+        {accessState && accessState.access_state !== "active" && accessMessages[accessState.access_state] && (
+          <div role="alert" className={accessState.can_operate ? "border-b border-amber-500/40 bg-amber-500/10 px-4 py-3" : "border-b border-destructive/40 bg-destructive/5 px-4 py-3"}>
+            <p className="text-sm font-semibold">{accessMessages[accessState.access_state].title}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{accessMessages[accessState.access_state].body}</p>
+          </div>
+        )}
 
         <main className="flex-1">
           <Outlet />
