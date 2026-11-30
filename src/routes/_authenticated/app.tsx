@@ -31,7 +31,7 @@ function AppLayout() {
 
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const isArabic = language === "ar";
-  const { data: supportSession, isFetched: supportSessionFetched } = useQuery({
+  const { data: supportSession, isFetched: supportSessionFetched, isError: supportSessionError } = useQuery({
     queryKey: ["active-support-session", user.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -68,11 +68,11 @@ function AppLayout() {
   const membership = memberships[0];
   const tenantId = membership?.tenant_id;
   useEffect(() => {
-    if (supportSessionFetched && !supportSession && (membership as { support_session_id?: string } | undefined)?.support_session_id) {
+    if (supportSessionFetched && !supportSessionError && !supportSession && (membership as { support_session_id?: string } | undefined)?.support_session_id) {
       void queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
       navigate({ to: "/admin", replace: true });
     }
-  }, [supportSessionFetched, supportSession, membership, queryClient, user.id, navigate]);
+  }, [supportSessionFetched, supportSessionError, supportSession, membership, queryClient, user.id, navigate]);
 
   const { data: accessState } = useQuery({
     queryKey: ["tenant-access-state", tenantId],
