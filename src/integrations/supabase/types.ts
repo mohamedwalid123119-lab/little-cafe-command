@@ -2888,6 +2888,10 @@ export type Database = {
         Args: { _page?: number; _page_size?: number; _search?: string | null; _tenant_id?: string | null }
         Returns: Json
       }
+      platform_admin_list_subscriptions: {
+        Args: { _page?: number; _page_size?: number; _search?: string | null; _status?: string }
+        Returns: Json
+      }
       platform_admin_list_tenants: {
         Args: {
           _page?: number
