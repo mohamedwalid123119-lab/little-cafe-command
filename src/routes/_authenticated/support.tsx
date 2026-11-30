@@ -66,6 +66,7 @@ function SupportView() {
 
   useEffect(() => {
     let cancelled = false;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
       setLoading(true);
       setError("");
@@ -103,6 +104,12 @@ function SupportView() {
       }
 
       const tenantId = activeSession.tenant_id;
+      expiryTimer = setTimeout(() => {
+        if (!cancelled) {
+          setSnapshot(null);
+          setError("انتهت صلاحية جلسة الدعم. تم إخفاء بيانات الكافيه من شاشة الدعم.");
+        }
+      }, Math.max(0, new Date(activeSession.expires_at).getTime() - Date.now()));
       const [branches, orders, products, ingredients, members, expenses, purchases] = await Promise.all([
         supabase.from("branches").select("id, name, address, is_active").eq("tenant_id", tenantId).order("is_main", { ascending: false }),
         supabase.from("orders").select("id, order_number, status, total, created_at, order_type").eq("tenant_id", tenantId).order("created_at", { ascending: false }).limit(20),
@@ -129,7 +136,10 @@ function SupportView() {
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (expiryTimer) clearTimeout(expiryTimer);
+    };
   }, [session, user.id]);
 
   async function endSession() {
