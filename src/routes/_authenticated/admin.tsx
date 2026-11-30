@@ -607,7 +607,7 @@ function PlatformAdminPage() {
                   <Table>
                     <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead><TableHead>{tr("الاشتراك", "Subscription")}</TableHead><TableHead /></TableRow></TableHeader>
                     <TableBody>
-                      {loading ? <TableRow><TableCell colSpan={6}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
+                      {loading || directoryLoading ? <TableRow><TableCell colSpan={6}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
                         const sub = tenant.latest_subscription ?? latestByTenant.get(tenant.id);
                         return <TableRow key={tenant.id}>
                           <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
