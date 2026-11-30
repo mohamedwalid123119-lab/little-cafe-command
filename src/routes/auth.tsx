@@ -400,7 +400,7 @@ function AuthPage() {
         className="scroll-mt-24 border-b bg-[#10110f] px-4 py-10 text-white md:py-14"
       >
         <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1fr_440px]">
-          <div className="max-w-2xl">
+          <div className="order-2 max-w-2xl lg:order-1">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#d6b45c]/30 bg-[#d6b45c]/10 px-4 py-2 text-xs font-semibold text-[#d6b45c]">
               <Zap className="size-4" />
               نظام متكامل لإدارة الكافيهات
@@ -431,21 +431,7 @@ function AuthPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#6d5525] bg-[#171715] p-5 shadow-2xl sm:p-7">
-            <div className="mb-6 text-center">
-              <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-[#d6b45c]/10 text-[#d6b45c]">
-                <Coffee className="size-6" />
-              </div>
-              <h2 className="mt-4 text-xl font-bold text-[#d6b45c]">
-                {isRegister ? "إنشاء حساب كافيه جديد" : "أهلاً بك مجدداً"}
-              </h2>
-              <p className="mt-2 text-sm text-gray-400">
-                {isRegister
-                  ? "أنشئ حسابك وابدأ إدارة الكافيه"
-                  : "سجل دخولك للمتابعة"}
-              </p>
-            </div>
-
+          <div className="order-1 rounded-2xl border border-[#6d5525] bg-[#171715] p-5 shadow-2xl sm:p-7 lg:order-2">
             <div className="mb-4 rounded-xl border border-[#d6b45c]/30 bg-[#d6b45c]/5 p-3 text-center">
               <p className="text-sm font-semibold text-white">موظف في كافيه مشترك في النظام؟</p>
               <Button
@@ -461,6 +447,20 @@ function AuthPage() {
               >
                 دخول الموظفين برقم الموبايل
               </Button>
+            </div>
+
+            <div className="mb-6 text-center">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-[#d6b45c]/10 text-[#d6b45c]">
+                <Coffee className="size-6" />
+              </div>
+              <h2 className="mt-4 text-xl font-bold text-[#d6b45c]">
+                {isRegister ? "إنشاء حساب كافيه جديد" : "أهلاً بك مجدداً"}
+              </h2>
+              <p className="mt-2 text-sm text-gray-400">
+                {isRegister
+                  ? "أنشئ حسابك وابدأ إدارة الكافيه"
+                  : "سجل دخولك للمتابعة"}
+              </p>
             </div>
 
             <div className="space-y-3">
