@@ -130,7 +130,7 @@ Deno.serve(async (req: Request) => {
       let accountCreated = false;
       if (existingUser) {
         userId = existingUser.id;
-        await admin.auth.admin.updateUserById(userId, {
+        const { error: updateUserError } = await admin.auth.admin.updateUserById(userId, {
           user_metadata: {
             ...(existingUser.user_metadata ?? {}),
             full_name: displayName,
@@ -138,6 +138,7 @@ Deno.serve(async (req: Request) => {
             account_type: "cafe_staff",
           },
         });
+        if (updateUserError) throw updateUserError;
       } else {
         if (password.length < 8) return json({ error: "كلمة المرور الأولية مطلوبة ولا تقل عن 8 أحرف" }, 400);
         const digits = phone.replace(/\D/g, "");
@@ -164,9 +165,11 @@ Deno.serve(async (req: Request) => {
       if (membershipLookupError) throw membershipLookupError;
 
       let membershipId: string;
-      if (existingMembership) {
+      if (existingMembership?.is_active) {
+        return json({ error: "المستخدم مرتبط بالفعل بهذا الكافيه. استخدم تعديل الصلاحيات بدل الإضافة." }, 409);
+      } else if (existingMembership) {
         const { data, error } = await admin.from("memberships").update({
-          role, branch_id: branchId, modules, is_active: true, updated_at: new Date().toISOString(),
+          is_active: true, updated_at: new Date().toISOString(),
         }).eq("id", existingMembership.id).select("id").single();
         if (error) throw error;
         membershipId = data.id;
