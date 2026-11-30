@@ -267,7 +267,7 @@ function PlatformAdminPage() {
         ? Object.fromEntries((featureCatalog.length ? featureCatalog : PLAN_FEATURES.map(([key,label]) => ({feature_key:key,label_ar:label}))).map((feature) => [feature.feature_key, plan.features.includes(feature.feature_key)]))
         : (plan.features ?? {}), description: plan.description ?? "",
       is_active: plan.is_active, is_public: plan.is_public, sort_order: String(plan.sort_order),
-    } : { ...emptyPlanDraft, features: Object.fromEntries((featureCatalog.length ? featureCatalog : PLAN_FEATURES.map(([key]) => ({feature_key:key}))).map((feature) => [feature.feature_key, true])) });
+    } : { ...emptyPlanDraft, features: Object.fromEntries((featureCatalog.length ? featureCatalog : PLAN_FEATURES.map(([key]) => ({feature_key:key}))).map((feature) => [feature.feature_key, !!emptyPlanDraft.features[feature.feature_key]])) });
     setSuccessMessage("");
   }
   async function loadAnalytics() {
