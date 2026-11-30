@@ -33,7 +33,7 @@ type Plan = {
   id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
   max_branches: number | null; max_users: number | null; max_products: number | null;
   max_orders_per_month: number | null; trial_days: number; grace_period_days: number;
-  features: Record<string, boolean>; description: string | null; is_active: boolean;
+  features: Record<string, boolean> | string[]; description: string | null; is_active: boolean;
   is_public: boolean; sort_order: number;
 };
 type PlanDraft = {
@@ -250,7 +250,9 @@ function PlatformAdminPage() {
       max_products: plan.max_products === null ? "" : String(plan.max_products),
       max_orders_per_month: plan.max_orders_per_month === null ? "" : String(plan.max_orders_per_month),
       trial_days: String(plan.trial_days), grace_period_days: String(plan.grace_period_days),
-      features: Array.isArray(plan.features) ? { ...emptyPlanDraft.features } : (plan.features ?? {}), description: plan.description ?? "",
+      features: Array.isArray(plan.features)
+        ? Object.fromEntries(PLAN_FEATURES.map(([key]) => [key, plan.features.includes(key)]))
+        : (plan.features ?? {}), description: plan.description ?? "",
       is_active: plan.is_active, is_public: plan.is_public, sort_order: String(plan.sort_order),
     } : { ...emptyPlanDraft, features: { ...emptyPlanDraft.features } });
     setSuccessMessage("");
@@ -676,7 +678,7 @@ function PlatformAdminPage() {
               </Card>
             )}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {plans.map(plan => <Card key={plan.id}><CardHeader className="pb-3"><div className="flex items-start justify-between gap-2"><div><CardTitle>{plan.name_ar}</CardTitle><CardDescription>{plan.code} · {plan.billing_period_days} {tr("يوم", "days")}</CardDescription></div><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("نشطة", "Active") : tr("مخفية", "Inactive")}</Badge></div></CardHeader><CardContent className="space-y-3"><p className="text-2xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp),locale)}</p><div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground"><span>{tr("الفروع", "Branches")}: {plan.max_branches ?? "∞"}</span><span>{tr("المستخدمون", "Users")}: {plan.max_users ?? "∞"}</span><span>{tr("التجربة", "Trial")}: {plan.trial_days}</span><span>{tr("السماح", "Grace")}: {plan.grace_period_days}</span></div><p className="text-xs text-muted-foreground">{Object.entries(plan.features ?? {}).filter(([,v])=>v).map(([k])=>k).join(" · ") || tr("لا توجد ميزات محددة", "No feature flags")}</p><Button variant="outline" className="w-full" onClick={()=>openPlanEditor(plan)}><Pencil className="me-2 size-4" />{tr("تعديل الباقة", "Edit plan")}</Button></CardContent></Card>)}
+              {plans.map(plan => <Card key={plan.id}><CardHeader className="pb-3"><div className="flex items-start justify-between gap-2"><div><CardTitle>{plan.name_ar}</CardTitle><CardDescription>{plan.code} · {plan.billing_period_days} {tr("يوم", "days")}</CardDescription></div><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("نشطة", "Active") : tr("مخفية", "Inactive")}</Badge></div></CardHeader><CardContent className="space-y-3"><p className="text-2xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp),locale)}</p><div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground"><span>{tr("الفروع", "Branches")}: {plan.max_branches ?? "∞"}</span><span>{tr("المستخدمون", "Users")}: {plan.max_users ?? "∞"}</span><span>{tr("التجربة", "Trial")}: {plan.trial_days}</span><span>{tr("السماح", "Grace")}: {plan.grace_period_days}</span></div><p className="text-xs text-muted-foreground">{(Array.isArray(plan.features) ? plan.features : Object.entries(plan.features ?? {}).filter(([,v])=>v).map(([k])=>k)).join(" · ") || tr("لا توجد ميزات محددة", "No feature flags")}</p><Button variant="outline" className="w-full" onClick={()=>openPlanEditor(plan)}><Pencil className="me-2 size-4" />{tr("تعديل الباقة", "Edit plan")}</Button></CardContent></Card>)}
               {!plans.length && <Empty text={tr("لا توجد باقات بعد.", "No plans yet.")} />}
             </div>
           </div>
