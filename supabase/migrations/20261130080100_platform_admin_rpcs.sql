@@ -417,6 +417,113 @@ $function$;
 REVOKE ALL ON FUNCTION public.get_my_tenant_access_state(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_tenant_access_state(uuid) TO authenticated;
 
+-- Platform-wide analytics are aggregated in the database and expose no order/customer rows.
+CREATE OR REPLACE FUNCTION public.platform_admin_sales_analytics(
+  _from timestamptz,
+  _to timestamptz
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_from timestamptz := coalesce(_from, now() - interval '30 days');
+  v_to timestamptz := coalesce(_to, now());
+  v_result jsonb;
+BEGIN
+  IF v_actor IS NULL OR NOT public.has_role(v_actor, 'platform_admin'::public.app_role) THEN
+    RAISE EXCEPTION 'غير مصرح: تقارير المنصة لمالك المنصة فقط'
+      USING ERRCODE = '42501';
+  END IF;
+  IF v_from >= v_to THEN RAISE EXCEPTION 'الفترة الزمنية غير صالحة'; END IF;
+
+  WITH windowed_orders AS (
+    SELECT o.tenant_id, o.status, o.total, o.created_at
+    FROM public.orders o
+    WHERE o.created_at >= v_from AND o.created_at <= v_to
+  ),
+  tenant_rollup AS (
+    SELECT
+      t.id AS tenant_id,
+      t.name,
+      t.status AS tenant_status,
+      t.created_at AS joined_at,
+      count(o.tenant_id)::bigint AS activity_count,
+      count(o.tenant_id) FILTER (WHERE o.status = 'completed')::bigint AS completed_orders,
+      coalesce(sum(o.total) FILTER (WHERE o.status = 'completed'), 0)::numeric AS completed_order_value,
+      max(o.created_at) AS last_activity
+    FROM public.tenants t
+    LEFT JOIN windowed_orders o ON o.tenant_id = t.id
+    WHERE NOT t.is_demo
+      AND t.status <> 'cancelled'::public.tenant_status
+    GROUP BY t.id, t.name, t.status, t.created_at
+  ),
+  status_rollup AS (
+    SELECT status, count(*)::bigint AS order_count
+    FROM windowed_orders
+    GROUP BY status
+  )
+  SELECT jsonb_build_object(
+    'period', jsonb_build_object('from', v_from, 'to', v_to),
+    'totals', (
+      SELECT jsonb_build_object(
+        'cafes', count(*),
+        'cafes_with_completed_orders', count(*) FILTER (WHERE completed_orders > 0),
+        'order_activity', coalesce(sum(activity_count), 0),
+        'completed_orders', coalesce(sum(completed_orders), 0),
+        'completed_order_value', coalesce(sum(completed_order_value), 0)
+      )
+      FROM tenant_rollup
+    ),
+    'status_breakdown', (
+      SELECT coalesce(jsonb_object_agg(status, order_count), '{}'::jsonb)
+      FROM status_rollup
+    ),
+    'top_sales', (
+      SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)
+      FROM (
+        SELECT * FROM tenant_rollup
+        WHERE completed_order_value > 0
+        ORDER BY completed_order_value DESC, completed_orders DESC
+        LIMIT 10
+      ) x
+    ),
+    'lowest_sales', (
+      SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)
+      FROM (
+        SELECT * FROM tenant_rollup
+        ORDER BY completed_order_value ASC, completed_orders ASC, name
+        LIMIT 10
+      ) x
+    ),
+    'most_active', (
+      SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)
+      FROM (
+        SELECT * FROM tenant_rollup
+        ORDER BY activity_count DESC, last_activity DESC NULLS LAST
+        LIMIT 10
+      ) x
+    ),
+    'least_active', (
+      SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)
+      FROM (
+        SELECT * FROM tenant_rollup
+        ORDER BY activity_count ASC, last_activity ASC NULLS FIRST
+        LIMIT 10
+      ) x
+    )
+  ) INTO v_result;
+
+  RETURN v_result;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.platform_admin_sales_analytics(timestamptz,timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.platform_admin_sales_analytics(timestamptz,timestamptz) TO authenticated;
+
 -- Plan feature flags are enforced in PostgreSQL, not only hidden in the UI.
 CREATE OR REPLACE FUNCTION public.has_module(_tenant uuid, _module text)
 RETURNS boolean
