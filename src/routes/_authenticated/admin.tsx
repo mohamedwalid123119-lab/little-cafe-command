@@ -1,147 +1,115 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
-  Activity,
-  Building2,
-  CalendarClock,
-  CreditCard,
-  RefreshCw,
-  ShieldAlert,
-  Store,
-  Users,
+  Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
+  CheckCircle2, ChevronLeft, ChevronRight, Clock3, CreditCard,
+  Download, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
+  Search, ShieldCheck, ShieldAlert, Store, Sun, Users, Wallet,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from "@/components/ui/card";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { supabase } from "@/integrations/supabase/client";
+import { useAppPreferences } from "@/components/app-preferences";
 
 type Tenant = {
-  id: string;
-  name: string;
-  phone: string | null;
-  city: string | null;
-  status: string;
-  created_at: string;
+  id: string; name: string; phone: string | null; city: string | null;
+  status: string; created_at: string;
 };
-
 type Subscription = {
-  id: string;
-  tenant_id: string;
-  status: string;
+  id: string; tenant_id: string; status: string; created_at: string;
+  current_period_start: string | null; current_period_end: string | null;
   trial_ends_at: string | null;
-  current_period_end: string | null;
   tenant: { name: string } | null;
   plan: { name_ar: string; price_monthly_egp: number } | null;
 };
-
-type Plan = {
-  id: string;
-  name_ar: string;
-  price_monthly_egp: number;
-  is_active: boolean;
-};
-
-type AuditEntry = {
-  id: string;
-  action: string;
-  summary: string | null;
-  created_at: string;
-};
+type Plan = { id: string; name_ar: string; price_monthly_egp: number; is_active: boolean };
+type AuditEntry = { id: string; action: string; summary: string | null; created_at: string };
+type TabId = "overview" | "cafes" | "subscriptions" | "analytics" | "activity";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
     const { data, error } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", context.user.id);
-
+      .from("user_roles").select("role").eq("user_id", context.user.id);
     if (error) throw error;
-    return {
-      isPlatformAdmin: data.some((item) => item.role === "platform_admin"),
-    };
+    return { isPlatformAdmin: data.some((item) => item.role === "platform_admin") };
   },
   component: PlatformAdminPage,
 });
 
-function formatDate(value: string | null | undefined) {
+function dateLabel(value: string | null | undefined, locale: string) {
   if (!value) return "—";
-  return new Intl.DateTimeFormat("ar-EG", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(date);
 }
-
-function statusLabel(status: string) {
-  const labels: Record<string, string> = {
-    trial: "تجريبي",
-    active: "نشط",
-    suspended: "موقوف",
-    cancelled: "ملغي",
-    trialing: "فترة تجريبية",
-    past_due: "متأخر",
-    expired: "منتهي",
+function numberLabel(value: number, locale: string) {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+}
+function moneyLabel(value: number, locale: string) {
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "EGP", maximumFractionDigits: 0 }).format(value);
+}
+function daysBetween(start: string | null | undefined, end = new Date()) {
+  if (!start) return null;
+  const value = Math.floor((end.getTime() - new Date(start).getTime()) / 86400000);
+  return Number.isFinite(value) ? Math.max(0, value) : null;
+}
+function statusText(status: string, ar: boolean) {
+  const labels: Record<string, [string, string]> = {
+    trial: ["تجريبي", "Trial"], active: ["نشط", "Active"],
+    suspended: ["موقوف", "Suspended"], cancelled: ["ملغي", "Cancelled"],
+    trialing: ["فترة تجريبية", "Trial"], past_due: ["متأخر", "Past due"],
+    expired: ["منتهي", "Expired"],
   };
-  return labels[status] ?? status;
+  return labels[status]?.[ar ? 0 : 1] ?? status;
 }
-
-function statusVariant(status: string) {
-  if (status === "active" || status === "trial" || status === "trialing") return "default" as const;
-  if (status === "past_due" || status === "suspended" || status === "expired") return "destructive" as const;
-  return "secondary" as const;
+function statusTone(status: string): "default" | "secondary" | "destructive" | "outline" {
+  if (["active", "trial", "trialing"].includes(status)) return "default";
+  if (["past_due", "suspended", "expired"].includes(status)) return "destructive";
+  return "secondary";
 }
 
 function PlatformAdminPage() {
   const { isPlatformAdmin, user } = Route.useRouteContext();
+  const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
+  const ar = language === "ar";
+  const locale = ar ? "ar-EG" : "en-US";
+  const tr = (arabic: string, english: string) => ar ? arabic : english;
+
+  const [tab, setTab] = useState<TabId>("overview");
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [activity, setActivity] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
 
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
-
     const [tenantResult, subscriptionResult, planResult, auditResult] = await Promise.all([
-      supabase
-        .from("tenants")
+      supabase.from("tenants")
         .select("id, name, phone, city, status, created_at")
-        .order("created_at", { ascending: false })
-        .limit(100),
-      supabase
-        .from("subscriptions")
-        .select("id, tenant_id, status, trial_ends_at, current_period_end, tenant:tenants(name), plan:subscription_plans(name_ar, price_monthly_egp)")
-        .order("created_at", { ascending: false })
-        .limit(100),
-      supabase
-        .from("subscription_plans")
-        .select("id, name_ar, price_monthly_egp, is_active")
-        .order("sort_order"),
-      supabase
-        .from("audit_logs")
+        .order("created_at", { ascending: false }).limit(500),
+      supabase.from("subscriptions")
+        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, tenant:tenants(name), plan:subscription_plans(name_ar, price_monthly_egp)")
+        .order("created_at", { ascending: false }).limit(500),
+      supabase.from("subscription_plans")
+        .select("id, name_ar, price_monthly_egp, is_active").order("sort_order"),
+      supabase.from("audit_logs")
         .select("id, action, summary, created_at")
-        .is("tenant_id", null)
-        .order("created_at", { ascending: false })
-        .limit(8),
+        .is("tenant_id", null).order("created_at", { ascending: false }).limit(30),
     ]);
-
     const firstError = tenantResult.error ?? subscriptionResult.error ?? planResult.error ?? auditResult.error;
     if (firstError) {
       setErrorMessage(firstError.message);
@@ -159,25 +127,47 @@ function PlatformAdminPage() {
     else setLoading(false);
   }, [isPlatformAdmin]);
 
+  const latestByTenant = useMemo(() => {
+    const map = new Map<string, Subscription>();
+    for (const item of subscriptions) {
+      if (!map.has(item.tenant_id)) map.set(item.tenant_id, item);
+    }
+    return map;
+  }, [subscriptions]);
+
   const metrics = useMemo(() => ({
     total: tenants.length,
-    active: tenants.filter((tenant) => tenant.status === "active").length,
-    trials: subscriptions.filter((item) => item.status === "trialing").length,
+    active: tenants.filter((item) => item.status === "active").length,
+    trial: subscriptions.filter((item) => item.status === "trialing").length,
     attention: subscriptions.filter((item) => ["past_due", "suspended", "expired"].includes(item.status)).length,
-  }), [tenants, subscriptions]);
+    plans: plans.filter((item) => item.is_active).length,
+  }), [tenants, subscriptions, plans]);
+
+  const filteredTenants = useMemo(() => tenants.filter((tenant) => {
+    const matchesSearch = [tenant.name, tenant.phone ?? "", tenant.city ?? ""]
+      .join(" ").toLocaleLowerCase().includes(search.toLocaleLowerCase());
+    const matchesStatus = statusFilter === "all" || tenant.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  }), [tenants, search, statusFilter]);
+
+  const newTenants = useMemo(() => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    return tenants.filter((item) => new Date(item.created_at) >= start).length;
+  }, [tenants]);
 
   if (!isPlatformAdmin) {
     return (
-      <main dir="rtl" className="min-h-screen bg-background p-6">
-        <div className="mx-auto max-w-xl">
-          <Card>
+      <main className="min-h-screen bg-background p-5 text-foreground" dir={ar ? "rtl" : "ltr"}>
+        <div className="mx-auto max-w-xl pt-16">
+          <Card className="border-destructive/30">
             <CardHeader className="items-center text-center">
               <ShieldAlert className="mb-2 size-10 text-destructive" />
-              <CardTitle>غير مصرح بالدخول</CardTitle>
-              <CardDescription>هذه الصفحة مخصصة لإدارة منصة CAFE OS فقط.</CardDescription>
+              <CardTitle>{tr("غير مصرح بالدخول", "Access denied")}</CardTitle>
+              <CardDescription>{tr("هذه المساحة مخصصة لإدارة منصة CAFE OS.", "This area is restricted to CAFE OS platform administrators.")}</CardDescription>
             </CardHeader>
             <CardContent className="text-center">
-              <Button asChild><Link to="/app">العودة إلى لوحة الكافيه</Link></Button>
+              <Button asChild><Link to="/app">{tr("العودة إلى لوحة الكافيه", "Back to cafe")}</Link></Button>
             </CardContent>
           </Card>
         </div>
@@ -185,155 +175,310 @@ function PlatformAdminPage() {
     );
   }
 
+  const navItems: { id: TabId; label: string; en: string; icon: typeof LayoutDashboard }[] = [
+    { id: "overview", label: "نظرة عامة", en: "Overview", icon: LayoutDashboard },
+    { id: "cafes", label: "الكافيهات", en: "Cafes", icon: Store },
+    { id: "subscriptions", label: "الاشتراكات", en: "Subscriptions", icon: CreditCard },
+    { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
+    { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
+  ];
+
   return (
-    <main dir="rtl" className="min-h-screen bg-background p-4 text-foreground md:p-8">
-      <div className="mx-auto max-w-7xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-              <ShieldAlert className="size-4" />
-              مساحة الإدارة المركزية
+    <main dir={ar ? "rtl" : "ltr"} className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-[1600px] p-3 sm:p-5 lg:p-8">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
+              <ShieldCheck className="size-6" />
             </div>
-            <h1 className="text-2xl font-bold md:text-3xl">لوحة مالك المنصة</h1>
-            <p className="mt-1 text-sm text-muted-foreground">إدارة ومراقبة حسابات الكافيهات والاشتراكات على CAFE OS.</p>
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.16em] text-amber-500">
+                CAFE OS <span className="h-1 w-1 rounded-full bg-amber-500" /> {tr("مركز التحكم", "CONTROL CENTER")}
+              </div>
+              <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">{tr("مركز قيادة المنصة", "Platform Command Center")}</h1>
+              <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{tr("إدارة الكافيهات والاشتراكات وأداء المنصة من مكان واحد.", "Manage cafes, subscriptions and platform performance in one place.")}</p>
+            </div>
           </div>
-          <Button variant="outline" onClick={() => void loadDashboard()} disabled={loading}>
-            <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
-            تحديث البيانات
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={toggleLanguage} className="gap-2">
+              <Languages className="size-4" /> {ar ? "English" : "العربية"}
+            </Button>
+            <Button type="button" variant="outline" size="icon" onClick={toggleTheme} aria-label={tr("تغيير المظهر", "Toggle theme")}>
+              {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadDashboard()} disabled={loading} className="gap-2">
+              <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
+              <span className="hidden sm:inline">{tr("تحديث", "Refresh")}</span>
+            </Button>
+          </div>
         </header>
 
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard title="إجمالي الكافيهات" value={metrics.total} icon={<Store className="size-5" />} hint="الحسابات المسجلة على المنصة" />
-          <MetricCard title="الكافيهات النشطة" value={metrics.active} icon={<Building2 className="size-5" />} hint="حالة الحساب نشط" />
-          <MetricCard title="الفترات التجريبية" value={metrics.trials} icon={<CalendarClock className="size-5" />} hint="اشتراكات في الفترة التجريبية" />
-          <MetricCard title="تحتاج متابعة" value={metrics.attention} icon={<Activity className="size-5" />} hint="متأخرة أو موقوفة أو منتهية" />
-        </section>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-card to-card p-4">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-amber-500/15 p-2.5 text-amber-500"><Globe2 className="size-5" /></div>
+            <div>
+              <p className="text-sm font-semibold">{tr("إدارة مركزية مستقلة", "Independent platform administration")}</p>
+              <p className="text-xs text-muted-foreground">{tr("صلاحيات المالك منفصلة عن صلاحيات أصحاب الكافيهات.", "Platform-owner permissions are separate from cafe-owner permissions.")}</p>
+            </div>
+          </div>
+          <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400">
+            <ShieldCheck className="me-1 size-3" /> {tr("دخول إداري موثق", "Verified admin session")}
+          </Badge>
+        </div>
+
+        <nav className="mb-6 flex gap-2 overflow-x-auto rounded-2xl border bg-card/70 p-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button key={item.id} type="button" onClick={() => setTab(item.id)}
+                className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${active ? "bg-amber-500 text-black shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+                <Icon className="size-4" /> {ar ? item.label : item.en}
+              </button>
+            );
+          })}
+        </nav>
 
         {errorMessage && (
-          <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-            تعذر تحميل بعض بيانات المنصة: {errorMessage}
+          <div role="alert" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+            {tr("تعذر تحميل بيانات المنصة:", "Could not load platform data:")} {errorMessage}
           </div>
         )}
 
-        <section className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
-          <Card className="min-w-0">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Building2 className="size-5" /> الكافيهات المسجلة</CardTitle>
-              <CardDescription>آخر 100 حساب تم إنشاؤه على المنصة.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>الكافيه</TableHead>
-                    <TableHead>المدينة</TableHead>
-                    <TableHead>الحالة</TableHead>
-                    <TableHead>تاريخ التسجيل</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">جارٍ تحميل البيانات...</TableCell></TableRow>
-                  ) : tenants.length === 0 ? (
-                    <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">لا توجد حسابات حتى الآن.</TableCell></TableRow>
-                  ) : tenants.map((tenant) => (
-                    <TableRow key={tenant.id}>
-                      <TableCell>
-                        <div className="font-medium">{tenant.name}</div>
-                        <div className="text-xs text-muted-foreground">{tenant.phone || "بدون رقم هاتف"}</div>
-                      </TableCell>
-                      <TableCell>{tenant.city || "—"}</TableCell>
-                      <TableCell><Badge variant={statusVariant(tenant.status)}>{statusLabel(tenant.status)}</Badge></TableCell>
-                      <TableCell className="whitespace-nowrap">{formatDate(tenant.created_at)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+        {tab === "overview" && (
+          <div className="space-y-6">
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Metric title={tr("إجمالي الكافيهات", "Total cafes")} value={numberLabel(metrics.total, locale)} hint={tr("كل الحسابات المسجلة", "All registered tenants")} icon={<Store />} />
+              <Metric title={tr("الكافيهات النشطة", "Active cafes")} value={numberLabel(metrics.active, locale)} hint={tr("حالة الحساب نشط", "Tenant status is active")} icon={<Building2 />} accent />
+              <Metric title={tr("فترات تجريبية", "Trial subscriptions")} value={numberLabel(metrics.trial, locale)} hint={tr("اشتراكات تجريبية حاليًا", "Currently in trial")} icon={<CalendarDays />} />
+              <Metric title={tr("تحتاج متابعة", "Needs attention")} value={numberLabel(metrics.attention, locale)} hint={tr("متأخرة أو موقوفة أو منتهية", "Past due, suspended or expired")} icon={<Activity />} warning />
+            </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><CreditCard className="size-5" /> باقات الاشتراك</CardTitle>
-              <CardDescription>الباقات المعرفة في النظام وحالتها.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {loading ? <p className="text-sm text-muted-foreground">جارٍ تحميل الباقات...</p> : plans.length === 0 ? <p className="text-sm text-muted-foreground">لا توجد باقات معرفة.</p> : plans.map((plan) => (
-                <div key={plan.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                  <div>
-                    <div className="font-medium">{plan.name_ar}</div>
-                    <div className="text-sm text-muted-foreground">{Number(plan.price_monthly_egp).toLocaleString("ar-EG")} ج.م / شهر</div>
+            <section className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+              <Card className="overflow-hidden">
+                <CardHeader className="flex flex-row items-center justify-between gap-3">
+                  <div><CardTitle>{tr("أحدث الكافيهات", "Recently added cafes")}</CardTitle><CardDescription>{tr("آخر الحسابات التي انضمت للمنصة.", "The latest tenants registered on the platform.")}</CardDescription></div>
+                  <Button variant="ghost" size="sm" onClick={() => setTab("cafes")}>{tr("عرض الكل", "View all")} <ChevronLeft className="ms-1 size-4" /></Button>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {loading ? <LoadingLine text={tr("جارٍ تحميل الكافيهات...", "Loading cafes...")} /> : tenants.slice(0, 6).map((tenant) => (
+                      <button key={tenant.id} type="button" onClick={() => { setSelectedTenant(tenant); setTab("cafes"); }}
+                        className="flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-start transition-colors hover:bg-muted/60">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground"><Store className="size-4" /></div>
+                          <div className="min-w-0"><p className="truncate text-sm font-semibold">{tenant.name}</p><p className="truncate text-xs text-muted-foreground">{tenant.city || tr("مدينة غير محددة", "City not set")} · {dateLabel(tenant.created_at, locale)}</p></div>
+                        </div>
+                        <Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge>
+                      </button>
+                    ))}
+                    {!loading && tenants.length === 0 && <Empty text={tr("لا توجد كافيهات مسجلة بعد.", "No cafes registered yet.")} />}
                   </div>
-                  <Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? "متاحة" : "مخفية"}</Badge>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-4">
+                <Card>
+                  <CardHeader><CardTitle>{tr("ملخص الاشتراكات", "Subscription snapshot")}</CardTitle><CardDescription>{tr("توزيع الحالات المسجلة حاليًا.", "Current subscription status distribution.")}</CardDescription></CardHeader>
+                  <CardContent className="space-y-4">
+                    {(["active", "trialing", "past_due", "suspended", "expired"] as const).map((status) => {
+                      const count = subscriptions.filter((item) => item.status === status).length;
+                      const percent = subscriptions.length ? Math.round(count / subscriptions.length * 100) : 0;
+                      return <div key={status} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-sm"><span>{statusText(status, ar)}</span><span className="tabular-nums text-muted-foreground">{numberLabel(count, locale)}</span></div>
+                        <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-amber-500" style={{ width: `${percent}%` }} /></div>
+                      </div>;
+                    })}
+                    {!subscriptions.length && <Empty text={tr("لا توجد بيانات اشتراكات.", "No subscription data.")} />}
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="flex items-center gap-4 p-5">
+                    <div className="rounded-xl bg-emerald-500/10 p-3 text-emerald-500"><ArrowUpRight className="size-5" /></div>
+                    <div><p className="text-xs text-muted-foreground">{tr("كافيهات انضمت هذا الشهر", "New cafes this month")}</p><p className="mt-1 text-2xl font-bold tabular-nums">{numberLabel(newTenants, locale)}</p></div>
+                  </CardContent>
+                </Card>
+              </div>
+            </section>
+
+            <section className="grid gap-4 lg:grid-cols-3">
+              <InfoTile icon={<Wallet />} title={tr("الباقات المتاحة", "Available plans")} value={numberLabel(metrics.plans, locale)} note={tr("باقات مفعلة للبيع", "Plans enabled for sale")} />
+              <InfoTile icon={<CreditCard />} title={tr("سجلات الاشتراك", "Subscription records")} value={numberLabel(subscriptions.length, locale)} note={tr("السجلات المتاحة في قاعدة البيانات", "Records currently available")} />
+              <InfoTile icon={<Activity />} title={tr("أحداث الإدارة", "Admin events")} value={numberLabel(activity.length, locale)} note={tr("آخر الأحداث العامة المسجلة", "Latest platform-level audit events")} />
+            </section>
+          </div>
+        )}
+
+        {tab === "cafes" && (
+          <div className="space-y-4">
+            <section className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("إدارة الكافيهات", "Cafe management")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("بحث ومراجعة حسابات جميع الكافيهات المسجلة.", "Search and review all registered cafe accounts.")}</p></div>
+              <Badge variant="outline">{numberLabel(filteredTenants.length, locale)} {tr("نتيجة", "results")}</Badge>
+            </section>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="relative min-w-0 flex-1"><Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr("ابحث بالاسم أو الهاتف أو المدينة...", "Search name, phone or city...")} className="ps-9" /></div>
+                  <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="all">{tr("كل الحالات", "All statuses")}</option><option value="active">{statusText("active", ar)}</option><option value="trial">{statusText("trial", ar)}</option><option value="suspended">{statusText("suspended", ar)}</option><option value="cancelled">{statusText("cancelled", ar)}</option></select></div>
+                </div>
+              </CardContent>
+            </Card>
+            {selectedTenant && (
+              <Card className="border-amber-500/30">
+                <CardHeader className="flex flex-row items-start justify-between">
+                  <div><CardTitle>{selectedTenant.name}</CardTitle><CardDescription>{tr("ملف الكافيه", "Cafe profile")} · {selectedTenant.id}</CardDescription></div>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedTenant(null)}>{tr("إغلاق", "Close")}</Button>
+                </CardHeader>
+                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Detail label={tr("الهاتف", "Phone")} value={selectedTenant.phone || "—"} />
+                  <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
+                  <Detail label={tr("تاريخ التسجيل", "Registered")} value={dateLabel(selectedTenant.created_at, locale)} />
+                  <Detail label={tr("الحالة", "Status")} value={statusText(selectedTenant.status, ar)} />
+                  <Detail label={tr("أول سجل اشتراك", "First subscription record")} value={dateLabel([...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at, locale)} />
+                  <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const first = [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]; const days = first ? daysBetween(first.created_at) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
+                  <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
+                  <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
+                </CardContent>
+              </Card>
+            )}
+            <Card>
+              <CardContent className="p-0">
+                <div className="hidden overflow-x-auto md:block">
+                  <Table>
+                    <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead><TableHead>{tr("الاشتراك", "Subscription")}</TableHead><TableHead /></TableRow></TableHeader>
+                    <TableBody>
+                      {loading ? <TableRow><TableCell colSpan={6}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
+                        const sub = latestByTenant.get(tenant.id);
+                        return <TableRow key={tenant.id}>
+                          <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
+                          <TableCell>{tenant.city || "—"}</TableCell>
+                          <TableCell><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></TableCell>
+                          <TableCell className="whitespace-nowrap">{dateLabel(tenant.created_at, locale)}</TableCell>
+                          <TableCell><div>{sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>
+                          <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
+                        </TableRow>;
+                      })}
+                      {!loading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={6}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="space-y-3 p-3 md:hidden">
+                  {loading ? <LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /> : filteredTenants.map((tenant) => {
+                    const sub = latestByTenant.get(tenant.id);
+                    return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
+                      <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></div>
+                      <p className="mt-1 text-xs text-muted-foreground">{tenant.city || "—"} · {tenant.phone || "—"}</p>
+                      <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>
+                    </button>;
+                  })}
+                  {!loading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {tab === "subscriptions" && (
+          <div className="space-y-4">
+            <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("مراجعة بداية ونهاية كل فترة وسجل الاشتراكات.", "Review subscription periods and history records.")}</p></div>
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
+              <div className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400"><ShieldAlert className="size-4" /> {tr("التحكم في التواريخ يحتاج طبقة تنفيذ آمنة", "Date changes require a secure write service")}</div>
+              <p className="mt-1 text-muted-foreground">{tr("الصفحة تعرض بيانات الاشتراكات الفعلية، لكن أزرار تمديد/إيقاف/منح المجاني لن تنفذ أي تغيير قبل تجهيز خدمة خادمية تتحقق من صلاحية platform_admin وتسجل كل تعديل في سجل مستقل. لن نستخدم تحديثًا مباشرًا من المتصفح لتجاوز حماية قاعدة البيانات.", "This page reads real subscription data. Extend, suspend and grant-free actions remain unavailable until a server-side service validates platform_admin and records every change in a dedicated audit trail. Browser-side writes will not bypass database security.")}</p>
+            </div>
+            <Card>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("الباقة", "Plan")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("بداية الفترة", "Period start")}</TableHead><TableHead>{tr("نهاية الفترة", "Period end")}</TableHead><TableHead>{tr("منذ إنشاء السجل", "Record age")}</TableHead><TableHead>{tr("الإجراء", "Action")}</TableHead></TableRow></TableHeader>
+                    <TableBody>
+                      {loading ? <TableRow><TableCell colSpan={7}><LoadingLine text={tr("جارٍ تحميل الاشتراكات...", "Loading subscriptions...")} /></TableCell></TableRow> : subscriptions.map((item) => {
+                        const end = item.current_period_end ?? item.trial_ends_at;
+                        const daysLeft = end ? Math.ceil((new Date(end).getTime() - Date.now()) / 86400000) : null;
+                        const age = daysBetween(item.created_at);
+                        return <TableRow key={item.id}>
+                          <TableCell className="font-semibold">{item.tenant?.name ?? "—"}</TableCell>
+                          <TableCell>{item.plan?.name_ar ?? "—"}<div className="text-xs text-muted-foreground">{item.plan ? moneyLabel(Number(item.plan.price_monthly_egp), locale) : "—"}</div></TableCell>
+                          <TableCell><Badge variant={statusTone(item.status)}>{statusText(item.status, ar)}</Badge></TableCell>
+                          <TableCell className="whitespace-nowrap">{dateLabel(item.current_period_start ?? item.created_at, locale)}</TableCell>
+                          <TableCell className="whitespace-nowrap"><div>{dateLabel(end, locale)}</div><div className={`text-xs ${daysLeft !== null && daysLeft < 8 ? "text-destructive" : "text-muted-foreground"}`}>{daysLeft === null ? "—" : daysLeft < 0 ? tr("منتهي", "Expired") : tr(`متبقي ${daysLeft} يوم`, `${daysLeft} days left`)}</div></TableCell>
+                          <TableCell>{age === null ? "—" : tr(`${age} يوم`, `${age} days`)}</TableCell>
+                          <TableCell><Button size="sm" variant="outline" disabled title={tr("سيتم تفعيل التعديل بعد تجهيز الخدمة الآمنة", "Enabled after secure admin API is ready")}>{tr("تعديل", "Manage")}</Button></TableCell>
+                        </TableRow>;
+                      })}
+                      {!loading && subscriptions.length === 0 && <TableRow><TableCell colSpan={7}><Empty text={tr("لا توجد اشتراكات مسجلة.", "No subscriptions found.")} /></TableCell></TableRow>}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_monthly_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("سعر شهري معرف في النظام", "Configured monthly price")}</p></CardContent></Card>)}
+            </div>
+          </div>
+        )}
+
+        {tab === "analytics" && (
+          <div className="space-y-4">
+            <div><h2 className="text-xl font-bold">{tr("تحليلات المنصة", "Platform analytics")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("مؤشرات نمو الحسابات والاشتراكات المتاحة حاليًا.", "Available tenant and subscription growth indicators.")}</p></div>
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Metric title={tr("حسابات هذا الشهر", "Accounts this month")} value={numberLabel(newTenants, locale)} hint={tr("بناءً على تاريخ إنشاء الكافيه", "Based on tenant creation date")} icon={<ArrowUpRight />} />
+              <Metric title={tr("إجمالي الاشتراكات", "Subscription records")} value={numberLabel(subscriptions.length, locale)} hint={tr("كل السجلات المتاحة", "All available records")} icon={<CreditCard />} />
+              <Metric title={tr("باقات نشطة", "Active plans")} value={numberLabel(metrics.plans, locale)} hint={tr("باقات متاحة حاليًا", "Plans currently enabled")} icon={<CheckCircle2 />} accent />
+              <Metric title={tr("تحتاج متابعة", "Needs attention")} value={numberLabel(metrics.attention, locale)} hint={tr("اشتراكات غير مستقرة", "Subscriptions requiring review")} icon={<ArrowDownRight />} warning />
+            </section>
+            <Card>
+              <CardHeader><CardTitle>{tr("ترتيب النشاط والمبيعات", "Activity & sales rankings")}</CardTitle><CardDescription>{tr("المطلوب: الأعلى والأقل مبيعًا ونشاطًا لكل كافيه.", "Target: rank each cafe by sales and operational activity.")}</CardDescription></CardHeader>
+              <CardContent>
+                <div className="rounded-xl border border-dashed p-5">
+                  <div className="flex items-start gap-3"><Activity className="mt-0.5 size-5 shrink-0 text-amber-500" /><div><p className="font-semibold">{tr("تقرير المبيعات الموحد غير متاح بعد", "Unified sales reporting is not enabled yet")}</p><p className="mt-1 text-sm text-muted-foreground">{tr("قاعدة البيانات الحالية تسمح لمالك المنصة بقراءة بيانات الكافيهات والاشتراكات، لكن سياسات الطلبات لا تمنح platform_admin صلاحية قراءة مبيعات جميع الكافيهات. لذلك لن أعرض ترتيبًا أو أرقامًا غير موثوقة. يلزم إضافة صلاحية تقارير إدارية للقراءة فقط مع تجميع المبيعات حسب الكافيه والفترة، دون منح وصول تشغيلي غير ضروري.", "Current database policies allow the platform admin to read tenants and subscriptions, but do not grant cross-tenant order visibility. No sales rankings or figures are fabricated. A read-only platform reporting permission is needed to aggregate sales by cafe and period without granting unnecessary operational access.")}</p></div></div>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأعلى مبيعًا", "Top sales")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("سيظهر بعد تفعيل تجميع المبيعات الآمن.", "Available after secure sales aggregation is enabled.")}</p></div>
+                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأقل مبيعًا", "Lowest sales")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("مع استبعاد الحسابات التجريبية والمغلقة من المقارنة.", "Exclude demo and closed accounts from comparisons.")}</p></div>
+                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأكثر نشاطًا", "Most active")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("طلبات، جلسات تشغيل، وآخر نشاط فعلي.", "Orders, operating sessions and last real activity.")}</p></div>
+                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأقل نشاطًا", "Least active")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("تنبيه مبكر للكافيهات المعرضة للتوقف.", "Early warning for cafes at risk of churn.")}</p></div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {tab === "activity" && (
+          <div className="space-y-4">
+            <div><h2 className="text-xl font-bold">{tr("سجل الإدارة", "Administration audit log")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("سجل داخلي خاص بمالك المنصة؛ لا يظهر لأصحاب الكافيهات.", "Private platform-owner audit log; not shown to cafe owners.")}</p></div>
+            <Card><CardContent className="space-y-0 p-4">
+              {loading ? <LoadingLine text={tr("جارٍ تحميل السجل...", "Loading audit log...")} /> : activity.length === 0 ? <Empty text={tr("لا توجد أحداث إدارية عامة مسجلة حتى الآن.", "No platform-level admin events recorded yet.")} /> : activity.map((entry) => (
+                <div key={entry.id} className="flex items-start justify-between gap-3 border-b py-4 last:border-0">
+                  <div className="flex min-w-0 items-start gap-3"><div className="rounded-lg bg-muted p-2"><Activity className="size-4 text-amber-500" /></div><div className="min-w-0"><p className="font-medium">{entry.summary || entry.action}</p><p className="mt-1 text-xs text-muted-foreground">{entry.action}</p></div></div>
+                  <time className="shrink-0 text-xs text-muted-foreground">{dateLabel(entry.created_at, locale)}</time>
                 </div>
               ))}
-            </CardContent>
-          </Card>
-        </section>
+            </CardContent></Card>
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-muted-foreground">{tr("قاعدة الخصوصية: لا نعرض تفاصيل التعديل لصاحب الكافيه، لكن نحتفظ داخليًا بهوية المسؤول والتوقيت والقيم قبل/بعد لأغراض الأمان والمراجعة.", "Privacy rule: cafe owners do not see admin-change details, but the platform retains the administrator identity, timestamp and before/after values for security and review.")}</div>
+          </div>
+        )}
 
-        <section className="grid gap-4 xl:grid-cols-2">
-          <Card className="min-w-0">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Users className="size-5" /> حالة الاشتراكات</CardTitle>
-              <CardDescription>متابعة آخر الاشتراكات وحالتها الحالية.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader><TableRow><TableHead>الكافيه</TableHead><TableHead>الباقة</TableHead><TableHead>الحالة</TableHead><TableHead>تنتهي في</TableHead></TableRow></TableHeader>
-                <TableBody>
-                  {loading ? <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">جارٍ التحميل...</TableCell></TableRow> : subscriptions.length === 0 ? <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">لا توجد اشتراكات.</TableCell></TableRow> : subscriptions.slice(0, 8).map((subscription) => (
-                    <TableRow key={subscription.id}>
-                      <TableCell className="font-medium">{subscription.tenant?.name ?? "كافيه غير معروف"}</TableCell>
-                      <TableCell>{subscription.plan?.name_ar ?? "—"}</TableCell>
-                      <TableCell><Badge variant={statusVariant(subscription.status)}>{statusLabel(subscription.status)}</Badge></TableCell>
-                      <TableCell className="whitespace-nowrap">{formatDate(subscription.current_period_end ?? subscription.trial_ends_at)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Activity className="size-5" /> سجل نشاط المنصة</CardTitle>
-              <CardDescription>آخر الأحداث المسجلة على مستوى المنصة.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {loading ? <p className="text-sm text-muted-foreground">جارٍ التحميل...</p> : activity.length === 0 ? <p className="text-sm text-muted-foreground">لا توجد أحداث عامة مسجلة حتى الآن.</p> : activity.map((entry) => (
-                <div key={entry.id} className="flex items-start justify-between gap-3 border-b pb-3 last:border-0">
-                  <div className="min-w-0">
-                    <div className="font-medium">{entry.summary || entry.action}</div>
-                    <div className="text-xs text-muted-foreground">{entry.action}</div>
-                  </div>
-                  <time className="shrink-0 text-xs text-muted-foreground">{formatDate(entry.created_at)}</time>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </section>
-
-        <footer className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-          <span>تم تسجيل الدخول بالحساب: {user.email ?? "—"}</span>
-          <span className="flex items-center gap-1"><ShieldAlert className="size-4" /> صلاحيات المالك محمية من قاعدة البيانات</span>
+        <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs text-muted-foreground">
+          <span>CAFE OS · {tr("مركز التحكم المركزي", "Platform command center")}</span>
+          <span className="flex items-center gap-2"><ShieldCheck className="size-3" /> {tr("جلسة إدارية موثقة", "Authenticated admin session")} · {user.email ?? ""}</span>
         </footer>
       </div>
     </main>
   );
 }
 
-function MetricCard({ title, value, icon, hint }: { title: string; value: number; icon: ReactNode; hint: string }) {
-  return (
-    <Card>
-      <CardContent className="flex items-start justify-between gap-3 p-5">
-        <div>
-          <p className="text-sm text-muted-foreground">{title}</p>
-          <p className="mt-2 text-3xl font-bold tabular-nums">{value.toLocaleString("ar-EG")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-        </div>
-        <div className="rounded-lg bg-primary/10 p-3 text-primary">{icon}</div>
-      </CardContent>
-    </Card>
-  );
+function Metric({ title, value, hint, icon, accent, warning }: { title: string; value: string; hint: string; icon: React.ReactNode; accent?: boolean; warning?: boolean }) {
+  return <Card className="relative overflow-hidden"><CardContent className="flex items-start justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><p className="text-sm text-muted-foreground">{title}</p><p className="mt-2 text-3xl font-bold tabular-nums tracking-tight">{value}</p><p className="mt-1 text-xs text-muted-foreground">{hint}</p></div><div className={`rounded-xl p-3 ${warning ? "bg-destructive/10 text-destructive" : accent ? "bg-emerald-500/10 text-emerald-500" : "bg-amber-500/10 text-amber-500"}`}>{icon}</div></CardContent></Card>;
+}
+function InfoTile({ icon, title, value, note }: { icon: React.ReactNode; title: string; value: string; note: string }) {
+  return <Card><CardContent className="flex items-center gap-3 p-4"><div className="rounded-xl bg-muted p-3 text-amber-500">{icon}</div><div className="min-w-0"><p className="text-xs text-muted-foreground">{title}</p><p className="text-xl font-bold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{note}</p></div></CardContent></Card>;
+}
+function Detail({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-sm font-semibold">{value}</p></div>;
+}
+function Empty({ text }: { text: string }) {
+  return <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{text}</div>;
+}
+function LoadingLine({ text }: { text: string }) {
+  return <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"><RefreshCw className="size-4 animate-spin" /> {text}</div>;
 }
