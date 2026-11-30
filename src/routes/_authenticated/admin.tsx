@@ -49,16 +49,19 @@ type SubscriptionDraft = {
 };
 type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "analytics" | "activity";
 const PLAN_FEATURES = [
-  ["pos", "نقطة البيع"], ["inventory", "المخزون"], ["recipes", "الريسبيات"],
-  ["purchasing", "المشتريات"], ["reports", "التقارير"], ["employees", "الموظفين"],
+  ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
+  ["recipes", "الريسبيات"], ["cost", "التكلفة والأرباح"], ["inventory", "المخزون"],
+  ["purchasing", "المشتريات"], ["suppliers", "الموردين"], ["expenses", "المصروفات"],
+  ["reports", "التقارير"], ["employees", "الموظفين"], ["settings", "الإعدادات"],
   ["multi_branch", "تعدد الفروع"], ["qr_menu", "قائمة QR"], ["advanced_analytics", "تحليلات متقدمة"],
 ] as const;
 const emptyPlanDraft: PlanDraft = {
   id: null, code: "", name_ar: "", price_egp: "0", billing_period_days: "30",
   max_branches: "", max_users: "", max_products: "", max_orders_per_month: "",
   trial_days: "14", grace_period_days: "3", features: {
-    pos: true, inventory: true, recipes: true, purchasing: true, reports: true,
-    employees: true, multi_branch: false, qr_menu: false, advanced_analytics: false,
+    dashboard: true, pos: true, products: true, recipes: true, cost: true,
+    inventory: true, purchasing: true, suppliers: true, expenses: true, reports: true,
+    employees: true, settings: true, multi_branch: false, qr_menu: false, advanced_analytics: false,
   }, description: "", is_active: true, is_public: true, sort_order: "0",
 };
 type CafeAnalyticsRow = {
@@ -244,7 +247,7 @@ function PlatformAdminPage() {
       max_products: plan.max_products === null ? "" : String(plan.max_products),
       max_orders_per_month: plan.max_orders_per_month === null ? "" : String(plan.max_orders_per_month),
       trial_days: String(plan.trial_days), grace_period_days: String(plan.grace_period_days),
-      features: plan.features ?? {}, description: plan.description ?? "",
+      features: Array.isArray(plan.features) ? { ...emptyPlanDraft.features } : (plan.features ?? {}), description: plan.description ?? "",
       is_active: plan.is_active, is_public: plan.is_public, sort_order: String(plan.sort_order),
     } : { ...emptyPlanDraft, features: { ...emptyPlanDraft.features } });
     setSuccessMessage("");
