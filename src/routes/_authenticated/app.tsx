@@ -116,7 +116,7 @@ function AppLayout() {
         hasModule(
           { role: membership.role as TenantRole, modules: membership.modules },
           i.module
-        ) && accessState?.features?.[i.module] !== false
+        ) && (supportSession || accessState?.features?.[i.module] !== false)
       )
     : NAV_ITEMS;
 
@@ -208,7 +208,7 @@ function AppLayout() {
           </div>
         </header>
 
-        {accessState && accessState.access_state !== "active" && accessMessages[accessState.access_state] && (
+        {!supportSession && accessState && accessState.access_state !== "active" && accessMessages[accessState.access_state] && (
           <div role="alert" className={accessState.can_operate ? "border-b border-amber-500/40 bg-amber-500/10 px-4 py-3" : "border-b border-destructive/40 bg-destructive/5 px-4 py-3"}>
             <p className="text-sm font-semibold">{accessMessages[accessState.access_state].title}</p>
             <p className="mt-1 text-xs text-muted-foreground">{accessMessages[accessState.access_state].body}</p>
