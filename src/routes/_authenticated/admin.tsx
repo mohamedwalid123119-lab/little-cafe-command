@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
   CheckCircle2, ChevronLeft, CreditCard, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
-  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet,
+  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet, Plus, Pencil, Save, X,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -20,18 +20,65 @@ import { useAppPreferences } from "@/components/app-preferences";
 
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
-  status: string; created_at: string;
+  status: string; created_at: string; admin_suspension_reason?: string | null;
 };
 type Subscription = {
   id: string; tenant_id: string; status: string; created_at: string;
   current_period_start: string | null; current_period_end: string | null;
-  trial_ends_at: string | null;
+  trial_ends_at: string | null; custom_price_egp: number | null; billing_period_days: number;
   tenant: { name: string } | null;
-  plan: { name_ar: string; price_monthly_egp: number } | null;
+  plan: { id: string; name_ar: string; price_egp: number; price_monthly_egp: number } | null;
 };
-type Plan = { id: string; name_ar: string; price_monthly_egp: number; is_active: boolean };
+type Plan = {
+  id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
+  max_branches: number | null; max_users: number | null; max_products: number | null;
+  max_orders_per_month: number | null; trial_days: number; grace_period_days: number;
+  features: Record<string, boolean> | string[]; description: string | null; is_active: boolean;
+  is_public: boolean; sort_order: number;
+};
+type PlanDraft = {
+  id: string | null; code: string; name_ar: string; price_egp: string; billing_period_days: string;
+  max_branches: string; max_users: string; max_products: string; max_orders_per_month: string;
+  trial_days: string; grace_period_days: string; features: Record<string, boolean>;
+  description: string; is_active: boolean; is_public: boolean; sort_order: string;
+};
+type SubscriptionDraft = {
+  tenantId: string; tenantStatus: string; status: string; planId: string;
+  periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
+  customPrice: string; reason: string;
+};
+type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "analytics" | "activity";
+const PLAN_FEATURES = [
+  ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
+  ["recipes", "الريسبيات"], ["cost", "التكلفة والأرباح"], ["inventory", "المخزون"],
+  ["purchasing", "المشتريات"], ["suppliers", "الموردين"], ["expenses", "المصروفات"],
+  ["reports", "التقارير"], ["employees", "الموظفين"], ["settings", "الإعدادات"],
+  ["multi_branch", "تعدد الفروع"], ["qr_menu", "قائمة QR"], ["advanced_analytics", "تحليلات متقدمة"],
+] as const;
+const emptyPlanDraft: PlanDraft = {
+  id: null, code: "", name_ar: "", price_egp: "0", billing_period_days: "30",
+  max_branches: "", max_users: "", max_products: "", max_orders_per_month: "",
+  trial_days: "14", grace_period_days: "3", features: {
+    dashboard: true, pos: true, products: true, recipes: true, cost: true,
+    inventory: true, purchasing: true, suppliers: true, expenses: true, reports: true,
+    employees: true, settings: true, multi_branch: false, qr_menu: false, advanced_analytics: false,
+  }, description: "", is_active: true, is_public: true, sort_order: "0",
+};
+type CafeAnalyticsRow = {
+  tenant_id: string; name: string; tenant_status: string; joined_at: string;
+  activity_count: number; completed_orders: number; completed_order_value: number;
+  last_activity: string | null;
+};
+type PlatformAnalytics = {
+  period: { from: string; to: string };
+  totals: { cafes: number; cafes_with_completed_orders: number; order_activity: number; completed_orders: number; completed_order_value: number };
+  status_breakdown: Record<string, number>;
+  top_sales: CafeAnalyticsRow[];
+  lowest_sales: CafeAnalyticsRow[];
+  most_active: CafeAnalyticsRow[];
+  least_active: CafeAnalyticsRow[];
+};
 type AuditEntry = { id: string; action: string; summary: string | null; created_at: string };
-type TabId = "overview" | "cafes" | "subscriptions" | "analytics" | "activity";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
@@ -65,18 +112,19 @@ function statusText(status: string, ar: boolean) {
     trial: ["تجريبي", "Trial"], active: ["نشط", "Active"],
     suspended: ["موقوف", "Suspended"], cancelled: ["ملغي", "Cancelled"],
     trialing: ["فترة تجريبية", "Trial"], past_due: ["متأخر", "Past due"],
-    expired: ["منتهي", "Expired"],
+    paused: ["متوقف مؤقتًا", "Paused"], expired: ["منتهي", "Expired"],
   };
   return labels[status]?.[ar ? 0 : 1] ?? status;
 }
 function statusTone(status: string): "default" | "secondary" | "destructive" | "outline" {
   if (["active", "trial", "trialing"].includes(status)) return "default";
-  if (["past_due", "suspended", "expired"].includes(status)) return "destructive";
+  if (["past_due", "suspended", "paused", "expired"].includes(status)) return "destructive";
   return "secondary";
 }
 
 function PlatformAdminPage() {
   const { isPlatformAdmin, user } = Route.useRouteContext();
+  const navigate = useNavigate();
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const ar = language === "ar";
   const locale = ar ? "ar-EG" : "en-US";
@@ -92,19 +140,30 @@ function PlatformAdminPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
+  const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft | null>(null);
+  const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
+  const [supportReason, setSupportReason] = useState("");
+  const [supportDuration, setSupportDuration] = useState("20");
+  const [analyticsData, setAnalyticsData] = useState<PlatformAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState("");
+  const [analyticsDays, setAnalyticsDays] = useState("30");
 
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
     const [tenantResult, subscriptionResult, planResult, auditResult] = await Promise.all([
       supabase.from("tenants")
-        .select("id, name, phone, city, status, created_at")
+        .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(500),
       supabase.from("subscriptions")
-        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, tenant:tenants(name), plan:subscription_plans(name_ar, price_monthly_egp)")
+        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, custom_price_egp, billing_period_days, tenant:tenants(name), plan:subscription_plans(id, name_ar, price_egp, price_monthly_egp)")
         .order("created_at", { ascending: false }).limit(500),
       supabase.from("subscription_plans")
-        .select("id, name_ar, price_monthly_egp, is_active").order("sort_order"),
+        .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
+        .order("sort_order"),
       supabase.from("audit_logs")
         .select("id, action, summary, created_at")
         .is("tenant_id", null).order("created_at", { ascending: false }).limit(30),
@@ -126,6 +185,10 @@ function PlatformAdminPage() {
     else setLoading(false);
   }, [isPlatformAdmin]);
 
+  useEffect(() => {
+    if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
+  }, [isPlatformAdmin, tab, analyticsDays]);
+
   const latestByTenant = useMemo(() => {
     const map = new Map<string, Subscription>();
     for (const item of subscriptions) {
@@ -138,12 +201,12 @@ function PlatformAdminPage() {
     total: tenants.length,
     active: tenants.filter((item) => item.status === "active").length,
     trial: subscriptions.filter((item) => item.status === "trialing").length,
-    attention: subscriptions.filter((item) => ["past_due", "suspended", "expired"].includes(item.status)).length,
+    attention: subscriptions.filter((item) => ["past_due", "paused", "suspended", "expired"].includes(item.status)).length,
     plans: plans.filter((item) => item.is_active).length,
   }), [tenants, subscriptions, plans]);
 
   const filteredTenants = useMemo(() => tenants.filter((tenant) => {
-    const matchesSearch = [tenant.name, tenant.phone ?? "", tenant.city ?? ""]
+    const matchesSearch = [tenant.name, tenant.phone ?? "", tenant.city ?? "", tenant.id]
       .join(" ").toLocaleLowerCase().includes(search.toLocaleLowerCase());
     const matchesStatus = statusFilter === "all" || tenant.status === statusFilter;
     return matchesSearch && matchesStatus;
@@ -154,6 +217,132 @@ function PlatformAdminPage() {
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
     return tenants.filter((item) => new Date(item.created_at) >= start).length;
   }, [tenants]);
+
+  function dateInput(value: string | null | undefined) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
+  }
+  function dateIso(value: string) {
+    return value ? new Date(value + "T00:00:00").toISOString() : null;
+  }
+  function openSubscriptionEditor(item: Subscription) {
+    const tenant = tenants.find((entry) => entry.id === item.tenant_id);
+    setSubscriptionDraft({
+      tenantId: item.tenant_id, tenantStatus: tenant?.status ?? "active",
+      status: item.status, planId: item.plan?.id ?? "",
+      periodStart: dateInput(item.current_period_start),
+      periodEnd: dateInput(item.current_period_end),
+      trialEndsAt: dateInput(item.trial_ends_at),
+      billingPeriodDays: String(item.billing_period_days ?? 30),
+      customPrice: item.custom_price_egp === null ? "" : String(item.custom_price_egp),
+      reason: "",
+    });
+    setSuccessMessage("");
+  }
+  function openPlanEditor(plan?: Plan) {
+    setPlanDraft(plan ? {
+      id: plan.id, code: plan.code, name_ar: plan.name_ar,
+      price_egp: String(plan.price_egp), billing_period_days: String(plan.billing_period_days),
+      max_branches: plan.max_branches === null ? "" : String(plan.max_branches),
+      max_users: plan.max_users === null ? "" : String(plan.max_users),
+      max_products: plan.max_products === null ? "" : String(plan.max_products),
+      max_orders_per_month: plan.max_orders_per_month === null ? "" : String(plan.max_orders_per_month),
+      trial_days: String(plan.trial_days), grace_period_days: String(plan.grace_period_days),
+      features: Array.isArray(plan.features)
+        ? Object.fromEntries(PLAN_FEATURES.map(([key]) => [key, plan.features.includes(key)]))
+        : (plan.features ?? {}), description: plan.description ?? "",
+      is_active: plan.is_active, is_public: plan.is_public, sort_order: String(plan.sort_order),
+    } : { ...emptyPlanDraft, features: { ...emptyPlanDraft.features } });
+    setSuccessMessage("");
+  }
+  async function loadAnalytics() {
+    setAnalyticsLoading(true);
+    setAnalyticsError("");
+    const end = new Date();
+    const start = new Date(end.getTime() - Number(analyticsDays) * 86400000);
+    const { data, error } = await supabase.rpc("platform_admin_sales_analytics", {
+      _from: start.toISOString(),
+      _to: end.toISOString(),
+    });
+    if (error) {
+      setAnalyticsError(error.message);
+      setAnalyticsData(null);
+    } else {
+      setAnalyticsData(data as unknown as PlatformAnalytics);
+    }
+    setAnalyticsLoading(false);
+  }
+
+  async function saveSubscription() {
+    if (!subscriptionDraft) return;
+    if (!subscriptionDraft.reason.trim()) {
+      setErrorMessage(tr("اكتب سبب الإجراء قبل الحفظ.", "Enter a reason before saving."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { error } = await rpc("platform_admin_manage_subscription", {
+      _tenant_id: subscriptionDraft.tenantId,
+      _tenant_status: subscriptionDraft.tenantStatus || null,
+      _subscription_status: subscriptionDraft.status || null,
+      _plan_id: subscriptionDraft.planId || null,
+      _period_start: dateIso(subscriptionDraft.periodStart),
+      _period_end: dateIso(subscriptionDraft.periodEnd),
+      _trial_ends_at: dateIso(subscriptionDraft.trialEndsAt),
+      _custom_price_egp: subscriptionDraft.customPrice === "" ? null : Number(subscriptionDraft.customPrice),
+      _billing_period_days: subscriptionDraft.billingPeriodDays === "" ? null : Number(subscriptionDraft.billingPeriodDays),
+      _reason: subscriptionDraft.reason.trim(),
+    });
+    if (error) setErrorMessage(error.message);
+    else {
+      setSubscriptionDraft(null);
+      setSuccessMessage(tr("تم حفظ التعديلات وتسجيلها في سجل الإدارة.", "Changes saved and recorded in the admin audit log."));
+      await loadDashboard();
+    }
+    setSaving(false);
+  }
+  async function startSupportSession() {
+    if (!selectedTenant || supportReason.trim().length < 5) return;
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { data, error } = await supabase.rpc("platform_admin_start_support_session", {
+      _tenant_id: selectedTenant.id,
+      _reason: supportReason.trim(),
+      _duration_minutes: Number(supportDuration),
+    });
+    setSaving(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    navigate({ to: "/support", search: { session: String(data) } });
+  }
+
+  async function savePlan() {
+    if (!planDraft) return;
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const nullableNumber = (value: string) => value.trim() === "" ? null : Number(value);
+    const { error } = await rpc("platform_admin_upsert_plan", {
+      _plan_id: planDraft.id, _code: planDraft.code, _name_ar: planDraft.name_ar,
+      _price_egp: Number(planDraft.price_egp), _billing_period_days: Number(planDraft.billing_period_days),
+      _max_branches: nullableNumber(planDraft.max_branches), _max_users: nullableNumber(planDraft.max_users),
+      _trial_days: Number(planDraft.trial_days), _features: planDraft.features,
+      _is_active: planDraft.is_active, _is_public: planDraft.is_public,
+      _sort_order: Number(planDraft.sort_order), _description: planDraft.description,
+      _grace_period_days: Number(planDraft.grace_period_days),
+      _max_products: nullableNumber(planDraft.max_products),
+      _max_orders_per_month: nullableNumber(planDraft.max_orders_per_month),
+    });
+    if (error) setErrorMessage(error.message);
+    else {
+      setPlanDraft(null);
+      setSuccessMessage(tr("تم حفظ الباقة وتسجيل التعديل.", "Plan saved and change recorded."));
+      await loadDashboard();
+    }
+    setSaving(false);
+  }
 
   if (!isPlatformAdmin) {
     return (
@@ -178,6 +367,7 @@ function PlatformAdminPage() {
     { id: "overview", label: "نظرة عامة", en: "Overview", icon: LayoutDashboard },
     { id: "cafes", label: "الكافيهات", en: "Cafes", icon: Store },
     { id: "subscriptions", label: "الاشتراكات", en: "Subscriptions", icon: CreditCard },
+    { id: "plans", label: "الباقات والأسعار", en: "Plans & pricing", icon: Wallet },
     { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
     { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
   ];
@@ -240,7 +430,12 @@ function PlatformAdminPage() {
 
         {errorMessage && (
           <div role="alert" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-            {tr("تعذر تحميل بيانات المنصة:", "Could not load platform data:")} {errorMessage}
+            {errorMessage}
+          </div>
+        )}
+        {successMessage && (
+          <div role="status" className="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
+            {successMessage}
           </div>
         )}
 
@@ -337,6 +532,16 @@ function PlatformAdminPage() {
                   <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const first = [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]; const days = first ? daysBetween(first.created_at) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
                   <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
+                  {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
+                </CardContent>
+                <CardContent className="border-t">
+                  <div className="mb-2 font-semibold">{tr("جلسة دعم آمنة", "Secure support session")}</div>
+                  <p className="mb-3 text-xs text-muted-foreground">{tr("تفتح عرضًا للقراءة فقط لمدة محددة، مع تسجيل السبب ووقت الانتهاء. لا يتم الدخول بهوية صاحب الكافيه.", "Opens a time-limited read-only view with an audited reason and expiry. It does not impersonate the cafe owner.")}</p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input value={supportReason} onChange={e=>setSupportReason(e.target.value)} placeholder={tr("سبب الدخول للدعم (5 أحرف على الأقل)", "Support reason (at least 5 characters)")} className="min-w-0 flex-1" />
+                    <select value={supportDuration} onChange={e=>setSupportDuration(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="15">15 {tr("دقيقة", "minutes")}</option><option value="20">20 {tr("دقيقة", "minutes")}</option><option value="30">30 {tr("دقيقة", "minutes")}</option><option value="45">45 {tr("دقيقة", "minutes")}</option><option value="60">60 {tr("دقيقة", "minutes")}</option></select>
+                    <Button onClick={()=>void startSupportSession()} disabled={saving || supportReason.trim().length < 5}>{tr("فتح جلسة قراءة فقط", "Open read-only session")}</Button>
+                  </div>
                 </CardContent>
               </Card>
             )}
@@ -379,11 +584,34 @@ function PlatformAdminPage() {
 
         {tab === "subscriptions" && (
           <div className="space-y-4">
-            <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("مراجعة بداية ونهاية كل فترة وسجل الاشتراكات.", "Review subscription periods and history records.")}</p></div>
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
-              <div className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400"><ShieldAlert className="size-4" /> {tr("التحكم في التواريخ يحتاج طبقة تنفيذ آمنة", "Date changes require a secure write service")}</div>
-              <p className="mt-1 text-muted-foreground">{tr("الصفحة تعرض بيانات الاشتراكات الفعلية، لكن أزرار تمديد/إيقاف/منح المجاني لن تنفذ أي تغيير قبل تجهيز خدمة خادمية تتحقق من صلاحية platform_admin وتسجل كل تعديل في سجل مستقل. لن نستخدم تحديثًا مباشرًا من المتصفح لتجاوز حماية قاعدة البيانات.", "This page reads real subscription data. Extend, suspend and grant-free actions remain unavailable until a server-side service validates platform_admin and records every change in a dedicated audit trail. Browser-side writes will not bypass database security.")}</p>
-            </div>
+            <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("تعديل الباقة والحالة والمدد والتجديد والإيقاف من إجراء واحد موثق.", "Manage plan, status, periods, renewals and suspension through one audited action.")}</p></div>
+            {subscriptionDraft && (
+              <Card className="border-amber-500/40">
+                <CardHeader className="flex flex-row items-start justify-between gap-3">
+                  <div><CardTitle>{tr("إدارة اشتراك الكافيه", "Manage cafe subscription")}</CardTitle><CardDescription>{tenants.find(t => t.id === subscriptionDraft.tenantId)?.name ?? subscriptionDraft.tenantId}</CardDescription></div>
+                  <Button size="icon" variant="ghost" onClick={() => setSubscriptionDraft(null)} aria-label={tr("إغلاق", "Close")}><X className="size-4" /></Button>
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <label className="space-y-1 text-sm">{tr("حالة الكافيه", "Cafe access status")}<select value={subscriptionDraft.tenantStatus} onChange={e => setSubscriptionDraft({...subscriptionDraft,tenantStatus:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="trial">تجريبي</option><option value="active">نشط</option><option value="suspended">موقوف إداريًا</option><option value="cancelled">ملغي</option></select></label>
+                  <label className="space-y-1 text-sm">{tr("حالة الاشتراك", "Subscription status")}<select value={subscriptionDraft.status} onChange={e => setSubscriptionDraft({...subscriptionDraft,status:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="trialing">تجريبي</option><option value="active">نشط</option><option value="past_due">متأخر</option><option value="paused">متوقف مؤقتًا</option><option value="suspended">موقوف</option><option value="expired">منتهي</option><option value="cancelled">ملغي</option></select></label>
+                  <label className="space-y-1 text-sm">{tr("الباقة", "Plan")}<select value={subscriptionDraft.planId} onChange={e => { const nextPlan = plans.find(p => p.id === e.target.value); setSubscriptionDraft({...subscriptionDraft,planId:e.target.value,billingPeriodDays:String(nextPlan?.billing_period_days ?? subscriptionDraft.billingPeriodDays)}); }} className="h-10 w-full rounded-md border bg-background px-3">{plans.map(p=><option key={p.id} value={p.id}>{p.name_ar} · {moneyLabel(Number(p.price_egp),locale)}</option>)}</select></label>
+                  <label className="space-y-1 text-sm">{tr("بداية الفترة", "Period start")}<input type="date" value={subscriptionDraft.periodStart} onChange={e => setSubscriptionDraft({...subscriptionDraft,periodStart:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("نهاية الفترة", "Period end")}<input type="date" value={subscriptionDraft.periodEnd} onChange={e => setSubscriptionDraft({...subscriptionDraft,periodEnd:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("نهاية التجربة", "Trial end")}<input type="date" value={subscriptionDraft.trialEndsAt} onChange={e => setSubscriptionDraft({...subscriptionDraft,trialEndsAt:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("مدة الفترة بالأيام", "Period length in days")}<input type="number" min="1" max="3650" value={subscriptionDraft.billingPeriodDays} onChange={e => setSubscriptionDraft({...subscriptionDraft,billingPeriodDays:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("سعر خاص (0 لفترة مجانية)", "Custom price (0 for free period)")}<input type="number" min="0" step="0.01" value={subscriptionDraft.customPrice} onChange={e => setSubscriptionDraft({...subscriptionDraft,customPrice:e.target.value})} placeholder={tr("استخدم سعر الباقة", "Use plan price")} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <p className="mb-2 text-xs font-semibold text-muted-foreground">{tr("تجديد سريع من نهاية الفترة الحالية", "Quick renewal from current period end")}</p>
+                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const currentEnd = subscriptionDraft.periodEnd ? new Date(subscriptionDraft.periodEnd + "T00:00:00").getTime() : 0; const start = new Date(Math.max(Date.now(), currentEnd)); const end = new Date(start); end.setDate(end.getDate()+days); setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:dateInput(start.toISOString()),periodEnd:dateInput(end.toISOString()),billingPeriodDays:String(days),trialEndsAt:""}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
+                  </div>
+                  <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التعديل (إلزامي)", "Reason for change (required)")}<textarea value={subscriptionDraft.reason} onChange={e => setSubscriptionDraft({...subscriptionDraft,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: تجديد 90 يومًا بناءً على اتفاق العميل", "Example: 90-day renewal per customer agreement")} /></label>
+                  <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
+                    <Button onClick={() => void saveSubscription()} disabled={saving || !subscriptionDraft.reason.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ الحفظ...", "Saving...") : tr("حفظ وتطبيق", "Save & apply")}</Button>
+                    <Button variant="outline" onClick={() => setSubscriptionDraft(null)}>{tr("إلغاء", "Cancel")}</Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             <Card>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
@@ -396,12 +624,12 @@ function PlatformAdminPage() {
                         const age = daysBetween(item.created_at);
                         return <TableRow key={item.id}>
                           <TableCell className="font-semibold">{item.tenant?.name ?? "—"}</TableCell>
-                          <TableCell>{item.plan?.name_ar ?? "—"}<div className="text-xs text-muted-foreground">{item.plan ? moneyLabel(Number(item.plan.price_monthly_egp), locale) : "—"}</div></TableCell>
+                          <TableCell>{item.plan?.name_ar ?? "—"}<div className="text-xs text-muted-foreground">{item.plan ? moneyLabel(Number(item.custom_price_egp ?? item.plan.price_egp), locale) + " / " + item.billing_period_days + " " + tr("يوم", "days") : "—"}</div></TableCell>
                           <TableCell><Badge variant={statusTone(item.status)}>{statusText(item.status, ar)}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{dateLabel(item.current_period_start ?? item.created_at, locale)}</TableCell>
                           <TableCell className="whitespace-nowrap"><div>{dateLabel(end, locale)}</div><div className={`text-xs ${daysLeft !== null && daysLeft < 8 ? "text-destructive" : "text-muted-foreground"}`}>{daysLeft === null ? "—" : daysLeft < 0 ? tr("منتهي", "Expired") : tr(`متبقي ${daysLeft} يوم`, `${daysLeft} days left`)}</div></TableCell>
                           <TableCell>{age === null ? "—" : tr(`${age} يوم`, `${age} days`)}</TableCell>
-                          <TableCell><Button size="sm" variant="outline" disabled title={tr("سيتم تفعيل التعديل بعد تجهيز الخدمة الآمنة", "Enabled after secure admin API is ready")}>{tr("تعديل", "Manage")}</Button></TableCell>
+                          <TableCell><Button size="sm" variant="outline" onClick={() => openSubscriptionEditor(item)}><Pencil className="me-1 size-3" />{tr("إدارة", "Manage")}</Button></TableCell>
                         </TableRow>;
                       })}
                       {!loading && subscriptions.length === 0 && <TableRow><TableCell colSpan={7}><Empty text={tr("لا توجد اشتراكات مسجلة.", "No subscriptions found.")} /></TableCell></TableRow>}
@@ -411,34 +639,86 @@ function PlatformAdminPage() {
               </CardContent>
             </Card>
             <div className="grid gap-3 sm:grid-cols-3">
-              {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_monthly_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("سعر شهري معرف في النظام", "Configured monthly price")}</p></CardContent></Card>)}
+              {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("لمدة", "For")} {plan.billing_period_days} {tr("يومًا", "days")}</p></CardContent></Card>)}
+            </div>
+          </div>
+        )}
+
+        {tab === "plans" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("إدارة الباقات والأسعار", "Plans & pricing")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("أسعار ومدد وحدود وميزات قابلة للتعديل.", "Edit prices, durations, limits and features.")}</p></div>
+              <Button onClick={() => openPlanEditor()}><Plus className="me-2 size-4" />{tr("إنشاء باقة", "Create plan")}</Button>
+            </div>
+            {planDraft && (
+              <Card className="border-amber-500/40">
+                <CardHeader className="flex flex-row items-start justify-between gap-3"><div><CardTitle>{planDraft.id ? tr("تعديل الباقة", "Edit plan") : tr("باقة جديدة", "New plan")}</CardTitle><CardDescription>{tr("مدة مخصصة حتى 3650 يومًا مع حدود وميزات مستقلة.", "Custom duration up to 3650 days, with independent limits and features.")}</CardDescription></div><Button size="icon" variant="ghost" onClick={() => setPlanDraft(null)}><X className="size-4" /></Button></CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="space-y-1 text-sm">{tr("اسم الباقة", "Plan name")}<input value={planDraft.name_ar} onChange={e=>setPlanDraft({...planDraft,name_ar:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("الكود", "Code")}<input value={planDraft.code} onChange={e=>setPlanDraft({...planDraft,code:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("السعر بالجنيه", "Price (EGP)")}<input type="number" min="0" step="0.01" value={planDraft.price_egp} onChange={e=>setPlanDraft({...planDraft,price_egp:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("مدة الباقة بالأيام", "Duration (days)")}<input type="number" min="1" max="3650" value={planDraft.billing_period_days} onChange={e=>setPlanDraft({...planDraft,billing_period_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("عدد الفروع (فارغ = بلا حد)", "Branches (blank = unlimited)")}<input type="number" min="1" value={planDraft.max_branches} onChange={e=>setPlanDraft({...planDraft,max_branches:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("عدد المستخدمين", "Users")}<input type="number" min="1" value={planDraft.max_users} onChange={e=>setPlanDraft({...planDraft,max_users:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("عدد المنتجات", "Products")}<input type="number" min="1" value={planDraft.max_products} onChange={e=>setPlanDraft({...planDraft,max_products:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("الطلبات شهريًا", "Orders per month")}<input type="number" min="1" value={planDraft.max_orders_per_month} onChange={e=>setPlanDraft({...planDraft,max_orders_per_month:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("أيام التجربة", "Trial days")}<input type="number" min="0" max="365" value={planDraft.trial_days} onChange={e=>setPlanDraft({...planDraft,trial_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("مهلة السماح", "Grace period")}<input type="number" min="0" max="365" value={planDraft.grace_period_days} onChange={e=>setPlanDraft({...planDraft,grace_period_days:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("ترتيب العرض", "Display order")}<input type="number" value={planDraft.sort_order} onChange={e=>setPlanDraft({...planDraft,sort_order:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm sm:col-span-2">{tr("وصف الباقة", "Description")}<input value={planDraft.description} onChange={e=>setPlanDraft({...planDraft,description:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  </div>
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={planDraft.is_active} onChange={e=>setPlanDraft({...planDraft,is_active:e.target.checked})} />{tr("الباقة مفعلة", "Plan active")}</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={planDraft.is_public} onChange={e=>setPlanDraft({...planDraft,is_public:e.target.checked})} />{tr("تظهر في التسجيل", "Show on signup")}</label>
+                  </div>
+                  <div><p className="mb-2 text-sm font-semibold">{tr("الميزات المتاحة", "Feature switches")}</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{PLAN_FEATURES.map(([key,label])=><label key={key} className="flex items-center gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={!!planDraft.features[key]} onChange={e=>setPlanDraft({...planDraft,features:{...planDraft.features,[key]:e.target.checked}})} />{ar ? label : key.replaceAll("_"," ")}</label>)}</div></div>
+                  <div className="flex flex-wrap gap-2"><Button onClick={() => void savePlan()} disabled={saving || !planDraft.code.trim() || !planDraft.name_ar.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ الحفظ...", "Saving...") : tr("حفظ الباقة", "Save plan")}</Button><Button variant="outline" onClick={()=>setPlanDraft(null)}>{tr("إلغاء", "Cancel")}</Button></div>
+                </CardContent>
+              </Card>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {plans.map(plan => <Card key={plan.id}><CardHeader className="pb-3"><div className="flex items-start justify-between gap-2"><div><CardTitle>{plan.name_ar}</CardTitle><CardDescription>{plan.code} · {plan.billing_period_days} {tr("يوم", "days")}</CardDescription></div><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("نشطة", "Active") : tr("مخفية", "Inactive")}</Badge></div></CardHeader><CardContent className="space-y-3"><p className="text-2xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp),locale)}</p><div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground"><span>{tr("الفروع", "Branches")}: {plan.max_branches ?? "∞"}</span><span>{tr("المستخدمون", "Users")}: {plan.max_users ?? "∞"}</span><span>{tr("التجربة", "Trial")}: {plan.trial_days}</span><span>{tr("السماح", "Grace")}: {plan.grace_period_days}</span></div><p className="text-xs text-muted-foreground">{(Array.isArray(plan.features) ? plan.features : Object.entries(plan.features ?? {}).filter(([,v])=>v).map(([k])=>k)).join(" · ") || tr("لا توجد ميزات محددة", "No feature flags")}</p><Button variant="outline" className="w-full" onClick={()=>openPlanEditor(plan)}><Pencil className="me-2 size-4" />{tr("تعديل الباقة", "Edit plan")}</Button></CardContent></Card>)}
+              {!plans.length && <Empty text={tr("لا توجد باقات بعد.", "No plans yet.")} />}
             </div>
           </div>
         )}
 
         {tab === "analytics" && (
           <div className="space-y-4">
-            <div><h2 className="text-xl font-bold">{tr("تحليلات المنصة", "Platform analytics")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("مؤشرات نمو الحسابات والاشتراكات المتاحة حاليًا.", "Available tenant and subscription growth indicators.")}</p></div>
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric title={tr("حسابات هذا الشهر", "Accounts this month")} value={numberLabel(newTenants, locale)} hint={tr("بناءً على تاريخ إنشاء الكافيه", "Based on tenant creation date")} icon={<ArrowUpRight />} />
-              <Metric title={tr("إجمالي الاشتراكات", "Subscription records")} value={numberLabel(subscriptions.length, locale)} hint={tr("كل السجلات المتاحة", "All available records")} icon={<CreditCard />} />
-              <Metric title={tr("باقات نشطة", "Active plans")} value={numberLabel(metrics.plans, locale)} hint={tr("باقات متاحة حاليًا", "Plans currently enabled")} icon={<CheckCircle2 />} accent />
-              <Metric title={tr("تحتاج متابعة", "Needs attention")} value={numberLabel(metrics.attention, locale)} hint={tr("اشتراكات غير مستقرة", "Subscriptions requiring review")} icon={<ArrowDownRight />} warning />
-            </section>
-            <Card>
-              <CardHeader><CardTitle>{tr("ترتيب النشاط والمبيعات", "Activity & sales rankings")}</CardTitle><CardDescription>{tr("المطلوب: الأعلى والأقل مبيعًا ونشاطًا لكل كافيه.", "Target: rank each cafe by sales and operational activity.")}</CardDescription></CardHeader>
-              <CardContent>
-                <div className="rounded-xl border border-dashed p-5">
-                  <div className="flex items-start gap-3"><Activity className="mt-0.5 size-5 shrink-0 text-amber-500" /><div><p className="font-semibold">{tr("تقرير المبيعات الموحد غير متاح بعد", "Unified sales reporting is not enabled yet")}</p><p className="mt-1 text-sm text-muted-foreground">{tr("قاعدة البيانات الحالية تسمح لمالك المنصة بقراءة بيانات الكافيهات والاشتراكات، لكن سياسات الطلبات لا تمنح platform_admin صلاحية قراءة مبيعات جميع الكافيهات. لذلك لن أعرض ترتيبًا أو أرقامًا غير موثوقة. يلزم إضافة صلاحية تقارير إدارية للقراءة فقط مع تجميع المبيعات حسب الكافيه والفترة، دون منح وصول تشغيلي غير ضروري.", "Current database policies allow the platform admin to read tenants and subscriptions, but do not grant cross-tenant order visibility. No sales rankings or figures are fabricated. A read-only platform reporting permission is needed to aggregate sales by cafe and period without granting unnecessary operational access.")}</p></div></div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("تحليلات المنصة", "Platform analytics")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("ترتيب الكافيهات بناءً على الطلبات المكتملة والنشاط الفعلي، دون كشف تفاصيل العملاء.", "Rank cafes by completed orders and operational activity without exposing customer details.")}</p></div>
+              <div className="flex items-center gap-2">
+                <select value={analyticsDays} onChange={e=>setAnalyticsDays(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="7">{tr("آخر 7 أيام", "Last 7 days")}</option><option value="30">{tr("آخر 30 يومًا", "Last 30 days")}</option><option value="90">{tr("آخر 90 يومًا", "Last 90 days")}</option><option value="365">{tr("آخر سنة", "Last year")}</option></select>
+                <Button variant="outline" size="icon" onClick={()=>void loadAnalytics()} disabled={analyticsLoading} aria-label={tr("تحديث", "Refresh")}><RefreshCw className="size-4" /></Button>
+              </div>
+            </div>
+            {analyticsError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{analyticsError}</div>}
+            {analyticsLoading && <div className="py-8 text-center text-sm text-muted-foreground">{tr("جارٍ تجميع بيانات المنصة...", "Aggregating platform data...")}</div>}
+            {analyticsData && !analyticsLoading && (
+              <>
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <Metric title={tr("الكافيهات في المقارنة", "Cafes compared")} value={numberLabel(analyticsData.totals.cafes,locale)} hint={tr("باستبعاد الحسابات التجريبية والملغاة", "Demo and cancelled accounts excluded")} icon={<Building2 />} />
+                  <Metric title={tr("الطلبات المكتملة", "Completed orders")} value={numberLabel(analyticsData.totals.completed_orders,locale)} hint={tr("خلال الفترة المحددة", "Within selected period")} icon={<CheckCircle2 />} />
+                  <Metric title={tr("قيمة الطلبات المكتملة", "Completed order value")} value={moneyLabel(Number(analyticsData.totals.completed_order_value),locale)} hint={tr("إجمالي قيمة الطلبات المكتملة", "Total value of completed orders")} icon={<Wallet />} accent />
+                  <Metric title={tr("إجمالي النشاط", "Total order activity")} value={numberLabel(analyticsData.totals.order_activity,locale)} hint={tr("يشمل كل حالات الطلبات", "Includes all order statuses")} icon={<Activity />} />
+                </section>
+                <div className="grid gap-3 xl:grid-cols-2">
+                  <RankingCard title={tr("الأعلى مبيعًا", "Top sales")} rows={analyticsData.top_sales} metric="sales" locale={locale} empty={tr("لا توجد طلبات مكتملة في الفترة.", "No completed orders in this period.")} />
+                  <RankingCard title={tr("الأقل مبيعًا", "Lowest sales")} rows={analyticsData.lowest_sales} metric="sales" locale={locale} empty={tr("لا توجد بيانات.", "No data.")} />
+                  <RankingCard title={tr("الأكثر نشاطًا", "Most active")} rows={analyticsData.most_active} metric="orders" locale={locale} empty={tr("لا توجد بيانات.", "No data.")} />
+                  <RankingCard title={tr("الأقل نشاطًا", "Least active")} rows={analyticsData.least_active} metric="orders" locale={locale} empty={tr("لا توجد بيانات.", "No data.")} />
                 </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأعلى مبيعًا", "Top sales")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("سيظهر بعد تفعيل تجميع المبيعات الآمن.", "Available after secure sales aggregation is enabled.")}</p></div>
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأقل مبيعًا", "Lowest sales")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("مع استبعاد الحسابات التجريبية والمغلقة من المقارنة.", "Exclude demo and closed accounts from comparisons.")}</p></div>
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأكثر نشاطًا", "Most active")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("طلبات، جلسات تشغيل، وآخر نشاط فعلي.", "Orders, operating sessions and last real activity.")}</p></div>
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأقل نشاطًا", "Least active")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("تنبيه مبكر للكافيهات المعرضة للتوقف.", "Early warning for cafes at risk of churn.")}</p></div>
-                </div>
-              </CardContent>
-            </Card>
+                <Card>
+                  <CardHeader><CardTitle>{tr("توزيع حالات الطلبات", "Order status breakdown")}</CardTitle><CardDescription>{tr("جميع الطلبات المسجلة خلال الفترة المختارة.", "All orders recorded in the selected period.")}</CardDescription></CardHeader>
+                  <CardContent className="flex flex-wrap gap-2">
+                    {Object.entries(analyticsData.status_breakdown).map(([status,count])=><Badge key={status} variant="secondary">{status}: {numberLabel(Number(count),locale)}</Badge>)}
+                    {!Object.keys(analyticsData.status_breakdown).length && <p className="text-sm text-muted-foreground">{tr("لا توجد طلبات في الفترة.", "No orders in this period.")}</p>}
+                  </CardContent>
+                </Card>
+              </>
+            )}
+            {!analyticsData && !analyticsLoading && !analyticsError && <Empty text={tr("لا توجد بيانات تحليلات بعد.", "No analytics data yet.")} />}
           </div>
         )}
 
@@ -475,6 +755,23 @@ function InfoTile({ icon, title, value, note }: { icon: ReactNode; title: string
 function Detail({ label, value }: { label: string; value: string }) {
   return <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-sm font-semibold">{value}</p></div>;
 }
+function RankingCard({ title, rows, metric, locale, empty }: {
+  title: string; rows: CafeAnalyticsRow[]; metric: "sales" | "orders"; locale: string; empty: string;
+}) {
+  return (
+    <Card>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        {rows.map((row,index)=><div key={row.tenant_id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+          <div className="min-w-0"><p className="truncate text-sm font-semibold">{index+1}. {row.name}</p><p className="mt-1 text-xs text-muted-foreground">{row.tenant_status} · {row.last_activity ? dateLabel(row.last_activity,locale) : "—"}</p></div>
+          <div className="shrink-0 text-end"><p className="text-sm font-bold tabular-nums">{metric === "sales" ? moneyLabel(Number(row.completed_order_value),locale) : numberLabel(Number(row.activity_count),locale)}</p><p className="text-xs text-muted-foreground">{metric === "sales" ? numberLabel(Number(row.completed_orders),locale)+" "+(locale==="ar-EG"?"طلب مكتمل":"completed") : "orders"}</p></div>
+        </div>)}
+        {!rows.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{empty}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Empty({ text }: { text: string }) {
   return <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{text}</div>;
 }

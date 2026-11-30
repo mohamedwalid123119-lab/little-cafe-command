@@ -912,6 +912,50 @@ export type Database = {
           },
         ]
       }
+      platform_support_sessions: {
+        Row: {
+          access_mode: string
+          actor_id: string
+          created_at: string
+          ended_at: string | null
+          ended_reason: string | null
+          expires_at: string
+          id: string
+          reason: string
+          tenant_id: string
+        }
+        Insert: {
+          access_mode?: string
+          actor_id: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at: string
+          id?: string
+          reason: string
+          tenant_id: string
+        }
+        Update: {
+          access_mode?: string
+          actor_id?: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at?: string
+          id?: string
+          reason?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_support_sessions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -1351,53 +1395,82 @@ export type Database = {
       }
       subscription_plans: {
         Row: {
+          billing_period_days: number
           code: string
           created_at: string
+          description: string | null
           features: Json
+          grace_period_days: number
           id: string
           is_active: boolean
+          is_public: boolean
           max_branches: number | null
+          max_orders_per_month: number | null
+          max_products: number | null
           max_users: number | null
           name_ar: string
+          price_egp: number
           price_monthly_egp: number
           sort_order: number
           trial_days: number
+          updated_at: string
         }
         Insert: {
+          billing_period_days?: number
           code: string
           created_at?: string
+          description?: string | null
           features?: Json
+          grace_period_days?: number
           id?: string
           is_active?: boolean
+          is_public?: boolean
           max_branches?: number | null
+          max_orders_per_month?: number | null
+          max_products?: number | null
           max_users?: number | null
           name_ar: string
+          price_egp?: number
           price_monthly_egp?: number
           sort_order?: number
           trial_days?: number
+          updated_at?: string
         }
         Update: {
+          billing_period_days?: number
           code?: string
           created_at?: string
+          description?: string | null
           features?: Json
+          grace_period_days?: number
           id?: string
           is_active?: boolean
+          is_public?: boolean
           max_branches?: number | null
+          max_orders_per_month?: number | null
+          max_products?: number | null
           max_users?: number | null
           name_ar?: string
+          price_egp?: number
           price_monthly_egp?: number
           sort_order?: number
           trial_days?: number
+          updated_at?: string
         }
         Relationships: []
       }
       subscriptions: {
         Row: {
+          billing_period_days: number
           cancelled_at: string | null
           created_at: string
           current_period_end: string | null
           current_period_start: string | null
+          custom_price_egp: number | null
+          grace_period_ends_at: string | null
           id: string
+          paused_at: string | null
+          pause_reason: string | null
           plan_id: string
           status: Database["public"]["Enums"]["subscription_status"]
           tenant_id: string
@@ -1405,11 +1478,16 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          billing_period_days?: number
           cancelled_at?: string | null
           created_at?: string
           current_period_end?: string | null
           current_period_start?: string | null
+          custom_price_egp?: number | null
+          grace_period_ends_at?: string | null
           id?: string
+          paused_at?: string | null
+          pause_reason?: string | null
           plan_id: string
           status?: Database["public"]["Enums"]["subscription_status"]
           tenant_id: string
@@ -1417,11 +1495,16 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          billing_period_days?: number
           cancelled_at?: string | null
           created_at?: string
           current_period_end?: string | null
           current_period_start?: string | null
+          custom_price_egp?: number | null
+          grace_period_ends_at?: string | null
           id?: string
+          paused_at?: string | null
+          pause_reason?: string | null
           plan_id?: string
           status?: Database["public"]["Enums"]["subscription_status"]
           tenant_id?: string
@@ -1494,6 +1577,9 @@ export type Database = {
       }
       tenants: {
         Row: {
+          admin_suspended_at: string | null
+          admin_suspended_by: string | null
+          admin_suspension_reason: string | null
           city: string | null
           created_at: string
           created_by: string
@@ -1511,6 +1597,9 @@ export type Database = {
           vat_percent: number
         }
         Insert: {
+          admin_suspended_at?: string | null
+          admin_suspended_by?: string | null
+          admin_suspension_reason?: string | null
           city?: string | null
           created_at?: string
           created_by: string
@@ -1528,6 +1617,9 @@ export type Database = {
           vat_percent?: number
         }
         Update: {
+          admin_suspended_at?: string | null
+          admin_suspended_by?: string | null
+          admin_suspension_reason?: string | null
           city?: string | null
           created_at?: string
           created_by?: string
@@ -1794,6 +1886,62 @@ export type Database = {
       }
       seed_demo_data: { Args: { _tenant: string }; Returns: undefined }
       shares_tenant_with: { Args: { _other: string }; Returns: boolean }
+      platform_admin_sales_analytics: {
+        Args: { _from: string; _to: string }
+        Returns: Json
+      }
+      platform_admin_end_support_session: {
+        Args: { _reason: string; _session_id: string }
+        Returns: undefined
+      }
+      platform_admin_has_support_session: {
+        Args: { _tenant: string }
+        Returns: boolean
+      }
+      platform_admin_start_support_session: {
+        Args: { _duration_minutes: number; _reason: string; _tenant_id: string }
+        Returns: string
+      }
+      get_my_tenant_access_state: {
+        Args: { _tenant: string }
+        Returns: Json
+      }
+      platform_admin_manage_subscription: {
+        Args: {
+          _billing_period_days: number | null
+          _custom_price_egp: number | null
+          _period_end: string | null
+          _period_start: string | null
+          _plan_id: string | null
+          _reason: string
+          _subscription_status: Database["public"]["Enums"]["subscription_status"] | null
+          _tenant_id: string
+          _tenant_status: Database["public"]["Enums"]["tenant_status"] | null
+          _trial_ends_at: string | null
+        }
+        Returns: string
+      }
+      platform_admin_upsert_plan: {
+        Args: {
+          _billing_period_days: number
+          _code: string
+          _description: string | null
+          _features: Json
+          _grace_period_days: number
+          _is_active: boolean
+          _is_public: boolean
+          _max_branches: number | null
+          _max_orders_per_month: number | null
+          _max_products: number | null
+          _max_users: number | null
+          _name_ar: string
+          _plan_id: string | null
+          _price_egp: number
+          _sort_order: number
+          _trial_days: number
+        }
+        Returns: string
+      }
       tenant_is_writable: { Args: { _tenant: string }; Returns: boolean }
       unit_dim: {
         Args: { _code: string }
@@ -1816,6 +1964,7 @@ export type Database = {
         | "suspended"
         | "cancelled"
         | "expired"
+        | "paused"
       tenant_role:
         | "owner"
         | "manager"

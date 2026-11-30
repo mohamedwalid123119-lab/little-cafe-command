@@ -35,6 +35,7 @@ function statusLabel(status: string, language: "ar" | "en") {
       trialing: "فترة تجريبية",
       trial: "فترة تجريبية",
       past_due: "متأخر في السداد",
+      paused: "متوقف مؤقتًا",
       cancelled: "ملغي",
       canceled: "ملغي",
       expired: "منتهي",
@@ -45,6 +46,7 @@ function statusLabel(status: string, language: "ar" | "en") {
       trialing: "Trial",
       trial: "Trial",
       past_due: "Payment overdue",
+      paused: "Paused",
       cancelled: "Cancelled",
       canceled: "Cancelled",
       expired: "Expired",
@@ -646,10 +648,11 @@ function Settings({ tenantId }: { tenantId: string }) {
 
             <div className="rounded-lg bg-muted/40 p-3">
               <p className="text-xs text-muted-foreground">
-                {tr("السعر الشهري", "Monthly Price")}
+                {tr("سعر الفترة", "Period Price")}
               </p>
               <p className="mt-1 font-semibold">
-                {money(Number(subscription.plan?.price_monthly_egp ?? 0), language)}
+                {money(Number(subscription.custom_price_egp ?? subscription.plan?.price_egp ?? 0), language)}
+                <span className="ms-1 text-xs text-muted-foreground">/ {subscription.billing_period_days ?? subscription.plan?.billing_period_days ?? 30} {tr("يوم", "days")}</span>
               </p>
             </div>
 
