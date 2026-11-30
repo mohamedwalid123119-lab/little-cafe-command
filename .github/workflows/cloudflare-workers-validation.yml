@@ -51,8 +51,8 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Unit tests
-        run: bun run test
-
       - name: Cloudflare packaging dry run
         run: bun run cf-dry-run
+
+      - name: Unit tests
+        run: bun run test
