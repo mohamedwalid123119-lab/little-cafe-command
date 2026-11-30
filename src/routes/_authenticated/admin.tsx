@@ -204,7 +204,7 @@ function PlatformAdminPage() {
       supabase.from("subscription_plans")
         .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
         .order("sort_order"),
-      supabase.rpc("platform_admin_list_audit_events", {
+      (supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>)("platform_admin_list_audit_events", {
         _page: 1, _page_size: 50, _search: null, _tenant_id: null,
       }),
       supabase.from("platform_feature_catalog").select("id,feature_key,label_ar,is_active,sort_order").order("sort_order"),
