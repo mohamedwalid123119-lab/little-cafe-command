@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
   CheckCircle2, ChevronLeft, CreditCard, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
-  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet,
+  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet, Plus, Pencil, Save, X,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -20,18 +20,48 @@ import { useAppPreferences } from "@/components/app-preferences";
 
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
-  status: string; created_at: string;
+  status: string; created_at: string; admin_suspension_reason?: string | null;
 };
 type Subscription = {
   id: string; tenant_id: string; status: string; created_at: string;
   current_period_start: string | null; current_period_end: string | null;
-  trial_ends_at: string | null;
+  trial_ends_at: string | null; custom_price_egp: number | null; billing_period_days: number;
   tenant: { name: string } | null;
-  plan: { name_ar: string; price_monthly_egp: number } | null;
+  plan: { id: string; name_ar: string; price_egp: number; price_monthly_egp: number } | null;
 };
-type Plan = { id: string; name_ar: string; price_monthly_egp: number; is_active: boolean };
+type Plan = {
+  id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
+  max_branches: number | null; max_users: number | null; max_products: number | null;
+  max_orders_per_month: number | null; trial_days: number; grace_period_days: number;
+  features: Record<string, boolean>; description: string | null; is_active: boolean;
+  is_public: boolean; sort_order: number;
+};
+type PlanDraft = {
+  id: string | null; code: string; name_ar: string; price_egp: string; billing_period_days: string;
+  max_branches: string; max_users: string; max_products: string; max_orders_per_month: string;
+  trial_days: string; grace_period_days: string; features: Record<string, boolean>;
+  description: string; is_active: boolean; is_public: boolean; sort_order: string;
+};
+type SubscriptionDraft = {
+  tenantId: string; tenantStatus: string; status: string; planId: string;
+  periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
+  customPrice: string; reason: string;
+};
+type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "analytics" | "activity";
+const PLAN_FEATURES = [
+  ["pos", "نقطة البيع"], ["inventory", "المخزون"], ["recipes", "الريسبيات"],
+  ["purchasing", "المشتريات"], ["reports", "التقارير"], ["employees", "الموظفين"],
+  ["multi_branch", "تعدد الفروع"], ["qr_menu", "قائمة QR"], ["advanced_analytics", "تحليلات متقدمة"],
+] as const;
+const emptyPlanDraft: PlanDraft = {
+  id: null, code: "", name_ar: "", price_egp: "0", billing_period_days: "30",
+  max_branches: "", max_users: "", max_products: "", max_orders_per_month: "",
+  trial_days: "14", grace_period_days: "3", features: {
+    pos: true, inventory: true, recipes: true, purchasing: true, reports: true,
+    employees: true, multi_branch: false, qr_menu: false, advanced_analytics: false,
+  }, description: "", is_active: true, is_public: true, sort_order: "0",
+};
 type AuditEntry = { id: string; action: string; summary: string | null; created_at: string };
-type TabId = "overview" | "cafes" | "subscriptions" | "analytics" | "activity";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
@@ -65,7 +95,7 @@ function statusText(status: string, ar: boolean) {
     trial: ["تجريبي", "Trial"], active: ["نشط", "Active"],
     suspended: ["موقوف", "Suspended"], cancelled: ["ملغي", "Cancelled"],
     trialing: ["فترة تجريبية", "Trial"], past_due: ["متأخر", "Past due"],
-    expired: ["منتهي", "Expired"],
+    paused: ["متوقف مؤقتًا", "Paused"], expired: ["منتهي", "Expired"],
   };
   return labels[status]?.[ar ? 0 : 1] ?? status;
 }
@@ -92,19 +122,24 @@ function PlatformAdminPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
+  const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft | null>(null);
+  const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
     const [tenantResult, subscriptionResult, planResult, auditResult] = await Promise.all([
       supabase.from("tenants")
-        .select("id, name, phone, city, status, created_at")
+        .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(500),
       supabase.from("subscriptions")
-        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, tenant:tenants(name), plan:subscription_plans(name_ar, price_monthly_egp)")
+        .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, custom_price_egp, billing_period_days, tenant:tenants(name), plan:subscription_plans(id, name_ar, price_egp, price_monthly_egp)")
         .order("created_at", { ascending: false }).limit(500),
       supabase.from("subscription_plans")
-        .select("id, name_ar, price_monthly_egp, is_active").order("sort_order"),
+        .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
+        .order("sort_order"),
       supabase.from("audit_logs")
         .select("id, action, summary, created_at")
         .is("tenant_id", null).order("created_at", { ascending: false }).limit(30),
@@ -143,7 +178,7 @@ function PlatformAdminPage() {
   }), [tenants, subscriptions, plans]);
 
   const filteredTenants = useMemo(() => tenants.filter((tenant) => {
-    const matchesSearch = [tenant.name, tenant.phone ?? "", tenant.city ?? ""]
+    const matchesSearch = [tenant.name, tenant.phone ?? "", tenant.city ?? "", tenant.id]
       .join(" ").toLocaleLowerCase().includes(search.toLocaleLowerCase());
     const matchesStatus = statusFilter === "all" || tenant.status === statusFilter;
     return matchesSearch && matchesStatus;
@@ -178,6 +213,7 @@ function PlatformAdminPage() {
     { id: "overview", label: "نظرة عامة", en: "Overview", icon: LayoutDashboard },
     { id: "cafes", label: "الكافيهات", en: "Cafes", icon: Store },
     { id: "subscriptions", label: "الاشتراكات", en: "Subscriptions", icon: CreditCard },
+    { id: "plans", label: "الباقات والأسعار", en: "Plans & pricing", icon: Wallet },
     { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
     { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
   ];
