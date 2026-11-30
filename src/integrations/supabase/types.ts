@@ -1351,8 +1351,6 @@ export type Database = {
       }
       subscription_plans: {
         Row: {
-          code: string
-          created_at: string
           billing_period_days: number
           code: string
           created_at: string
