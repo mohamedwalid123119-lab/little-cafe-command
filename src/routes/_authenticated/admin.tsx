@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
-  CheckCircle2, ChevronLeft, ChevronRight, Clock3, CreditCard,
-  Download, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
-  Search, ShieldCheck, ShieldAlert, Store, Sun, Users, Wallet,
+  CheckCircle2, ChevronLeft, CreditCard, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
+  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -467,10 +466,10 @@ function PlatformAdminPage() {
   );
 }
 
-function Metric({ title, value, hint, icon, accent, warning }: { title: string; value: string; hint: string; icon: React.ReactNode; accent?: boolean; warning?: boolean }) {
+function Metric({ title, value, hint, icon, accent, warning }: { title: string; value: string; hint: string; icon: ReactNode; accent?: boolean; warning?: boolean }) {
   return <Card className="relative overflow-hidden"><CardContent className="flex items-start justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><p className="text-sm text-muted-foreground">{title}</p><p className="mt-2 text-3xl font-bold tabular-nums tracking-tight">{value}</p><p className="mt-1 text-xs text-muted-foreground">{hint}</p></div><div className={`rounded-xl p-3 ${warning ? "bg-destructive/10 text-destructive" : accent ? "bg-emerald-500/10 text-emerald-500" : "bg-amber-500/10 text-amber-500"}`}>{icon}</div></CardContent></Card>;
 }
-function InfoTile({ icon, title, value, note }: { icon: React.ReactNode; title: string; value: string; note: string }) {
+function InfoTile({ icon, title, value, note }: { icon: ReactNode; title: string; value: string; note: string }) {
   return <Card><CardContent className="flex items-center gap-3 p-4"><div className="rounded-xl bg-muted p-3 text-amber-500">{icon}</div><div className="min-w-0"><p className="text-xs text-muted-foreground">{title}</p><p className="text-xl font-bold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{note}</p></div></CardContent></Card>;
 }
 function Detail({ label, value }: { label: string; value: string }) {
