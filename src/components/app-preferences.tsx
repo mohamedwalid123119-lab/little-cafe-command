@@ -64,7 +64,8 @@ export function AppPreferencesProvider({
   const [ready, setReady] = useState(false);
 
   const isAppRoute =
-    pathname === "/app" || pathname.startsWith("/app/");
+    pathname === "/app" || pathname.startsWith("/app/") ||
+    pathname === "/admin" || pathname.startsWith("/admin/");
 
   const effectiveLanguage: AppLanguage = isAppRoute ? language : "ar";
 
