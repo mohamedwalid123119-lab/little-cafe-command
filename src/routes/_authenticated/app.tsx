@@ -1,4 +1,5 @@
 
+import { useEffect } from "react";
 import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Languages, Moon, Sun } from "lucide-react";
@@ -30,7 +31,7 @@ function AppLayout() {
 
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const isArabic = language === "ar";
-  const { data: supportSession } = useQuery({
+  const { data: supportSession, isFetched: supportSessionFetched } = useQuery({
     queryKey: ["active-support-session", user.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -66,6 +67,13 @@ function AppLayout() {
 
   const membership = memberships[0];
   const tenantId = membership?.tenant_id;
+  useEffect(() => {
+    if (supportSessionFetched && !supportSession && (membership as { support_session_id?: string } | undefined)?.support_session_id) {
+      void queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
+      navigate({ to: "/admin", replace: true });
+    }
+  }, [supportSessionFetched, supportSession, membership, queryClient, user.id, navigate]);
+
   const { data: accessState } = useQuery({
     queryKey: ["tenant-access-state", tenantId],
     enabled: !!tenantId,
