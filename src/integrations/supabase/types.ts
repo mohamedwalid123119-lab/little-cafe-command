@@ -912,6 +912,50 @@ export type Database = {
           },
         ]
       }
+      platform_support_sessions: {
+        Row: {
+          access_mode: string
+          actor_id: string
+          created_at: string
+          ended_at: string | null
+          ended_reason: string | null
+          expires_at: string
+          id: string
+          reason: string
+          tenant_id: string
+        }
+        Insert: {
+          access_mode?: string
+          actor_id: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at: string
+          id?: string
+          reason: string
+          tenant_id: string
+        }
+        Update: {
+          access_mode?: string
+          actor_id?: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at?: string
+          id?: string
+          reason?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_support_sessions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -1842,6 +1886,18 @@ export type Database = {
       }
       seed_demo_data: { Args: { _tenant: string }; Returns: undefined }
       shares_tenant_with: { Args: { _other: string }; Returns: boolean }
+      platform_admin_end_support_session: {
+        Args: { _reason: string; _session_id: string }
+        Returns: undefined
+      }
+      platform_admin_has_support_session: {
+        Args: { _tenant: string }
+        Returns: boolean
+      }
+      platform_admin_start_support_session: {
+        Args: { _duration_minutes: number; _reason: string; _tenant_id: string }
+        Returns: string
+      }
       platform_admin_manage_subscription: {
         Args: {
           _billing_period_days: number | null
