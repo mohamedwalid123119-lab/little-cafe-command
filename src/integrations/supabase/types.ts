@@ -2871,13 +2871,14 @@ export type Database = {
       platform_admin_list_tenant_members: {
         Args: { _tenant_id: string }
         Returns: {
-          branch_id: string
-          branch_name: string
+          branch_id: string | null
+          branch_name: string | null
           created_at: string
-          display_name: string
-          email: string
+          display_name: string | null
+          email: string | null
+          phone: string | null
           is_active: boolean
-          last_sign_in_at: string
+          last_sign_in_at: string | null
           membership_id: string
           modules: string[]
           role: Database["public"]["Enums"]["tenant_role"]
