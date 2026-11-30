@@ -80,6 +80,17 @@ BEGIN
   FROM public.tenants WHERE id = _tenant_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'الكافيه غير موجود'; END IF;
 
+  UPDATE public.platform_support_sessions
+  SET ended_at = now(), ended_reason = 'expired'
+  WHERE actor_id = v_actor AND ended_at IS NULL AND expires_at <= now();
+
+  IF EXISTS (
+    SELECT 1 FROM public.platform_support_sessions
+    WHERE actor_id = v_actor AND ended_at IS NULL AND expires_at > now()
+  ) THEN
+    RAISE EXCEPTION 'أنهِ جلسة الدعم الحالية قبل فتح جلسة جديدة';
+  END IF;
+
   v_expires_at := now() + make_interval(mins => _duration_minutes);
   INSERT INTO public.platform_support_sessions (
     tenant_id, actor_id, reason, access_mode, expires_at
