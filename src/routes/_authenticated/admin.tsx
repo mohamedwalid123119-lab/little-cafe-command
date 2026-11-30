@@ -160,10 +160,10 @@ function PlatformAdminPage() {
     const [tenantResult, subscriptionResult, planResult, auditResult, featureResult] = await Promise.all([
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
-        .order("created_at", { ascending: false }).limit(500),
+        .order("created_at", { ascending: false }).limit(1000),
       supabase.from("subscriptions")
         .select("id, tenant_id, status, created_at, current_period_start, current_period_end, trial_ends_at, custom_price_egp, billing_period_days, tenant:tenants(name), plan:subscription_plans(id, name_ar, price_egp, price_monthly_egp)")
-        .order("created_at", { ascending: false }).limit(500),
+        .order("created_at", { ascending: false }).limit(1000),
       supabase.from("subscription_plans")
         .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
         .order("sort_order"),
