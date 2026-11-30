@@ -31,12 +31,12 @@ type TenantProfileDraft = {
   pricesIncludeVat: boolean; reason: string;
 };
 type TenantMember = {
-  membership_id: string; user_id: string; email: string | null; display_name: string | null;
+  membership_id: string; user_id: string; email: string | null; display_name: string | null; phone: string | null;
   role: "owner" | "manager" | "cashier" | "barista" | "inventory_manager";
   branch_id: string | null; branch_name: string | null; modules: string[]; is_active: boolean;
   created_at: string; last_sign_in_at: string | null;
 };
-type TenantMemberDraft = {
+type TenantBranch = { id: string; name: string; is_active: boolean; is_main: boolean };\ntype TenantMemberCreateDraft = { phone: string; displayName: string; password: string; role: TenantMember["role"]; branchId: string; reason: string };\ntype TenantMemberResetDraft = { userId: string; displayName: string; password: string; reason: string };\ntype TenantMemberDraft = {
   membershipId: string; userId: string; email: string | null; displayName: string | null;
   role: TenantMember["role"]; branchId: string | null; modules: string[]; isActive: boolean; reason: string;
 };
@@ -180,6 +180,9 @@ function PlatformAdminPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [tenantMembers, setTenantMembers] = useState<TenantMember[]>([]);
+  const [tenantBranches, setTenantBranches] = useState<TenantBranch[]>([]);
+  const [memberCreateDraft, setMemberCreateDraft] = useState<TenantMemberCreateDraft | null>(null);
+  const [memberResetDraft, setMemberResetDraft] = useState<TenantMemberResetDraft | null>(null);
   const [membersLoading, setMembersLoading] = useState(false);
   const [memberDraft, setMemberDraft] = useState<TenantMemberDraft | null>(null);
   const [profileDraft, setProfileDraft] = useState<TenantProfileDraft | null>(null);
@@ -517,6 +520,80 @@ function PlatformAdminPage() {
     await Promise.all([loadTenantProfile(selectedTenant.id),loadTenantDirectory(directoryPage)]);
   }
 
+  async function loadTenantBranches(tenantId: string) {
+    const { data, error } = await supabase.functions.invoke("platform-user-admin", {
+      body: { action: "list_branches", tenant_id: tenantId },
+    });
+    if (error) {
+      setTenantBranches([]);
+      setErrorMessage(error.message);
+      return;
+    }
+    if (data?.error) {
+      setTenantBranches([]);
+      setErrorMessage(String(data.error));
+      return;
+    }
+    setTenantBranches((data?.branches ?? []) as TenantBranch[]);
+  }
+
+  async function createOrLinkTenantMember() {
+    if (!selectedTenant || !memberCreateDraft) return;
+    if (memberCreateDraft.reason.trim().length < 5) {
+      setErrorMessage(tr("اكتب سبب الإضافة (5 أحرف على الأقل).", "Enter a reason (at least 5 characters)."));
+      return;
+    }
+    if (!memberCreateDraft.displayName.trim() || !memberCreateDraft.phone.trim()) {
+      setErrorMessage(tr("الاسم ورقم الموبايل مطلوبان.", "Name and mobile number are required."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { data, error } = await supabase.functions.invoke("platform-user-admin", {
+      body: {
+        action: "create_or_link", tenant_id: selectedTenant.id,
+        phone: memberCreateDraft.phone.trim(),
+        display_name: memberCreateDraft.displayName.trim(),
+        password: memberCreateDraft.password,
+        role: memberCreateDraft.role,
+        branch_id: memberCreateDraft.branchId || null,
+        reason: memberCreateDraft.reason.trim(),
+      },
+    });
+    setSaving(false);
+    if (error || data?.error) {
+      setErrorMessage(String(data?.error ?? error?.message ?? tr("تعذر إنشاء المستخدم.", "Could not create user.")));
+      return;
+    }
+    setMemberCreateDraft(null);
+    setSuccessMessage(data?.account_created
+      ? tr("تم إنشاء حساب برقم الموبايل وربطه بالكافيه. يمكن استخدام الرقم وكلمة المرور لتسجيل الدخول.", "Phone-based account created and linked. The user can sign in with the phone and password.")
+      : tr("الحساب موجود بالفعل؛ تمت إضافته أو إعادة تفعيل عضويته في هذا الكافيه.", "Existing account linked or its membership restored for this cafe."));
+    await loadTenantMembers(selectedTenant.id);
+  }
+
+  async function resetTenantMemberPassword() {
+    if (!selectedTenant || !memberResetDraft) return;
+    if (memberResetDraft.password.length < 8 || memberResetDraft.reason.trim().length < 5) {
+      setErrorMessage(tr("كلمة المرور 8 أحرف على الأقل وسبب الإجراء 5 أحرف على الأقل.", "Password must be at least 8 characters and reason at least 5."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { data, error } = await supabase.functions.invoke("platform-user-admin", {
+      body: {
+        action: "reset_password", tenant_id: selectedTenant.id,
+        user_id: memberResetDraft.userId, password: memberResetDraft.password,
+        reason: memberResetDraft.reason.trim(),
+      },
+    });
+    setSaving(false);
+    if (error || data?.error) {
+      setErrorMessage(String(data?.error ?? error?.message ?? tr("تعذر تغيير كلمة المرور.", "Could not reset password.")));
+      return;
+    }
+    setMemberResetDraft(null);
+    setSuccessMessage(tr("تم تغيير كلمة المرور وتسجيل الإجراء. سلّم كلمة المرور الجديدة للمستخدم بأمان.", "Password reset and audited. Share the new password with the user securely."));
+  }
+
   async function loadTenantMembers(tenantId: string) {
     setMembersLoading(true);
     const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
@@ -838,23 +915,67 @@ function PlatformAdminPage() {
                       <div className="font-semibold">{tr("إدارة المستخدمين والصلاحيات", "Users & permissions")}</div>
                       <p className="text-xs text-muted-foreground">{tr("إدارة عضويات هذا الكافيه دون تغيير هوية المستخدم أو الدخول بدلًا منه.", "Manage this cafe's memberships without impersonating the user.")}</p>
                     </div>
-                    <Badge variant="outline">{tenantMembers.length} {tr("مستخدم", "users")}</Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">{tenantMembers.length} {tr("مستخدم", "users")}</Badge>
+                      <Button size="sm" onClick={()=>{setMemberCreateDraft({phone:"",displayName:"",password:"",role:"cashier",branchId:"",reason:""});setMemberDraft(null);setMemberResetDraft(null);}}><Plus className="me-1 size-3" />{tr("إضافة مستخدم", "Add user")}</Button>
+                    </div>
                   </div>
                   {membersLoading ? <LoadingLine text={tr("جارٍ تحميل المستخدمين...", "Loading users...")} /> : tenantMembers.length === 0 ? <Empty text={tr("لا يوجد مستخدمون مرتبطون بهذا الكافيه.", "No users are linked to this cafe.")} /> : (
                     <div className="space-y-2">
                       {tenantMembers.map((member) => (
                         <div key={member.membership_id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
                           <div className="min-w-0">
-                            <div className="font-medium">{member.display_name || member.email || member.user_id}</div>
-                            <div className="text-xs text-muted-foreground">{member.email || member.user_id} · {member.role} · {member.branch_name || tr("كل الفروع", "All branches")}</div>
+                            <div className="font-medium">{member.display_name || member.phone || member.email || member.user_id}</div>
+                            <div className="text-xs text-muted-foreground">{member.phone || member.email || member.user_id} · {member.role} · {member.branch_name || tr("كل الفروع", "All branches")}</div>
                             <div className="mt-1 flex flex-wrap gap-2 text-xs">
                               <Badge variant={member.is_active ? "default" : "destructive"}>{member.is_active ? tr("نشط", "Active") : tr("معطل", "Disabled")}</Badge>
                               <span className="text-muted-foreground">{tr("آخر دخول", "Last sign-in")}: {dateLabel(member.last_sign_in_at, locale)}</span>
                             </div>
                           </div>
-                          <Button size="sm" variant="outline" onClick={() => openMemberEditor(member)}><Pencil className="me-1 size-3" />{tr("تعديل الصلاحيات", "Edit permissions")}</Button>
+                          <div className="flex flex-wrap gap-2">
+                            <Button size="sm" variant="outline" onClick={() => {openMemberEditor(member);setMemberResetDraft(null);setMemberCreateDraft(null);}}><Pencil className="me-1 size-3" />{tr("تعديل الصلاحيات", "Edit permissions")}</Button>
+                            <Button size="sm" variant="outline" onClick={() => {setMemberResetDraft({userId:member.user_id,displayName:member.display_name || member.phone || member.email || member.user_id,password:"",reason:""});setMemberDraft(null);setMemberCreateDraft(null);}}>{tr("تغيير كلمة المرور", "Reset password")}</Button>
+                          </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {memberCreateDraft && (
+                    <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                      <div className="font-semibold">{tr("إنشاء حساب أو ربط مستخدم موجود", "Create account or link existing user")}</div>
+                      <p className="text-xs text-muted-foreground">{tr("استخدم رقم الموبايل المصري كاسم دخول. لو الرقم مرتبط بحساب موظف سابق، سيتم ربطه بالكافيه الحالي دون إنشاء حساب مكرر.", "Use an Egyptian mobile number as the login. If it already belongs to a staff account, that account will be linked instead of duplicated.")}</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="space-y-1 text-sm">{tr("اسم الموظف", "Staff name")}<Input value={memberCreateDraft.displayName} onChange={e=>setMemberCreateDraft({...memberCreateDraft,displayName:e.target.value})} placeholder={tr("الاسم الكامل","Full name")} /></label>
+                        <label className="space-y-1 text-sm">{tr("رقم الموبايل", "Mobile number")}<Input dir="ltr" value={memberCreateDraft.phone} onChange={e=>setMemberCreateDraft({...memberCreateDraft,phone:e.target.value})} placeholder="01012345678" /></label>
+                        <label className="space-y-1 text-sm">{tr("كلمة المرور الأولية", "Initial password")}<Input type="password" value={memberCreateDraft.password} onChange={e=>setMemberCreateDraft({...memberCreateDraft,password:e.target.value})} placeholder={tr("8 أحرف على الأقل للحساب الجديد","At least 8 characters for a new account")} /></label>
+                        <label className="space-y-1 text-sm">{tr("الدور", "Role")}
+                          <select value={memberCreateDraft.role} onChange={e=>setMemberCreateDraft({...memberCreateDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
+                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="inventory_manager">Inventory manager</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-sm">{tr("الفرع", "Branch")}
+                          <select value={memberCreateDraft.branchId} onChange={e=>setMemberCreateDraft({...memberCreateDraft,branchId:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3">
+                            <option value="">{tr("كل الفروع", "All branches")}</option>
+                            {tenantBranches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}{!branch.is_active ? tr(" (غير نشط)", " (inactive)") : ""}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      <Input value={memberCreateDraft.reason} onChange={e=>setMemberCreateDraft({...memberCreateDraft,reason:e.target.value})} placeholder={tr("سبب الإضافة أو الربط (مطلوب)", "Reason for adding or linking (required)")} />
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button size="sm" variant="outline" onClick={()=>setMemberCreateDraft(null)}>{tr("إلغاء","Cancel")}</Button>
+                        <Button size="sm" onClick={()=>void createOrLinkTenantMember()} disabled={saving || memberCreateDraft.reason.trim().length<5 || !memberCreateDraft.phone.trim() || !memberCreateDraft.displayName.trim()}><Plus className="me-1 size-3" />{tr("إنشاء / ربط المستخدم","Create / link user")}</Button>
+                      </div>
+                    </div>
+                  )}
+                  {memberResetDraft && (
+                    <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                      <div className="font-semibold">{tr("تغيير كلمة مرور", "Reset password")}: {memberResetDraft.displayName}</div>
+                      <label className="block space-y-1 text-sm">{tr("كلمة المرور الجديدة", "New password")}<Input type="password" value={memberResetDraft.password} onChange={e=>setMemberResetDraft({...memberResetDraft,password:e.target.value})} placeholder={tr("8 أحرف على الأقل","At least 8 characters")} /></label>
+                      <Input value={memberResetDraft.reason} onChange={e=>setMemberResetDraft({...memberResetDraft,reason:e.target.value})} placeholder={tr("سبب تغيير كلمة المرور (مطلوب)","Reason for password reset (required)")} />
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="outline" onClick={()=>setMemberResetDraft(null)}>{tr("إلغاء","Cancel")}</Button>
+                        <Button size="sm" onClick={()=>void resetTenantMemberPassword()} disabled={saving || memberResetDraft.password.length<8 || memberResetDraft.reason.trim().length<5}><Save className="me-1 size-3" />{tr("تأكيد التغيير","Confirm reset")}</Button>
+                      </div>
                     </div>
                   )}
                   {memberDraft && (
@@ -864,6 +985,12 @@ function PlatformAdminPage() {
                         <label className="space-y-1 text-sm">{tr("الدور", "Role")}
                           <select value={memberDraft.role} onChange={e => setMemberDraft({...memberDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
                             <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="inventory_manager">Inventory manager</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-sm">{tr("الفرع", "Branch")}
+                          <select value={memberDraft.branchId ?? ""} onChange={e=>setMemberDraft({...memberDraft,branchId:e.target.value || null})} className="h-10 w-full rounded-md border bg-background px-3">
+                            <option value="">{tr("كل الفروع", "All branches")}</option>
+                            {tenantBranches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}{!branch.is_active ? tr(" (غير نشط)", " (inactive)") : ""}</option>)}
                           </select>
                         </label>
                         <label className="flex items-center gap-2 pt-6 text-sm">
