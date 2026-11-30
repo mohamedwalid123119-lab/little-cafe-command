@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/table";
 import { supabase } from "@/integrations/supabase/client";
 import { useAppPreferences } from "@/components/app-preferences";
+import { CommercialControlCenter } from "@/components/admin/CommercialControlCenter";
 
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
@@ -47,7 +48,7 @@ type SubscriptionDraft = {
   periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
   customPrice: string; reason: string;
 };
-type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "analytics" | "activity";
+type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "activity";
 const PLAN_FEATURES = [
   ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
   ["recipes", "الريسبيات"], ["cost", "التكلفة والأرباح"], ["inventory", "المخزون"],
@@ -376,6 +377,7 @@ function PlatformAdminPage() {
     { id: "cafes", label: "الكافيهات", en: "Cafes", icon: Store },
     { id: "subscriptions", label: "الاشتراكات", en: "Subscriptions", icon: CreditCard },
     { id: "plans", label: "الباقات والأسعار", en: "Plans & pricing", icon: Wallet },
+    { id: "commercial", label: "المركز التجاري", en: "Commercial center", icon: CreditCard },
     { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
     { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
   ];
@@ -693,6 +695,16 @@ function PlatformAdminPage() {
               {!plans.length && <Empty text={tr("لا توجد باقات بعد.", "No plans yet.")} />}
             </div>
           </div>
+        )}
+
+        {tab === "commercial" && (
+          <CommercialControlCenter
+            ar={ar}
+            locale={locale}
+            money={(value) => moneyLabel(value, locale)}
+            tenants={tenants.map((tenant) => ({ id: tenant.id, name: tenant.name }))}
+            plans={plans.map((plan) => ({ id: plan.id, name_ar: plan.name_ar }))}
+          />
         )}
 
         {tab === "analytics" && (
