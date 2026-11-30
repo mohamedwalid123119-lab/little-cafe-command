@@ -1886,6 +1886,10 @@ export type Database = {
       }
       seed_demo_data: { Args: { _tenant: string }; Returns: undefined }
       shares_tenant_with: { Args: { _other: string }; Returns: boolean }
+      platform_admin_sales_analytics: {
+        Args: { _from: string; _to: string }
+        Returns: Json
+      }
       platform_admin_end_support_session: {
         Args: { _reason: string; _session_id: string }
         Returns: undefined
