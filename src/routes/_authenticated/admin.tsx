@@ -97,7 +97,12 @@ type PlatformAnalytics = {
   most_active: CafeAnalyticsRow[];
   least_active: CafeAnalyticsRow[];
 };
-type AuditEntry = { id: string; action: string; summary: string | null; created_at: string };
+type AuditEntry = {
+  id: string; tenant_id: string | null; tenant_name: string | null;
+  actor_id: string | null; actor_email: string | null; action: string;
+  entity_type: string | null; entity_id: string | null; summary: string | null;
+  details: Record<string, unknown> | null; created_at: string;
+};
 type OverviewSummary = { total: number; active: number; trial: number; attention: number; new_this_month: number; active_plans: number };
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -160,6 +165,9 @@ function PlatformAdminPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [featureCatalog, setFeatureCatalog] = useState<PlatformFeature[]>([]);
   const [activity, setActivity] = useState<AuditEntry[]>([]);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditSearch, setAuditSearch] = useState("");
   const [overviewSummary, setOverviewSummary] = useState<OverviewSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -196,9 +204,9 @@ function PlatformAdminPage() {
       supabase.from("subscription_plans")
         .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
         .order("sort_order"),
-      supabase.from("audit_logs")
-        .select("id, action, summary, created_at")
-        .is("tenant_id", null).order("created_at", { ascending: false }).limit(30),
+      supabase.rpc("platform_admin_list_audit_events", {
+        _page: 1, _page_size: 50, _search: null, _tenant_id: null,
+      }),
       supabase.from("platform_feature_catalog").select("id,feature_key,label_ar,is_active,sort_order").order("sort_order"),
       supabase.rpc("platform_admin_overview_summary"),
     ]);
@@ -209,7 +217,10 @@ function PlatformAdminPage() {
       setTenants((tenantResult.data ?? []) as Tenant[]);
       setSubscriptions((subscriptionResult.data ?? []) as Subscription[]);
       setPlans((planResult.data ?? []) as Plan[]);
-      setActivity((auditResult.data ?? []) as AuditEntry[]);
+      const auditData = auditResult.data as unknown as { items?: AuditEntry[]; total_count?: number };
+      setActivity(auditData?.items ?? []);
+      setAuditPage(1);
+      setAuditTotal(auditData?.total_count ?? 0);
       setFeatureCatalog((featureResult.data ?? []) as PlatformFeature[]);
       setOverviewSummary((overviewResult.data ?? null) as unknown as OverviewSummary);
     }
@@ -260,6 +271,12 @@ function PlatformAdminPage() {
     const timer = window.setTimeout(() => void loadTenantDirectory(1, search, statusFilter), 250);
     return () => window.clearTimeout(timer);
   }, [isPlatformAdmin, tab, search, statusFilter]);
+
+  useEffect(() => {
+    if (!isPlatformAdmin || tab !== "activity") return;
+    const timer = window.setTimeout(() => void loadAuditEvents(1, auditSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [isPlatformAdmin, tab, auditSearch]);
 
   useEffect(() => {
     if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
@@ -400,6 +417,21 @@ function PlatformAdminPage() {
       await loadDashboard();
     }
     setSaving(false);
+  }
+
+  async function loadAuditEvents(page = auditPage, searchValue = auditSearch) {
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc("platform_admin_list_audit_events", {
+      _page: page, _page_size: 50, _search: searchValue.trim() || null, _tenant_id: null,
+    });
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    const result = data as { items?: AuditEntry[]; total_count?: number; page?: number };
+    setActivity(result.items ?? []);
+    setAuditTotal(result.total_count ?? 0);
+    setAuditPage(result.page ?? page);
   }
 
   async function loadTenantProfile(tenantId: string) {
@@ -1038,14 +1070,23 @@ function PlatformAdminPage() {
 
         {tab === "activity" && (
           <div className="space-y-4">
-            <div><h2 className="text-xl font-bold">{tr("سجل الإدارة", "Administration audit log")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("سجل داخلي خاص بمالك المنصة؛ لا يظهر لأصحاب الكافيهات.", "Private platform-owner audit log; not shown to cafe owners.")}</p></div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("سجل الإدارة الشامل", "Platform-wide audit log")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("كل العمليات الإدارية والتشغيلية مع اسم الكافيه والمنفذ والتوقيت.", "Platform and operational events with cafe, actor and timestamp.")}</p></div>
+              <Badge variant="outline">{numberLabel(auditTotal,locale)} {tr("حدث", "events")}</Badge>
+            </div>
+            <Input value={auditSearch} onChange={e=>setAuditSearch(e.target.value)} placeholder={tr("ابحث باسم الكافيه أو المنفذ أو نوع العملية...", "Search cafe, actor or action...")} />
             <Card><CardContent className="space-y-0 p-4">
-              {loading ? <LoadingLine text={tr("جارٍ تحميل السجل...", "Loading audit log...")} /> : activity.length === 0 ? <Empty text={tr("لا توجد أحداث إدارية عامة مسجلة حتى الآن.", "No platform-level admin events recorded yet.")} /> : activity.map((entry) => (
+              {loading ? <LoadingLine text={tr("جارٍ تحميل السجل...", "Loading audit log...")} /> : activity.length === 0 ? <Empty text={tr("لا توجد أحداث مطابقة.", "No matching audit events.")} /> : activity.map((entry) => (
                 <div key={entry.id} className="flex items-start justify-between gap-3 border-b py-4 last:border-0">
-                  <div className="flex min-w-0 items-start gap-3"><div className="rounded-lg bg-muted p-2"><Activity className="size-4 text-amber-500" /></div><div className="min-w-0"><p className="font-medium">{entry.summary || entry.action}</p><p className="mt-1 text-xs text-muted-foreground">{entry.action}</p></div></div>
+                  <div className="flex min-w-0 items-start gap-3"><div className="rounded-lg bg-muted p-2"><Activity className="size-4 text-amber-500" /></div><div className="min-w-0"><p className="font-medium">{entry.summary || entry.action}</p><p className="mt-1 text-xs text-muted-foreground">{entry.action} · {entry.tenant_name || tr("إجراء على المنصة", "Platform action")}</p><p className="mt-1 text-xs text-muted-foreground">{entry.actor_email || entry.actor_id || "—"}</p>{entry.details?.reason && <p className="mt-1 text-xs text-muted-foreground">{tr("السبب", "Reason")}: {String(entry.details.reason)}</p>}</div></div>
                   <time className="shrink-0 text-xs text-muted-foreground">{dateLabel(entry.created_at, locale)}</time>
                 </div>
               ))}
+              <div className="mt-4 flex items-center justify-center gap-3">
+                <Button size="sm" variant="outline" disabled={auditPage<=1} onClick={()=>void loadAuditEvents(auditPage-1)}>{tr("السابق","Previous")}</Button>
+                <span className="text-xs tabular-nums">{auditPage} / {Math.max(1,Math.ceil(auditTotal/50))}</span>
+                <Button size="sm" variant="outline" disabled={auditPage>=Math.ceil(auditTotal/50)} onClick={()=>void loadAuditEvents(auditPage+1)}>{tr("التالي","Next")}</Button>
+              </div>
             </CardContent></Card>
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-muted-foreground">{tr("قاعدة الخصوصية: لا نعرض تفاصيل التعديل لصاحب الكافيه، لكن نحتفظ داخليًا بهوية المسؤول والتوقيت والقيم قبل/بعد لأغراض الأمان والمراجعة.", "Privacy rule: cafe owners do not see admin-change details, but the platform retains the administrator identity, timestamp and before/after values for security and review.")}</div>
           </div>
