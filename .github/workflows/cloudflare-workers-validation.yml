@@ -34,6 +34,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build application
+        env:
+          VITE_SUPABASE_URL: https://xswzbuddfoawsabbhbqu.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_Yv1HhFtR3Zqevwn95ucznw_6G9Ytxt0
         run: bun run build
 
       - name: Cloudflare packaging dry run
