@@ -46,7 +46,11 @@ describe("App routing", () => {
 
     expect(caughtError).toBeInstanceOf(Response);
     expect((caughtError as Response).status).toBe(307);
-    expect((caughtError as Response).headers.get("Location")).toBe("/auth");
+    const redirectResponse = caughtError as Response & {
+      options?: { to?: string; replace?: boolean };
+    };
+    expect(redirectResponse.options?.to).toBe("/auth");
+    expect(redirectResponse.options?.replace).toBe(true);
   });
 
   it("keeps the auth page available as the main entry page", () => {
