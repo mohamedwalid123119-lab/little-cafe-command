@@ -507,11 +507,30 @@ function PlatformAdminPage() {
 
         {tab === "subscriptions" && (
           <div className="space-y-4">
-            <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("مراجعة بداية ونهاية كل فترة وسجل الاشتراكات.", "Review subscription periods and history records.")}</p></div>
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
-              <div className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400"><ShieldAlert className="size-4" /> {tr("التحكم في التواريخ يحتاج طبقة تنفيذ آمنة", "Date changes require a secure write service")}</div>
-              <p className="mt-1 text-muted-foreground">{tr("الصفحة تعرض بيانات الاشتراكات الفعلية، لكن أزرار تمديد/إيقاف/منح المجاني لن تنفذ أي تغيير قبل تجهيز خدمة خادمية تتحقق من صلاحية platform_admin وتسجل كل تعديل في سجل مستقل. لن نستخدم تحديثًا مباشرًا من المتصفح لتجاوز حماية قاعدة البيانات.", "This page reads real subscription data. Extend, suspend and grant-free actions remain unavailable until a server-side service validates platform_admin and records every change in a dedicated audit trail. Browser-side writes will not bypass database security.")}</p>
-            </div>
+            <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("تعديل الباقة والحالة والمدد والتجديد والإيقاف من إجراء واحد موثق.", "Manage plan, status, periods, renewals and suspension through one audited action.")}</p></div>
+            {subscriptionDraft && (
+              <Card className="border-amber-500/40">
+                <CardHeader className="flex flex-row items-start justify-between gap-3">
+                  <div><CardTitle>{tr("إدارة اشتراك الكافيه", "Manage cafe subscription")}</CardTitle><CardDescription>{tenants.find(t => t.id === subscriptionDraft.tenantId)?.name ?? subscriptionDraft.tenantId}</CardDescription></div>
+                  <Button size="icon" variant="ghost" onClick={() => setSubscriptionDraft(null)} aria-label={tr("إغلاق", "Close")}><X className="size-4" /></Button>
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <label className="space-y-1 text-sm">{tr("حالة الكافيه", "Cafe access status")}<select value={subscriptionDraft.tenantStatus} onChange={e => setSubscriptionDraft({...subscriptionDraft,tenantStatus:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="trial">تجريبي</option><option value="active">نشط</option><option value="suspended">موقوف إداريًا</option><option value="cancelled">ملغي</option></select></label>
+                  <label className="space-y-1 text-sm">{tr("حالة الاشتراك", "Subscription status")}<select value={subscriptionDraft.status} onChange={e => setSubscriptionDraft({...subscriptionDraft,status:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="trialing">تجريبي</option><option value="active">نشط</option><option value="past_due">متأخر</option><option value="paused">متوقف مؤقتًا</option><option value="suspended">موقوف</option><option value="expired">منتهي</option><option value="cancelled">ملغي</option></select></label>
+                  <label className="space-y-1 text-sm">{tr("الباقة", "Plan")}<select value={subscriptionDraft.planId} onChange={e => setSubscriptionDraft({...subscriptionDraft,planId:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3">{plans.map(p=><option key={p.id} value={p.id}>{p.name_ar} · {moneyLabel(Number(p.price_egp),locale)}</option>)}</select></label>
+                  <label className="space-y-1 text-sm">{tr("بداية الفترة", "Period start")}<input type="date" value={subscriptionDraft.periodStart} onChange={e => setSubscriptionDraft({...subscriptionDraft,periodStart:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("نهاية الفترة", "Period end")}<input type="date" value={subscriptionDraft.periodEnd} onChange={e => setSubscriptionDraft({...subscriptionDraft,periodEnd:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("نهاية التجربة", "Trial end")}<input type="date" value={subscriptionDraft.trialEndsAt} onChange={e => setSubscriptionDraft({...subscriptionDraft,trialEndsAt:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("مدة الفترة بالأيام", "Period length in days")}<input type="number" min="1" max="3650" value={subscriptionDraft.billingPeriodDays} onChange={e => setSubscriptionDraft({...subscriptionDraft,billingPeriodDays:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("سعر خاص (0 لفترة مجانية)", "Custom price (0 for free period)")}<input type="number" min="0" step="0.01" value={subscriptionDraft.customPrice} onChange={e => setSubscriptionDraft({...subscriptionDraft,customPrice:e.target.value})} placeholder={tr("استخدم سعر الباقة", "Use plan price")} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التعديل (إلزامي)", "Reason for change (required)")}<textarea value={subscriptionDraft.reason} onChange={e => setSubscriptionDraft({...subscriptionDraft,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: تجديد 90 يومًا بناءً على اتفاق العميل", "Example: 90-day renewal per customer agreement")} /></label>
+                  <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
+                    <Button onClick={() => void saveSubscription()} disabled={saving || !subscriptionDraft.reason.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ الحفظ...", "Saving...") : tr("حفظ وتطبيق", "Save & apply")}</Button>
+                    <Button variant="outline" onClick={() => setSubscriptionDraft(null)}>{tr("إلغاء", "Cancel")}</Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             <Card>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
@@ -524,12 +543,12 @@ function PlatformAdminPage() {
                         const age = daysBetween(item.created_at);
                         return <TableRow key={item.id}>
                           <TableCell className="font-semibold">{item.tenant?.name ?? "—"}</TableCell>
-                          <TableCell>{item.plan?.name_ar ?? "—"}<div className="text-xs text-muted-foreground">{item.plan ? moneyLabel(Number(item.plan.price_monthly_egp), locale) : "—"}</div></TableCell>
+                          <TableCell>{item.plan?.name_ar ?? "—"}<div className="text-xs text-muted-foreground">{item.plan ? moneyLabel(Number(item.custom_price_egp ?? item.plan.price_egp), locale) + " / " + item.billing_period_days + " " + tr("يوم", "days") : "—"}</div></TableCell>
                           <TableCell><Badge variant={statusTone(item.status)}>{statusText(item.status, ar)}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{dateLabel(item.current_period_start ?? item.created_at, locale)}</TableCell>
                           <TableCell className="whitespace-nowrap"><div>{dateLabel(end, locale)}</div><div className={`text-xs ${daysLeft !== null && daysLeft < 8 ? "text-destructive" : "text-muted-foreground"}`}>{daysLeft === null ? "—" : daysLeft < 0 ? tr("منتهي", "Expired") : tr(`متبقي ${daysLeft} يوم`, `${daysLeft} days left`)}</div></TableCell>
                           <TableCell>{age === null ? "—" : tr(`${age} يوم`, `${age} days`)}</TableCell>
-                          <TableCell><Button size="sm" variant="outline" disabled title={tr("سيتم تفعيل التعديل بعد تجهيز الخدمة الآمنة", "Enabled after secure admin API is ready")}>{tr("تعديل", "Manage")}</Button></TableCell>
+                          <TableCell><Button size="sm" variant="outline" onClick={() => openSubscriptionEditor(item)}><Pencil className="me-1 size-3" />{tr("إدارة", "Manage")}</Button></TableCell>
                         </TableRow>;
                       })}
                       {!loading && subscriptions.length === 0 && <TableRow><TableCell colSpan={7}><Empty text={tr("لا توجد اشتراكات مسجلة.", "No subscriptions found.")} /></TableCell></TableRow>}
