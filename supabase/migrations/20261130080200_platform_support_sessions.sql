@@ -19,6 +19,10 @@ CREATE INDEX IF NOT EXISTS platform_support_sessions_active_idx
 
 ALTER TABLE public.platform_support_sessions ENABLE ROW LEVEL SECURITY;
 
+CREATE UNIQUE INDEX IF NOT EXISTS platform_support_one_active_per_actor_idx
+  ON public.platform_support_sessions (actor_id)
+  WHERE ended_at IS NULL;
+
 DROP POLICY IF EXISTS platform_admin_read_own_support_sessions
   ON public.platform_support_sessions;
 CREATE POLICY platform_admin_read_own_support_sessions
