@@ -13,7 +13,7 @@ BEGIN
 END;
 $preflight$;
 
--- Restrict role checks to the authenticated actor; current callers only check auth.uid().
+-- Authenticated users can only query their own role. Trusted backend calls without a user JWT retain existing behavior.
 CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role public.app_role)
 RETURNS boolean
 LANGUAGE sql
@@ -23,7 +23,10 @@ SET search_path = ''
 AS $function$
   SELECT
     _user_id IS NOT NULL
-    AND _user_id = (SELECT auth.uid())
+    AND (
+      (SELECT auth.uid()) IS NULL
+      OR _user_id = (SELECT auth.uid())
+    )
     AND EXISTS (
       SELECT 1
       FROM public.user_roles ur
