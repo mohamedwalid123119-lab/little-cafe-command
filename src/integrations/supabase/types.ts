@@ -2884,6 +2884,10 @@ export type Database = {
           user_id: string
         }[]
       }
+      platform_admin_list_audit_events: {
+        Args: { _page?: number; _page_size?: number; _search?: string | null; _tenant_id?: string | null }
+        Returns: Json
+      }
       platform_admin_list_tenants: {
         Args: {
           _page?: number
@@ -2936,6 +2940,22 @@ export type Database = {
       }
       platform_admin_start_support_session: {
         Args: { _duration_minutes: number; _reason: string; _tenant_id: string }
+        Returns: string
+      }
+      platform_admin_update_tenant_profile: {
+        Args: {
+          _tenant_id: string
+          _name: string
+          _phone: string | null
+          _city: string | null
+          _currency: string
+          _locale: string
+          _timezone: string
+          _target_food_cost_percent: number
+          _vat_percent: number
+          _prices_include_vat: boolean
+          _reason: string
+        }
         Returns: string
       }
       platform_admin_update_tenant_member: {
