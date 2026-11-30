@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { authService } from "@/lib/auth/service";
 import { friendlyError } from "@/lib/errors";
 
 export const Route = createFileRoute("/staff-login")({
@@ -33,7 +33,7 @@ function StaffLoginPage() {
 
     setBusy(true);
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { error } = await authService.signInWithPassword({
       email: `${cleanUsername}@staff.cafeos.invalid`,
       password,
     });
