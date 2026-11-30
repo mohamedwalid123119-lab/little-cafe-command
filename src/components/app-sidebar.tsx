@@ -1,6 +1,6 @@
 
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Coffee, LogOut } from "lucide-react";
+import { Coffee, LogOut, UserRound } from "lucide-react";
 
 import {
   Sidebar,
@@ -64,6 +64,14 @@ export function AppSidebar({ items, onSignOut }: { items: NavItem[]; onSignOut: 
 
       <SidebarFooter>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild isActive={pathname === "/app/account"} tooltip={isArabic ? "حسابي" : "My account"}>
+              <Link to="/app/account" onClick={() => setOpenMobile(false)}>
+                <UserRound />
+                <span>{isArabic ? "حسابي" : "My account"}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={onSignOut} tooltip={signOutLabel}>
               <LogOut />
