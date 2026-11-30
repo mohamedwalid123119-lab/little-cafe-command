@@ -61,6 +61,20 @@ const emptyPlanDraft: PlanDraft = {
     employees: true, multi_branch: false, qr_menu: false, advanced_analytics: false,
   }, description: "", is_active: true, is_public: true, sort_order: "0",
 };
+type CafeAnalyticsRow = {
+  tenant_id: string; name: string; tenant_status: string; joined_at: string;
+  activity_count: number; completed_orders: number; completed_order_value: number;
+  last_activity: string | null;
+};
+type PlatformAnalytics = {
+  period: { from: string; to: string };
+  totals: { cafes: number; cafes_with_completed_orders: number; order_activity: number; completed_orders: number; completed_order_value: number };
+  status_breakdown: Record<string, number>;
+  top_sales: CafeAnalyticsRow[];
+  lowest_sales: CafeAnalyticsRow[];
+  most_active: CafeAnalyticsRow[];
+  least_active: CafeAnalyticsRow[];
+};
 type AuditEntry = { id: string; action: string; summary: string | null; created_at: string };
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -129,6 +143,10 @@ function PlatformAdminPage() {
   const [successMessage, setSuccessMessage] = useState("");
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState("20");
+  const [analyticsData, setAnalyticsData] = useState<PlatformAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState("");
+  const [analyticsDays, setAnalyticsDays] = useState("30");
 
   async function loadDashboard() {
     setLoading(true);
@@ -163,6 +181,10 @@ function PlatformAdminPage() {
     if (isPlatformAdmin) void loadDashboard();
     else setLoading(false);
   }, [isPlatformAdmin]);
+
+  useEffect(() => {
+    if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
+  }, [isPlatformAdmin, tab, analyticsDays]);
 
   const latestByTenant = useMemo(() => {
     const map = new Map<string, Subscription>();
@@ -227,6 +249,24 @@ function PlatformAdminPage() {
     } : { ...emptyPlanDraft, features: { ...emptyPlanDraft.features } });
     setSuccessMessage("");
   }
+  async function loadAnalytics() {
+    setAnalyticsLoading(true);
+    setAnalyticsError("");
+    const end = new Date();
+    const start = new Date(end.getTime() - Number(analyticsDays) * 86400000);
+    const { data, error } = await supabase.rpc("platform_admin_sales_analytics", {
+      _from: start.toISOString(),
+      _to: end.toISOString(),
+    });
+    if (error) {
+      setAnalyticsError(error.message);
+      setAnalyticsData(null);
+    } else {
+      setAnalyticsData(data as unknown as PlatformAnalytics);
+    }
+    setAnalyticsLoading(false);
+  }
+
   async function saveSubscription() {
     if (!subscriptionDraft) return;
     if (!subscriptionDraft.reason.trim()) {
@@ -633,27 +673,39 @@ function PlatformAdminPage() {
 
         {tab === "analytics" && (
           <div className="space-y-4">
-            <div><h2 className="text-xl font-bold">{tr("تحليلات المنصة", "Platform analytics")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("مؤشرات نمو الحسابات والاشتراكات المتاحة حاليًا.", "Available tenant and subscription growth indicators.")}</p></div>
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric title={tr("حسابات هذا الشهر", "Accounts this month")} value={numberLabel(newTenants, locale)} hint={tr("بناءً على تاريخ إنشاء الكافيه", "Based on tenant creation date")} icon={<ArrowUpRight />} />
-              <Metric title={tr("إجمالي الاشتراكات", "Subscription records")} value={numberLabel(subscriptions.length, locale)} hint={tr("كل السجلات المتاحة", "All available records")} icon={<CreditCard />} />
-              <Metric title={tr("باقات نشطة", "Active plans")} value={numberLabel(metrics.plans, locale)} hint={tr("باقات متاحة حاليًا", "Plans currently enabled")} icon={<CheckCircle2 />} accent />
-              <Metric title={tr("تحتاج متابعة", "Needs attention")} value={numberLabel(metrics.attention, locale)} hint={tr("اشتراكات غير مستقرة", "Subscriptions requiring review")} icon={<ArrowDownRight />} warning />
-            </section>
-            <Card>
-              <CardHeader><CardTitle>{tr("ترتيب النشاط والمبيعات", "Activity & sales rankings")}</CardTitle><CardDescription>{tr("المطلوب: الأعلى والأقل مبيعًا ونشاطًا لكل كافيه.", "Target: rank each cafe by sales and operational activity.")}</CardDescription></CardHeader>
-              <CardContent>
-                <div className="rounded-xl border border-dashed p-5">
-                  <div className="flex items-start gap-3"><Activity className="mt-0.5 size-5 shrink-0 text-amber-500" /><div><p className="font-semibold">{tr("تقرير المبيعات الموحد غير متاح بعد", "Unified sales reporting is not enabled yet")}</p><p className="mt-1 text-sm text-muted-foreground">{tr("قاعدة البيانات الحالية تسمح لمالك المنصة بقراءة بيانات الكافيهات والاشتراكات، لكن سياسات الطلبات لا تمنح platform_admin صلاحية قراءة مبيعات جميع الكافيهات. لذلك لن أعرض ترتيبًا أو أرقامًا غير موثوقة. يلزم إضافة صلاحية تقارير إدارية للقراءة فقط مع تجميع المبيعات حسب الكافيه والفترة، دون منح وصول تشغيلي غير ضروري.", "Current database policies allow the platform admin to read tenants and subscriptions, but do not grant cross-tenant order visibility. No sales rankings or figures are fabricated. A read-only platform reporting permission is needed to aggregate sales by cafe and period without granting unnecessary operational access.")}</p></div></div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-bold">{tr("تحليلات المنصة", "Platform analytics")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("ترتيب الكافيهات بناءً على الطلبات المكتملة والنشاط الفعلي، دون كشف تفاصيل العملاء.", "Rank cafes by completed orders and operational activity without exposing customer details.")}</p></div>
+              <div className="flex items-center gap-2">
+                <select value={analyticsDays} onChange={e=>setAnalyticsDays(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="7">{tr("آخر 7 أيام", "Last 7 days")}</option><option value="30">{tr("آخر 30 يومًا", "Last 30 days")}</option><option value="90">{tr("آخر 90 يومًا", "Last 90 days")}</option><option value="365">{tr("آخر سنة", "Last year")}</option></select>
+                <Button variant="outline" size="icon" onClick={()=>void loadAnalytics()} disabled={analyticsLoading} aria-label={tr("تحديث", "Refresh")}><RefreshCw className="size-4" /></Button>
+              </div>
+            </div>
+            {analyticsError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{analyticsError}</div>}
+            {analyticsLoading && <div className="py-8 text-center text-sm text-muted-foreground">{tr("جارٍ تجميع بيانات المنصة...", "Aggregating platform data...")}</div>}
+            {analyticsData && !analyticsLoading && (
+              <>
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <Metric title={tr("الكافيهات في المقارنة", "Cafes compared")} value={numberLabel(analyticsData.totals.cafes,locale)} hint={tr("باستبعاد الحسابات التجريبية والملغاة", "Demo and cancelled accounts excluded")} icon={<Building2 />} />
+                  <Metric title={tr("الطلبات المكتملة", "Completed orders")} value={numberLabel(analyticsData.totals.completed_orders,locale)} hint={tr("خلال الفترة المحددة", "Within selected period")} icon={<CheckCircle2 />} />
+                  <Metric title={tr("قيمة الطلبات المكتملة", "Completed order value")} value={moneyLabel(Number(analyticsData.totals.completed_order_value),locale)} hint={tr("إجمالي قيمة الطلبات المكتملة", "Total value of completed orders")} icon={<Wallet />} accent />
+                  <Metric title={tr("إجمالي النشاط", "Total order activity")} value={numberLabel(analyticsData.totals.order_activity,locale)} hint={tr("يشمل كل حالات الطلبات", "Includes all order statuses")} icon={<Activity />} />
+                </section>
+                <div className="grid gap-3 xl:grid-cols-2">
+                  <RankingCard title={tr("الأعلى مبيعًا", "Top sales")} rows={analyticsData.top_sales} metric="sales" locale={locale} empty={tr("لا توجد طلبات مكتملة في الفترة.", "No completed orders in this period.")} />
+                  <RankingCard title={tr("الأقل مبيعًا", "Lowest sales")} rows={analyticsData.lowest_sales} metric="sales" locale={locale} empty={tr("لا توجد بيانات.", "No data.")} />
+                  <RankingCard title={tr("الأكثر نشاطًا", "Most active")} rows={analyticsData.most_active} metric="orders" locale={locale} empty={tr("لا توجد بيانات.", "No data.")} />
+                  <RankingCard title={tr("الأقل نشاطًا", "Least active")} rows={analyticsData.least_active} metric="orders" locale={locale} empty={tr("لا توجد بيانات.", "No data.")} />
                 </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأعلى مبيعًا", "Top sales")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("سيظهر بعد تفعيل تجميع المبيعات الآمن.", "Available after secure sales aggregation is enabled.")}</p></div>
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأقل مبيعًا", "Lowest sales")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("مع استبعاد الحسابات التجريبية والمغلقة من المقارنة.", "Exclude demo and closed accounts from comparisons.")}</p></div>
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأكثر نشاطًا", "Most active")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("طلبات، جلسات تشغيل، وآخر نشاط فعلي.", "Orders, operating sessions and last real activity.")}</p></div>
-                  <div className="rounded-xl bg-muted/50 p-4"><p className="text-sm font-semibold">{tr("الأقل نشاطًا", "Least active")}</p><p className="mt-1 text-xs text-muted-foreground">{tr("تنبيه مبكر للكافيهات المعرضة للتوقف.", "Early warning for cafes at risk of churn.")}</p></div>
-                </div>
-              </CardContent>
-            </Card>
+                <Card>
+                  <CardHeader><CardTitle>{tr("توزيع حالات الطلبات", "Order status breakdown")}</CardTitle><CardDescription>{tr("جميع الطلبات المسجلة خلال الفترة المختارة.", "All orders recorded in the selected period.")}</CardDescription></CardHeader>
+                  <CardContent className="flex flex-wrap gap-2">
+                    {Object.entries(analyticsData.status_breakdown).map(([status,count])=><Badge key={status} variant="secondary">{status}: {numberLabel(Number(count),locale)}</Badge>)}
+                    {!Object.keys(analyticsData.status_breakdown).length && <p className="text-sm text-muted-foreground">{tr("لا توجد طلبات في الفترة.", "No orders in this period.")}</p>}
+                  </CardContent>
+                </Card>
+              </>
+            )}
+            {!analyticsData && !analyticsLoading && !analyticsError && <Empty text={tr("لا توجد بيانات تحليلات بعد.", "No analytics data yet.")} />}
           </div>
         )}
 
@@ -690,6 +742,23 @@ function InfoTile({ icon, title, value, note }: { icon: ReactNode; title: string
 function Detail({ label, value }: { label: string; value: string }) {
   return <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-sm font-semibold">{value}</p></div>;
 }
+function RankingCard({ title, rows, metric, locale, empty }: {
+  title: string; rows: CafeAnalyticsRow[]; metric: "sales" | "orders"; locale: string; empty: string;
+}) {
+  return (
+    <Card>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        {rows.map((row,index)=><div key={row.tenant_id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+          <div className="min-w-0"><p className="truncate text-sm font-semibold">{index+1}. {row.name}</p><p className="mt-1 text-xs text-muted-foreground">{row.tenant_status} · {row.last_activity ? dateLabel(row.last_activity,locale) : "—"}</p></div>
+          <div className="shrink-0 text-end"><p className="text-sm font-bold tabular-nums">{metric === "sales" ? moneyLabel(Number(row.completed_order_value),locale) : numberLabel(Number(row.activity_count),locale)}</p><p className="text-xs text-muted-foreground">{metric === "sales" ? numberLabel(Number(row.completed_orders),locale)+" "+(locale==="ar-EG"?"طلب مكتمل":"completed") : "orders"}</p></div>
+        </div>)}
+        {!rows.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{empty}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Empty({ text }: { text: string }) {
   return <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{text}</div>;
 }
