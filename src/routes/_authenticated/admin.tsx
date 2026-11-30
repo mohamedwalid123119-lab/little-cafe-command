@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Activity,
@@ -323,7 +323,7 @@ function PlatformAdminPage() {
   );
 }
 
-function MetricCard({ title, value, icon, hint }: { title: string; value: number; icon: React.ReactNode; hint: string }) {
+function MetricCard({ title, value, icon, hint }: { title: string; value: number; icon: ReactNode; hint: string }) {
   return (
     <Card>
       <CardContent className="flex items-start justify-between gap-3 p-5">
