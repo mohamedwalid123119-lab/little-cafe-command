@@ -36,7 +36,10 @@ type TenantMember = {
   branch_id: string | null; branch_name: string | null; modules: string[]; is_active: boolean;
   created_at: string; last_sign_in_at: string | null;
 };
-type TenantBranch = { id: string; name: string; is_active: boolean; is_main: boolean };\ntype TenantMemberCreateDraft = { phone: string; displayName: string; password: string; role: TenantMember["role"]; branchId: string; reason: string };\ntype TenantMemberResetDraft = { userId: string; displayName: string; password: string; reason: string };\ntype TenantMemberDraft = {
+type TenantBranch = { id: string; name: string; is_active: boolean; is_main: boolean };
+type TenantMemberCreateDraft = { phone: string; displayName: string; password: string; role: TenantMember["role"]; branchId: string; reason: string };
+type TenantMemberResetDraft = { userId: string; displayName: string; password: string; reason: string };
+type TenantMemberDraft = {
   membershipId: string; userId: string; email: string | null; displayName: string | null;
   role: TenantMember["role"]; branchId: string | null; modules: string[]; isActive: boolean; reason: string;
 };
