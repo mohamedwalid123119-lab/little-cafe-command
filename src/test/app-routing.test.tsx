@@ -44,10 +44,9 @@ describe("App routing", () => {
       caughtError = error;
     }
 
-    expect(caughtError).toMatchObject({
-      to: "/auth",
-      replace: true,
-    });
+    expect(caughtError).toBeInstanceOf(Response);
+    expect((caughtError as Response).status).toBe(307);
+    expect((caughtError as Response).headers.get("Location")).toBe("/auth");
   });
 
   it("keeps the auth page available as the main entry page", () => {
