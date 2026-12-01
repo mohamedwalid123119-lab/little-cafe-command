@@ -1851,7 +1851,6 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           deleted_at?: string | null
-          deleted_at?: string | null
           description?: string | null
           id?: string
           image_path?: string | null
