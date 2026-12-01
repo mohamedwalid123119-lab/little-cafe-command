@@ -754,9 +754,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                 <label className="block text-sm font-semibold">ملاحظات الطلب / العميل
                   <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} className="mt-1 w-full rounded-lg border bg-background p-3" placeholder="ملاحظات عامة على الطلب أو طلبات العميل..." />
                 </label>
-                <label className="block text-sm font-semibold">تعليق خاص للباريستا
-                  <span className="mt-1 block text-xs font-normal text-muted-foreground">يظهر للباريستا مع هذا الأوردر فقط، ولا يُعرض كملاحظة للعميل.</span>
-                </label>
               </div>
 
               <div className="space-y-2 border-t pt-4 text-sm">
