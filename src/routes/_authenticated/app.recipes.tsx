@@ -626,8 +626,16 @@ function Page() {
                     `${product.name} ${variant.name ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()))
                     .map(({ product, variant }) => {
                       const recipeId = variant.recipe_id ?? null;
-                      const total = rawIngredients.reduce((sum, ingredient) =>
+                      // Prefer the server-recalculated recipe ingredient cost as the source of truth.
+                      // The matrix cell quantities remain editable, but the displayed total must match
+                      // the same costing calculation used by the recipe and variant costing views.
+                      const linkedRecipe = recipeId ? recipes.find((recipe) => recipe.id === recipeId) : undefined;
+                      const calculatedTotal = rawIngredients.reduce((sum, ingredient) =>
                         sum + Number(matrixQuantity(recipeId, ingredient.id) || 0) * Number(ingredient.cost_per_base_unit || 0), 0);
+                      const storedIngredientCost = Number(linkedRecipe?.ingredient_cost);
+                      const total = linkedRecipe && Number.isFinite(storedIngredientCost)
+                        ? storedIngredientCost
+                        : calculatedTotal;
                       return (
                         <tr key={variant.id} className="group hover:bg-muted/40">
                           <th className="sticky right-0 z-10 border-b border-l bg-card px-4 py-3 text-start group-hover:bg-muted/40">
