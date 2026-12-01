@@ -50,7 +50,6 @@ type OrderRow = {
   created_at: string;
   table_label?: string | null;
   notes?: string | null;
-  barista_note?: string | null;
   barista_status?: string | null;
   barista_rejection_reason?: string | null;
   deleted_at?: string | null;
@@ -118,7 +117,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [orderType, setOrderType] = useState<OrderType>("dine_in");
   const [tableLabel, setTableLabel] = useState("");
   const [notes, setNotes] = useState("");
-  const [baristaNote, setBaristaNote] = useState("");
   const [received, setReceived] = useState("");
   const [openingBalance, setOpeningBalance] = useState("0");
   const [closingBalance, setClosingBalance] = useState("");
@@ -163,7 +161,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .select(`
           id, order_number, order_type, status, payment_status,
           subtotal, discount, tax, total, payment_method, created_at,
-          table_label, notes, barista_note, barista_status, barista_rejection_reason, deleted_at, deleted_by,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
@@ -243,8 +240,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       });
       if (error) throw error;
 
-      const { error: noteError } = await (supabase as any).rpc("set_order_barista_note", { _order: orderId, _note: baristaNote.trim() || null });
-      if (noteError) throw new Error(`تم إنشاء الطلب، لكن تعذر حفظ تعليق الباريستا: ${noteError.message}`);
       const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", { _order: orderId });
       if (sendError) throw new Error(`تم إنشاء الطلب، لكن تعذر إرساله للباريستا: ${sendError.message}`);
       return orderId as string;
@@ -255,7 +250,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       setDiscount("0");
       setTableLabel("");
       setNotes("");
-      setBaristaNote("");
       setReceived("");
       setScreen("operations");
       await refreshData();
@@ -278,8 +272,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         _notes: notes.trim() || null,
       });
       if (error) throw error;
-      const { error: noteError } = await (supabase as any).rpc("set_order_barista_note", { _order: editingOrderId, _note: baristaNote.trim() || null });
-      if (noteError) throw new Error(`تم حفظ التعديلات، لكن تعذر حفظ تعليق الباريستا: ${noteError.message}`);
       const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", {
         _order: editingOrderId,
       });
@@ -292,8 +284,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       setDiscount("0");
       setTableLabel("");
       setNotes("");
-      setBaristaNote("");
-      setScreen("operations");
+        setScreen("operations");
       await refreshData();
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تعديل الطلب."),
@@ -450,7 +441,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     setOrderType(order.order_type as OrderType);
     setTableLabel(order.table_label ?? "");
     setNotes(order.notes ?? "");
-    setBaristaNote(order.barista_note ?? "");
     setSelectedOrder(null);
     setMessage("");
     setScreen("sale");
@@ -472,7 +462,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       if (tab === "deleted" ? !isDeleted : isDeleted) return false;
 
       const searchable = [
-        order.order_number, order.id, order.table_label, order.notes, order.barista_note,
         ...(order.order_items ?? []).map((item) => item.product_name),
       ].join(" ").toLowerCase();
       if (term && !searchable.includes(term)) return false;
@@ -734,6 +723,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                     <div key={line.variantId} className="rounded-xl border p-3">
                       <div className="flex items-start justify-between gap-2"><b className="text-sm">{line.name}</b><button onClick={() => setCart((c) => removeLine(c, line.variantId))} className="text-xs text-destructive">حذف</button></div>
                       <p className="mt-1 text-xs text-muted-foreground">سعر الوحدة: {money(line.unitPrice, tenant.currency)}</p>
+                      <label className="mt-3 block text-xs font-semibold text-amber-700 dark:text-amber-300">تعليق الباريستا لهذا المشروب
+                        <textarea value={line.notes ?? ""} onChange={(e) => setCart((current) => current.map((item) => item.variantId === line.variantId ? { ...item, notes: e.target.value.slice(0, 300) } : item))} rows={2} maxLength={300} placeholder="مثال: بدون سكر، ثلج زيادة..." className="mt-1 w-full rounded-lg border border-amber-300 bg-background p-2 text-sm font-normal" />
+                      </label>
                       <div className="mt-3 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
                           <button onClick={() => setCart((c) => setQuantity(c, line.variantId, line.quantity - 1))} className="h-8 w-8 rounded-lg border">−</button>
@@ -763,7 +755,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                   <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} className="mt-1 w-full rounded-lg border bg-background p-3" placeholder="ملاحظات عامة على الطلب أو طلبات العميل..." />
                 </label>
                 <label className="block text-sm font-semibold">تعليق خاص للباريستا
-                  <textarea value={baristaNote} onChange={(e) => setBaristaNote(e.target.value)} rows={2} maxLength={500} className="mt-1 w-full rounded-lg border border-amber-300 bg-background p-3" placeholder="مثال: الأوردر مستعجل — جهّز المشروبات الأول" />
                   <span className="mt-1 block text-xs font-normal text-muted-foreground">يظهر للباريستا مع هذا الأوردر فقط، ولا يُعرض كملاحظة للعميل.</span>
                 </label>
               </div>
@@ -825,7 +816,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               <div className="grid grid-cols-[1fr_auto_auto] gap-2 bg-muted p-3 text-xs font-bold"><span>الصنف</span><span>الكمية</span><span>الإجمالي</span></div>
               {(selectedOrder.order_items ?? []).map((item, i) => (
                 <div key={i} className="grid grid-cols-[1fr_auto_auto] gap-2 border-t p-3 text-sm">
-                  <div>{item.product_name}{item.notes && <p className="text-xs text-muted-foreground">{item.notes}</p>}</div>
+                  <div>{item.product_name}{item.notes && <p className="mt-1 whitespace-pre-wrap rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"><b>تعليق الباريستا:</b> {item.notes}</p>}</div>
                   <span>{item.quantity}</span>
                   <b>{money(Number(item.line_total ?? Number(item.unit_price ?? 0) * item.quantity), tenant.currency)}</b>
                 </div>
@@ -838,7 +829,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               <div className="flex justify-between border-t pt-3 text-xl font-black"><span>الإجمالي</span><span className="text-primary">{money(Number(selectedOrder.total), tenant.currency)}</span></div>
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات الطلب / العميل: {selectedOrder.notes}</p>}
-            {selectedOrder.barista_note && <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"><b>تعليق خاص للباريستا</b><p className="mt-1 whitespace-pre-wrap">{selectedOrder.barista_note}</p></div>}
             <div className="mt-4 rounded-xl border p-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="font-bold">سجل عمليات الطلب</h4>
