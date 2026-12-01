@@ -51,7 +51,6 @@ AS $function$
           )
           OR jsonb_typeof(effective_features.features) NOT IN ('object', 'array')
       )
-    )
   );
 $function$;
 
