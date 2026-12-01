@@ -4,7 +4,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
@@ -185,6 +185,8 @@ function Products({ tenantId }: { tenantId: string }) {
   const [productName, setProductName] = useState("");
   const [productDescription, setProductDescription] = useState("");
   const [productCategory, setProductCategory] = useState("");
+  const [productImage, setProductImage] = useState<File | null>(null);
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
 
   const [variantName, setVariantName] = useState(isArabic ? "عادي" : "Regular");
   const [variantPrice, setVariantPrice] = useState("");
@@ -197,6 +199,15 @@ function Products({ tenantId }: { tenantId: string }) {
   const [newVariantTemperature, setNewVariantTemperature] =
     useState<"none" | "hot" | "cold">("none");
   const [newVariantRecipe, setNewVariantRecipe] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(products.filter((item) => item.image_path).map(async (item) => {
+      const { data } = await supabase.storage.from("product-images").createSignedUrl(item.image_path!, 3600);
+      return [item.id, data?.signedUrl ?? ""] as const;
+    })).then((entries) => { if (!cancelled) setImageUrls(Object.fromEntries(entries)); });
+    return () => { cancelled = true; };
+  }, [products]);
 
   const refresh = async () => {
     await Promise.all([
@@ -274,8 +285,21 @@ function Products({ tenantId }: { tenantId: string }) {
           `${t.productCreatedVariantFailed}${variantError.message}. ${t.reviewProduct}`,
         );
       }
+
+      if (productImage) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(productImage.type) || productImage.size > 5 * 1024 * 1024) {
+          throw new Error(isArabic ? "الصورة يجب أن تكون JPG أو PNG أو WEBP وأقل من 5 ميجابايت." : "Image must be JPG, PNG or WEBP and no larger than 5 MB.");
+        }
+        const ext = productImage.name.split(".").pop()?.toLowerCase() || "jpg";
+        const path = `${tenantId}/${product.id}/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await supabase.storage.from("product-images").upload(path, productImage, { upsert: false, contentType: productImage.type });
+        if (uploadError) throw uploadError;
+        const { error: imageError } = await supabase.from("products").update({ image_path: path }).eq("id", product.id).eq("tenant_id", tenantId);
+        if (imageError) throw imageError;
+      }
     },
     onSuccess: async () => {
+      setProductImage(null);
       setProductName("");
       setProductDescription("");
       setProductCategory("");
@@ -546,6 +570,12 @@ function Products({ tenantId }: { tenantId: string }) {
             </select>
           </label>
 
+          <label className={labelClass}>
+            {isArabic ? "صورة المنتج" : "Product image"}
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setProductImage(event.target.files?.[0] ?? null)} className={inputClass} />
+            <span className="mt-1 block text-xs text-muted-foreground">{isArabic ? "JPG أو PNG أو WEBP — حتى 5 ميجابايت" : "JPG, PNG or WEBP — up to 5 MB"}</span>
+          </label>
+
           <label className={`${labelClass} md:col-span-2`}>
             {t.description}
             <input
@@ -690,6 +720,7 @@ function Products({ tenantId }: { tenantId: string }) {
             <div key={product.id} className="space-y-3 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
+                  {imageUrls[product.id] ? <img src={imageUrls[product.id]} alt={product.name} className="mb-2 h-20 w-20 rounded-lg border object-cover" /> : null}
                   <h3 className="font-bold">{product.name}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {categories.find((category) => category.id === product.category_id)?.name ??
