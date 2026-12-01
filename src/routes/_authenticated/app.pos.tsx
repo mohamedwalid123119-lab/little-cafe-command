@@ -435,6 +435,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       name: item.product_name,
       unitPrice: Number(item.unit_price ?? 0),
       quantity: Number(item.quantity),
+      notes: item.notes ?? undefined,
     })));
     setDiscount(String(Number(order.discount ?? 0)));
     setOrderType(order.order_type as OrderType);
