@@ -395,7 +395,8 @@ begin
     raise exception 'يجب تسجيل الدخول أولاً';
   end if;
 
-  if not public.can_write(_tenant, 'pos') then
+  if not public.platform_admin_has_operational_support_session(_tenant)
+     and not public.can_write(_tenant, 'pos') then
     raise exception 'ليس لديك صلاحية تسجيل المبيعات';
   end if;
 
@@ -409,7 +410,8 @@ begin
     raise exception 'الفرع غير موجود';
   end if;
 
-  if not exists (
+  if not public.platform_admin_has_operational_support_session(_tenant)
+     and not exists (
     select 1
     from public.memberships m
     where m.tenant_id = _tenant
@@ -707,7 +709,8 @@ begin
     raise exception 'الطلب غير موجود';
   end if;
 
-  if not exists (
+  if not public.platform_admin_has_operational_support_session(v_tenant)
+     and not exists (
     select 1
     from public.memberships m
     where m.tenant_id = v_tenant

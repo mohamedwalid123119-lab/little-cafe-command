@@ -19,6 +19,23 @@ export const Route = createFileRoute("/_authenticated/app/pos")({
 });
 
 type Screen = "operations" | "sale";
+type CashMovementRow = {
+  id: string;
+  movement_type: "withdrawal" | "deposit";
+  amount: number;
+  reason: string;
+  created_at: string;
+  created_by: string;
+};
+
+type OrderEventRow = {
+  id: string;
+  event_type: string;
+  details: Record<string, unknown>;
+  actor_id: string | null;
+  created_at: string;
+};
+
 type OrderRow = {
   id: string;
   order_number: number | null;
@@ -35,7 +52,9 @@ type OrderRow = {
   notes?: string | null;
   barista_status?: string | null;
   barista_rejection_reason?: string | null;
-  order_items?: { product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  order_items?: { variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
 };
 
 const money = (n: number, currency: string) =>
@@ -80,6 +99,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   );
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
   const [showSummary, setShowSummary] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [tab, setTab] = useState<"all" | "deleted">("all");
@@ -97,6 +118,11 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [tableLabel, setTableLabel] = useState("");
   const [notes, setNotes] = useState("");
   const [received, setReceived] = useState("");
+  const [openingBalance, setOpeningBalance] = useState("0");
+  const [closingBalance, setClosingBalance] = useState("");
+  const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
+  const [movementAmount, setMovementAmount] = useState("");
+  const [movementReason, setMovementReason] = useState("");
   const [message, setMessage] = useState("");
 
   const [filterFrom, setFilterFrom] = useState("");
@@ -105,6 +131,24 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const { data: session, isLoading: sessionLoading } = useQuery({
     ...q.openSession(tenantId, branchId),
     enabled: Boolean(branchId),
+    refetchInterval: 5000,
+  });
+
+  const { data: cashMovements = [] } = useQuery<CashMovementRow[]>({
+    queryKey: ["pos-cash-movements", tenantId, branchId, session?.id],
+    enabled: Boolean(session?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("cash_movements")
+        .select("id, movement_type, amount, reason, created_at, created_by")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("cash_session_id", session!.id)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as CashMovementRow[];
+    },
   });
 
   const { data: orders = [], refetch: refetchOrders, isFetching } = useQuery<OrderRow[]>({
@@ -117,8 +161,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .select(`
           id, order_number, order_type, status, payment_status,
           subtotal, discount, tax, total, payment_method, created_at,
-          table_label, notes, barista_status, barista_rejection_reason,
-          order_items(product_name, quantity, unit_price, line_total, notes)
+          table_label, notes, barista_status, barista_rejection_reason, deleted_at, deleted_by,
+          order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
@@ -129,6 +173,34 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       return (data ?? []) as OrderRow[];
     },
   });
+
+  const { data: orderEvents = [], isLoading: orderEventsLoading } = useQuery<OrderEventRow[]>({
+    queryKey: ["pos-order-events", tenantId, branchId, selectedOrder?.id],
+    enabled: Boolean(selectedOrder?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("order_events")
+        .select("id, event_type, details, actor_id, created_at")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("order_id", selectedOrder!.id)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      return (data ?? []) as OrderEventRow[];
+    },
+  });
+
+  const eventLabel: Record<string, string> = {
+    order_created: "إنشاء الطلب",
+    order_updated: "تعديل الطلب",
+    order_soft_deleted: "نقل إلى المحذوفات",
+    order_restored: "استعادة الطلب",
+    order_deleted: "حذف نهائي",
+    item_added: "إضافة صنف",
+    item_updated: "تعديل صنف",
+    item_removed: "حذف صنف",
+  };
 
   const totals = useMemo(
     () => computeTotals(cart, Number(discount) || 0, Number(tenant.vat_percent) || 0, tenant.prices_include_vat),
@@ -185,6 +257,147 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب."),
   });
 
+  const updateOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingOrderId) throw new Error("لا يوجد طلب قيد التعديل.");
+      if (!session?.id) throw new Error("الوردية غير مفتوحة.");
+      if (!cart.length) throw new Error("لا يمكن حفظ طلب فارغ.");
+      if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
+      const { error } = await (supabase as any).rpc("update_draft_order", {
+        _order: editingOrderId,
+        _items: saleItems(cart),
+        _order_type: orderType,
+        _table_label: tableLabel.trim() || null,
+        _discount: Number(discount) || 0,
+        _notes: notes.trim() || null,
+      });
+      if (error) throw error;
+      const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", {
+        _order: editingOrderId,
+      });
+      if (sendError) throw new Error(`تم حفظ التعديلات، لكن تعذر إعادة إرسال الطلب للباريستا: ${sendError.message}`);
+    },
+    onSuccess: async () => {
+      setMessage("تم حفظ تعديلات الطلب وإعادة إرساله للباريستا.");
+      setEditingOrderId(null);
+      setCart([]);
+      setDiscount("0");
+      setTableLabel("");
+      setNotes("");
+      setScreen("operations");
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تعديل الطلب."),
+  });
+
+  const openSessionMutation = useMutation({
+    mutationFn: async () => {
+      const amount = Number(openingBalance);
+      if (!Number.isFinite(amount) || amount < 0) throw new Error("رصيد الفتح غير صحيح.");
+      const { error } = await supabase.from("cash_sessions").insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        opening_balance: amount,
+        status: "open",
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تم فتح الوردية بنجاح.");
+      setClosingBalance("");
+      await queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] });
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر فتح الوردية."),
+  });
+
+  const closeSessionMutation = useMutation({
+    mutationFn: async () => {
+      if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
+      const amount = Number(closingBalance);
+      if (!Number.isFinite(amount) || amount < 0 || closingBalance.trim() === "") {
+        throw new Error("أدخل رصيد الإغلاق الفعلي بشكل صحيح.");
+      }
+      const { error } = await supabase.from("cash_sessions").update({
+        status: "closed",
+        closing_balance: amount,
+      }).eq("id", session.id).eq("status", "open");
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تم إغلاق الوردية وحفظ رصيد الخزنة.");
+      setClosingBalance("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
+      ]);
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إغلاق الوردية."),
+  });
+
+  const cashMovementMutation = useMutation({
+    mutationFn: async () => {
+      if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
+      const amount = Number(movementAmount);
+      const reason = movementReason.trim();
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("أدخل مبلغًا أكبر من صفر.");
+      if (reason.length < 3 || reason.length > 500) throw new Error("اكتب سبب الحركة من 3 إلى 500 حرف.");
+      const { error } = await (supabase as any).from("cash_movements").insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        cash_session_id: session.id,
+        movement_type: movementType,
+        amount,
+        reason,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(movementType === "withdrawal" ? "تم تسجيل السحب النقدي." : "تم تسجيل الإضافة النقدية.");
+      setMovementAmount("");
+      setMovementReason("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pos-cash-movements", tenantId, branchId] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
+      ]);
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تسجيل الحركة النقدية."),
+  });
+
+  const deleteOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
+      if (deleteReason.trim().length < 3) throw new Error("اكتب سبب الحذف.");
+      const { error } = await (supabase as any).rpc("soft_delete_order", {
+        _order: selectedOrder.id,
+        _reason: deleteReason.trim(),
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تم نقل الطلب إلى المحذوفات. إذا كان مدفوعًا فقد تم إلغاء البيع وإرجاع المخزون.");
+      setSelectedOrder(null);
+      setDeleteReason("");
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر حذف الطلب."),
+  });
+
+  const restoreOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
+      const { error } = await (supabase as any).rpc("restore_deleted_order", {
+        _order: selectedOrder.id,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تمت استعادة سجل الطلب. الفاتورة المدفوعة الملغاة تظل ملغاة ولا يعاد تحصيلها.");
+      setSelectedOrder(null);
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذرت استعادة الطلب."),
+  });
+
   const payMutation = useMutation({
     mutationFn: async ({ orderId, method }: { orderId: string; method: PaymentMethod }) => {
       const { data, error } = await (supabase as any).rpc("pay_order", {
@@ -207,7 +420,30 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
       queryClient.invalidateQueries({ queryKey: ["ingredients"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-catalog"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
     ]);
+  }
+
+  function beginEditOrder(order: OrderRow) {
+    if (!order.order_items?.length || order.order_items.some((item) => !item.variant_id)) {
+      setMessage("تعذر تحميل تفاصيل الأصناف اللازمة للتعديل.");
+      return;
+    }
+    setEditingOrderId(order.id);
+    setCart(order.order_items.map((item) => ({
+      variantId: item.variant_id,
+      name: item.product_name,
+      unitPrice: Number(item.unit_price ?? 0),
+      quantity: Number(item.quantity),
+      notes: item.notes ?? undefined,
+    })));
+    setDiscount(String(Number(order.discount ?? 0)));
+    setOrderType(order.order_type as OrderType);
+    setTableLabel(order.table_label ?? "");
+    setNotes(order.notes ?? "");
+    setSelectedOrder(null);
+    setMessage("");
+    setScreen("sale");
   }
 
   function resetFilters() {
@@ -222,7 +458,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
     return orders.filter((order) => {
-      const isDeleted = Boolean((order as any).deleted_at);
+      const isDeleted = Boolean(order.deleted_at);
       if (tab === "deleted" ? !isDeleted : isDeleted) return false;
 
       const searchable = [
@@ -252,7 +488,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const unpaidOrders = orders.filter((o) => o.status !== "completed");
+  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.status !== "completed");
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -290,9 +526,77 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       </header>
 
       {!sessionLoading && !session && (
-        <div className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          لا توجد وردية مفتوحة لهذا الفرع. افتح الوردية أولاً لتسجيل الطلبات.
-        </div>
+        <section className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+          <h3 className="font-black">فتح وردية جديدة</h3>
+          <p className="mt-1">سجّل المبلغ النقدي الموجود في درج الكاشير عند بداية الوردية.</p>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <label className="min-w-44 flex-1 font-semibold">رصيد الفتح بالجنيه
+              <input type="number" min="0" step="0.01" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} className="mt-1 h-11 w-full rounded-lg border bg-background px-3 text-foreground" />
+            </label>
+            <button disabled={openSessionMutation.isPending || !branchId} onClick={() => openSessionMutation.mutate()} className="h-11 rounded-lg bg-emerald-700 px-5 font-bold text-white disabled:opacity-50">
+              {openSessionMutation.isPending ? "جارٍ فتح الوردية..." : "فتح الوردية"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {session && (
+        <section className="rounded-xl border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-black">الوردية الحالية والخزنة</h3>
+              <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(Number(session.opening_balance), tenant.currency)}</p>
+              <p className="text-xs text-muted-foreground">الرصيد المتوقع يتحدث تلقائيًا من رصيد الفتح ومبيعات الكاش والإيداعات والسحوبات.</p>
+              <p className="mt-2 text-lg font-black text-primary">الخزنة المتوقعة: {money(Number(session.expected_balance ?? session.opening_balance), tenant.currency)}</p>
+            </div>
+            <span className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">مفتوحة</span>
+          </div>
+          <div className="mt-3 flex flex-wrap items-end gap-3 border-t pt-3">
+            <label className="min-w-44 flex-1 text-sm font-semibold">النقد الفعلي عند الإغلاق بالجنيه
+              <input type="number" min="0" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} placeholder="أدخل المبلغ بعد العد" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+            </label>
+            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at)} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+              {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
+            </button>
+          </div>
+          {orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at) && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل إنهاء أو إلغاء الطلبات غير المحصلة.</p>}
+
+          <div className="mt-4 space-y-3 border-t pt-4">
+            <h4 className="font-black">حركة الخزنة</h4>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label className="text-sm font-semibold">نوع الحركة
+                <select value={movementType} onChange={(e) => setMovementType(e.target.value as "withdrawal" | "deposit")} className="mt-1 h-11 w-full rounded-lg border bg-background px-3">
+                  <option value="withdrawal">سحب نقدي</option>
+                  <option value="deposit">إضافة نقدية</option>
+                </select>
+              </label>
+              <label className="text-sm font-semibold">المبلغ بالجنيه
+                <input type="number" min="0.01" step="0.01" value={movementAmount} onChange={(e) => setMovementAmount(e.target.value)} placeholder="0.00" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+              </label>
+              <label className="text-sm font-semibold">سبب الحركة
+                <input value={movementReason} onChange={(e) => setMovementReason(e.target.value)} maxLength={500} placeholder="اكتب سبب السحب أو الإضافة" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+              </label>
+            </div>
+            <button disabled={cashMovementMutation.isPending || !movementAmount.trim() || movementReason.trim().length < 3} onClick={() => cashMovementMutation.mutate()} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-primary-foreground disabled:opacity-50">
+              {cashMovementMutation.isPending ? "جارٍ حفظ الحركة..." : movementType === "withdrawal" ? "تسجيل السحب" : "تسجيل الإضافة"}
+            </button>
+            <div className="space-y-2">
+              {cashMovements.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">لا توجد حركات نقدية مسجلة في الوردية.</p>
+              ) : cashMovements.map((movement) => (
+                <div key={movement.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                  <div>
+                    <b>{movement.movement_type === "withdrawal" ? "سحب نقدي" : "إضافة نقدية"}</b>
+                    <p className="mt-1 text-xs text-muted-foreground">{movement.reason} · {time(movement.created_at)}</p>
+                  </div>
+                  <b className={movement.movement_type === "withdrawal" ? "text-red-600" : "text-emerald-600"}>
+                    {movement.movement_type === "withdrawal" ? "−" : "+"}{money(Number(movement.amount), tenant.currency)}
+                  </b>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       )}
 
       {screen === "operations" ? (
@@ -399,10 +703,10 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-xl font-black">عملية بيع جديدة</h3>
-              <p className="text-sm text-muted-foreground">اختر المنتجات وأضفها إلى الفاتورة</p>
+              <h3 className="text-xl font-black">{editingOrderId ? "تعديل طلب قائم" : "عملية بيع جديدة"}</h3>
+              <p className="text-sm text-muted-foreground">{editingOrderId ? "عدّل الأصناف والكميات والخصم والطاولة ثم أعد الإرسال للباريستا" : "اختر المنتجات وأضفها إلى الفاتورة"}</p>
             </div>
-            <button onClick={() => setScreen("operations")} className="rounded-xl border px-4 py-2 text-sm">رجوع للعمليات</button>
+            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(260px,0.9fr)_minmax(400px,1.8fr)_210px]">
@@ -457,8 +761,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
               </div>
 
-              <button disabled={!session?.id || !cart.length || createOrderMutation.isPending || (orderType === "dine_in" && !tableLabel.trim())} onClick={() => createOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-40">
-                {createOrderMutation.isPending ? "جارٍ إرسال الطلب..." : "إرسال الطلب للباريستا"}
+              <button disabled={!session?.id || !cart.length || createOrderMutation.isPending || updateOrderMutation.isPending || (orderType === "dine_in" && !tableLabel.trim())} onClick={() => editingOrderId ? updateOrderMutation.mutate() : createOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-40">
+                {updateOrderMutation.isPending || createOrderMutation.isPending ? "جارٍ الحفظ..." : editingOrderId ? "حفظ التعديلات وإعادة الإرسال" : "إرسال الطلب للباريستا"}
               </button>
             </aside>
 
@@ -518,6 +822,78 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               <div className="flex justify-between border-t pt-3 text-xl font-black"><span>الإجمالي</span><span className="text-primary">{money(Number(selectedOrder.total), tenant.currency)}</span></div>
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات: {selectedOrder.notes}</p>}
+            <div className="mt-4 rounded-xl border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-bold">سجل عمليات الطلب</h4>
+                <span className="text-xs text-muted-foreground">آخر 30 حدث</span>
+              </div>
+              {orderEventsLoading ? (
+                <p className="mt-3 text-sm text-muted-foreground">جارٍ تحميل السجل...</p>
+              ) : orderEvents.length === 0 ? (
+                <p className="mt-3 text-sm text-muted-foreground">لا توجد أحداث مسجلة لهذا الطلب.</p>
+              ) : (
+                <div className="mt-3 max-h-64 space-y-3 overflow-y-auto">
+                  {orderEvents.map((event) => (
+                    <div key={event.id} className="border-r-2 border-primary/40 pr-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="text-sm">{eventLabel[event.event_type] ?? event.event_type}</b>
+                        <time className="text-xs text-muted-foreground">{dateLabel(event.created_at)} · {time(event.created_at)}</time>
+                      </div>
+                      {event.event_type === "order_soft_deleted" && typeof event.details.reason_and_notes === "string" && (
+                        <p className="mt-1 text-xs text-muted-foreground">{event.details.reason_and_notes}</p>
+                      )}
+                      {event.event_type === "item_added" || event.event_type === "item_removed" ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {String(event.details.product_name ?? "")} · كمية {String(event.details.quantity ?? "")}
+                        </p>
+                      ) : null}
+                      {event.event_type === "item_updated" && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {String(event.details.old_quantity ?? "")} ← {String(event.details.new_quantity ?? "")} · {String(event.details.new_product_name ?? event.details.old_product_name ?? "")}
+                        </p>
+                      )}
+                      <p className="mt-1 text-[11px] text-muted-foreground">المنفذ: {event.actor_id ?? "النظام"}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {selectedOrder.deleted_at ? (
+              <div className="mt-4 space-y-2 border-t pt-4">
+                {selectedOrder.status === "cancelled" && selectedOrder.payment_status === "paid" && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    هذه فاتورة مدفوعة تم إلغاؤها وإرجاع مخزونها. الاستعادة هنا تعيد السجل إلى قائمة العمليات كفاتورة ملغاة فقط، ولا تعيد البيع أو تخصم المخزون مرة أخرى.
+                  </p>
+                )}
+                <button disabled={restoreOrderMutation.isPending} onClick={() => restoreOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">
+                  {restoreOrderMutation.isPending ? "جارٍ الاستعادة..." : "استعادة من المحذوفات"}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2 border-t pt-4">
+                {selectedOrder.status === "completed" && selectedOrder.payment_status === "paid" && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    حذف فاتورة مدفوعة يعني إلغاء البيع وإرجاع المخزون، ومتاح للمالك أو المدير فقط. الاستعادة لاحقًا تعيد السجل كملغى ولا تعيد التحصيل.
+                  </p>
+                )}
+                <label className="block text-sm font-semibold">سبب الحذف
+                  <textarea value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} minLength={3} maxLength={500} rows={2} placeholder="اكتب سبب الحذف..." className="mt-1 w-full rounded-lg border bg-background p-3" />
+                </label>
+                <button disabled={deleteOrderMutation.isPending || deleteReason.trim().length < 3} onClick={() => deleteOrderMutation.mutate()} className="w-full rounded-xl bg-red-700 py-3 font-bold text-white disabled:opacity-50">
+                  {deleteOrderMutation.isPending ? "جارٍ نقل الطلب..." : "نقل إلى المحذوفات"}
+                </button>
+              </div>
+            )}
+
+            {!selectedOrder.deleted_at
+              && selectedOrder.status === "pending"
+              && selectedOrder.payment_status === "unpaid"
+              && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
+                <button onClick={() => beginEditOrder(selectedOrder)} className="mt-4 w-full rounded-xl border border-primary py-3 font-bold text-primary">
+                  تعديل الطلب قبل إعادة إرساله
+                </button>
+              )}
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
             {selectedOrder.status !== "completed" && selectedOrder.barista_status === "accepted" && (
               <div className="mt-4 space-y-3 border-t pt-4">
@@ -557,8 +933,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             </div>
             <div className="mt-5 space-y-2 border-t pt-4 text-sm">
               <div className="flex justify-between"><span>إجمالي الضريبة</span><b>{money(taxTotal, tenant.currency)}</b></div>
-              <div className="flex justify-between"><span>السحوبات</span><b>غير متاحة في سجل البيانات الحالي</b></div>
-              <div className="flex justify-between"><span>صافي بعد السحوبات</span><b>لا يمكن حسابه دون سجل السحوبات</b></div>
+              <div className="flex justify-between"><span>إجمالي السحوبات</span><b>{money(cashMovements.filter((m) => m.movement_type === "withdrawal").reduce((sum, m) => sum + Number(m.amount), 0), tenant.currency)}</b></div>
+              <div className="flex justify-between"><span>إجمالي الإضافات</span><b>{money(cashMovements.filter((m) => m.movement_type === "deposit").reduce((sum, m) => sum + Number(m.amount), 0), tenant.currency)}</b></div>
+              <div className="flex justify-between"><span>الخزنة المتوقعة</span><b>{money(Number(session?.expected_balance ?? 0), tenant.currency)}</b></div>
             </div>
           </section>
         </div>

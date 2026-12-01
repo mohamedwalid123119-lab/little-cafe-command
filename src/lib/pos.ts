@@ -6,6 +6,7 @@ export interface CartLine {
   name: string;
   unitPrice: number;
   quantity: number;
+  notes?: string;
 }
 
 export const PAYMENT_METHODS = ["cash", "card", "wallet", "other"] as const;
@@ -66,7 +67,7 @@ export function changeDue(total: number, received: number): number | null {
 }
 
 /** Payload for public.create_sale. */
-export const saleItems = (lines: CartLine[]) => lines.map((l) => ({ variant_id: l.variantId, quantity: l.quantity }));
+export const saleItems = (lines: CartLine[]) => lines.map((l) => ({ variant_id: l.variantId, quantity: l.quantity, ...(l.notes != null ? { notes: l.notes } : {}) }));
 
 /** Expected cash in the drawer: opening balance + completed cash sales of the shift. */
 export function expectedCash(opening: number, orders: { status: string; payment_method: string | null; total: number }[]) {
