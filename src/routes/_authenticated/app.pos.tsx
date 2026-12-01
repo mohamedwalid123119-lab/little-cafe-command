@@ -889,7 +889,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             {!selectedOrder.deleted_at
               && selectedOrder.status === "pending"
               && selectedOrder.payment_status === "unpaid"
-              && ["not_sent", "rejected"].includes(selectedOrder.barista_status ?? "") && (
+              && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
                 <button onClick={() => beginEditOrder(selectedOrder)} className="mt-4 w-full rounded-xl border border-primary py-3 font-bold text-primary">
                   تعديل الطلب قبل إعادة إرساله
                 </button>
