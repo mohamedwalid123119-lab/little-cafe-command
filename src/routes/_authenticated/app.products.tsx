@@ -720,7 +720,7 @@ function Products({ tenantId }: { tenantId: string }) {
             <div key={product.id} className="space-y-3 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  {imageUrls[product.id] ? <img src={imageUrls[product.id]} alt={product.name} className="mb-2 h-20 w-20 rounded-lg border object-cover" /> : null}
+                  {imageUrls[product.id] ? <div className="mb-2"><img src={imageUrls[product.id]} alt={product.name} className="h-20 w-20 rounded-lg border object-cover" /><button type="button" className="mt-1 text-xs text-destructive" onClick={async () => { const path = product.image_path; if (!path || !window.confirm(isArabic ? "حذف صورة المنتج؟" : "Delete product image?")) return; const { error: storageError } = await supabase.storage.from("product-images").remove([path]); if (storageError) { setMessage(storageError.message); return; } const { error } = await supabase.from("products").update({ image_path: null }).eq("id", product.id).eq("tenant_id", tenantId); if (error) setMessage(error.message); else { setMessage(isArabic ? "تم حذف الصورة." : "Image deleted."); await refresh(); } }}> {isArabic ? "حذف الصورة" : "Remove image"}</button></div> : null}
                   <h3 className="font-bold">{product.name}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {categories.find((category) => category.id === product.category_id)?.name ??
@@ -733,6 +733,7 @@ function Products({ tenantId }: { tenantId: string }) {
                   )}
                 </div>
 
+                <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={async () => { const name = window.prompt(isArabic ? "اسم المنتج" : "Product name", product.name); const priceText = window.prompt(isArabic ? "السعر" : "Price", String(product.product_variants?.find((v) => v.is_default)?.selling_price ?? 0)); if (!name?.trim() || priceText === null) return; const price = Number(priceText); if (!Number.isFinite(price) || price < 0) { setMessage(isArabic ? "السعر غير صحيح." : "Invalid price."); return; } const { error } = await supabase.from("products").update({ name: name.trim() }).eq("id", product.id).eq("tenant_id", tenantId); if (error) { setMessage(error.message); return; } const variant = product.product_variants?.find((v) => v.is_default) ?? product.product_variants?.[0]; if (variant) { const { error: priceError } = await supabase.from("product_variants").update({ selling_price: price }).eq("id", variant.id).eq("tenant_id", tenantId); if (priceError) { setMessage(priceError.message); return; } } setMessage(isArabic ? "تم تعديل المنتج." : "Product updated."); await refresh(); }}>{isArabic ? "تعديل" : "Edit"}</button>
                 <button type="button" className="rounded-lg border border-destructive px-3 py-2 text-sm text-destructive" onClick={async () => {
                   if (!window.confirm(isArabic ? "حذف المنتج من الكتالوج؟ ستظل بيانات الطلبات القديمة محفوظة." : "Remove this product from the catalog? Historical orders are preserved.")) return;
                   const { error } = await supabase.rpc("delete_catalog_product", { _product: product.id });
