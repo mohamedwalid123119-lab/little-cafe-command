@@ -65,10 +65,23 @@ WITH CHECK (
   )
 );
 
-CREATE POLICY cash_movements_platform_support
-ON public.cash_movements FOR ALL TO authenticated
-USING (platform_admin_has_operational_support_session(tenant_id))
-WITH CHECK (platform_admin_has_operational_support_session(tenant_id));
+CREATE POLICY cash_movements_platform_support_read
+ON public.cash_movements FOR SELECT TO authenticated
+USING (platform_admin_has_operational_support_session(tenant_id));
+
+CREATE POLICY cash_movements_platform_support_insert
+ON public.cash_movements FOR INSERT TO authenticated
+WITH CHECK (
+  platform_admin_has_operational_support_session(tenant_id)
+  AND created_by = (SELECT auth.uid())
+  AND EXISTS (
+    SELECT 1 FROM public.cash_sessions s
+    WHERE s.id = cash_movements.cash_session_id
+      AND s.tenant_id = cash_movements.tenant_id
+      AND s.branch_id = cash_movements.branch_id
+      AND s.status = 'open'
+  )
+);
 
 CREATE TRIGGER trg_audit_cash_movements
 AFTER INSERT ON public.cash_movements
