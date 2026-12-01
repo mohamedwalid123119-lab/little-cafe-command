@@ -35,6 +35,8 @@ type OrderRow = {
   notes?: string | null;
   barista_status?: string | null;
   barista_rejection_reason?: string | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
   order_items?: { product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
 };
 
@@ -97,6 +99,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [tableLabel, setTableLabel] = useState("");
   const [notes, setNotes] = useState("");
   const [received, setReceived] = useState("");
+  const [openingBalance, setOpeningBalance] = useState("0");
+  const [closingBalance, setClosingBalance] = useState("");
   const [message, setMessage] = useState("");
 
   const [filterFrom, setFilterFrom] = useState("");
@@ -117,7 +121,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .select(`
           id, order_number, order_type, status, payment_status,
           subtotal, discount, tax, total, payment_method, created_at,
-          table_label, notes, barista_status, barista_rejection_reason,
+          table_label, notes, barista_status, barista_rejection_reason, deleted_at, deleted_by,
           order_items(product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
@@ -185,6 +189,50 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب."),
   });
 
+  const openSessionMutation = useMutation({
+    mutationFn: async () => {
+      const amount = Number(openingBalance);
+      if (!Number.isFinite(amount) || amount < 0) throw new Error("رصيد الفتح غير صحيح.");
+      const { error } = await supabase.from("cash_sessions").insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        opening_balance: amount,
+        status: "open",
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تم فتح الوردية بنجاح.");
+      setClosingBalance("");
+      await queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] });
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر فتح الوردية."),
+  });
+
+  const closeSessionMutation = useMutation({
+    mutationFn: async () => {
+      if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
+      const amount = Number(closingBalance);
+      if (!Number.isFinite(amount) || amount < 0 || closingBalance.trim() === "") {
+        throw new Error("أدخل رصيد الإغلاق الفعلي بشكل صحيح.");
+      }
+      const { error } = await supabase.from("cash_sessions").update({
+        status: "closed",
+        closing_balance: amount,
+      }).eq("id", session.id).eq("status", "open");
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تم إغلاق الوردية وحفظ رصيد الخزنة.");
+      setClosingBalance("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
+      ]);
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إغلاق الوردية."),
+  });
+
   const payMutation = useMutation({
     mutationFn: async ({ orderId, method }: { orderId: string; method: PaymentMethod }) => {
       const { data, error } = await (supabase as any).rpc("pay_order", {
@@ -222,7 +270,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
     return orders.filter((order) => {
-      const isDeleted = Boolean((order as any).deleted_at);
+      const isDeleted = Boolean(order.deleted_at);
       if (tab === "deleted" ? !isDeleted : isDeleted) return false;
 
       const searchable = [
@@ -290,9 +338,40 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       </header>
 
       {!sessionLoading && !session && (
-        <div className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          لا توجد وردية مفتوحة لهذا الفرع. افتح الوردية أولاً لتسجيل الطلبات.
-        </div>
+        <section className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+          <h3 className="font-black">فتح وردية جديدة</h3>
+          <p className="mt-1">سجّل المبلغ النقدي الموجود في درج الكاشير عند بداية الوردية.</p>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <label className="min-w-44 flex-1 font-semibold">رصيد الفتح بالجنيه
+              <input type="number" min="0" step="0.01" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} className="mt-1 h-11 w-full rounded-lg border bg-background px-3 text-foreground" />
+            </label>
+            <button disabled={openSessionMutation.isPending || !branchId} onClick={() => openSessionMutation.mutate()} className="h-11 rounded-lg bg-emerald-700 px-5 font-bold text-white disabled:opacity-50">
+              {openSessionMutation.isPending ? "جارٍ فتح الوردية..." : "فتح الوردية"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {session && (
+        <section className="rounded-xl border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-black">الوردية الحالية والخزنة</h3>
+              <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(Number(session.opening_balance), tenant.currency)}</p>
+              <p className="text-xs text-muted-foreground">تُحسب الخزنة المتوقعة من رصيد الفتح ومبيعات الكاش المسجلة.</p>
+            </div>
+            <span className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">مفتوحة</span>
+          </div>
+          <div className="mt-3 flex flex-wrap items-end gap-3 border-t pt-3">
+            <label className="min-w-44 flex-1 text-sm font-semibold">النقد الفعلي عند الإغلاق بالجنيه
+              <input type="number" min="0" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} placeholder="أدخل المبلغ بعد العد" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+            </label>
+            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => o.status !== "completed" && !o.deleted_at)} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+              {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
+            </button>
+          </div>
+          {orders.some((o) => o.status !== "completed" && !o.deleted_at) && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل إنهاء أو إلغاء الطلبات غير المحصلة.</p>}
+        </section>
       )}
 
       {screen === "operations" ? (
