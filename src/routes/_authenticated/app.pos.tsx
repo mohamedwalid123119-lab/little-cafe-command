@@ -19,6 +19,15 @@ export const Route = createFileRoute("/_authenticated/app/pos")({
 });
 
 type Screen = "operations" | "sale";
+type CashMovementRow = {
+  id: string;
+  movement_type: "withdrawal" | "deposit";
+  amount: number;
+  reason: string;
+  created_at: string;
+  created_by: string;
+};
+
 type OrderRow = {
   id: string;
   order_number: number | null;
@@ -101,6 +110,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [received, setReceived] = useState("");
   const [openingBalance, setOpeningBalance] = useState("0");
   const [closingBalance, setClosingBalance] = useState("");
+  const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
+  const [movementAmount, setMovementAmount] = useState("");
+  const [movementReason, setMovementReason] = useState("");
   const [message, setMessage] = useState("");
 
   const [filterFrom, setFilterFrom] = useState("");
@@ -109,6 +121,24 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const { data: session, isLoading: sessionLoading } = useQuery({
     ...q.openSession(tenantId, branchId),
     enabled: Boolean(branchId),
+    refetchInterval: 5000,
+  });
+
+  const { data: cashMovements = [] } = useQuery<CashMovementRow[]>({
+    queryKey: ["pos-cash-movements", tenantId, branchId, session?.id],
+    enabled: Boolean(session?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("cash_movements")
+        .select("id, movement_type, amount, reason, created_at, created_by")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("cash_session_id", session!.id)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as CashMovementRow[];
+    },
   });
 
   const { data: orders = [], refetch: refetchOrders, isFetching } = useQuery<OrderRow[]>({
@@ -233,6 +263,35 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إغلاق الوردية."),
   });
 
+  const cashMovementMutation = useMutation({
+    mutationFn: async () => {
+      if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
+      const amount = Number(movementAmount);
+      const reason = movementReason.trim();
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("أدخل مبلغًا أكبر من صفر.");
+      if (reason.length < 3 || reason.length > 500) throw new Error("اكتب سبب الحركة من 3 إلى 500 حرف.");
+      const { error } = await (supabase as any).from("cash_movements").insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        cash_session_id: session.id,
+        movement_type: movementType,
+        amount,
+        reason,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(movementType === "withdrawal" ? "تم تسجيل السحب النقدي." : "تم تسجيل الإضافة النقدية.");
+      setMovementAmount("");
+      setMovementReason("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pos-cash-movements", tenantId, branchId] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
+      ]);
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تسجيل الحركة النقدية."),
+  });
+
   const payMutation = useMutation({
     mutationFn: async ({ orderId, method }: { orderId: string; method: PaymentMethod }) => {
       const { data, error } = await (supabase as any).rpc("pay_order", {
@@ -255,6 +314,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
       queryClient.invalidateQueries({ queryKey: ["ingredients"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-catalog"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
     ]);
   }
 
@@ -358,7 +418,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <div>
               <h3 className="font-black">الوردية الحالية والخزنة</h3>
               <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(Number(session.opening_balance), tenant.currency)}</p>
-              <p className="text-xs text-muted-foreground">تُحسب الخزنة المتوقعة من رصيد الفتح ومبيعات الكاش المسجلة.</p>
+              <p className="text-xs text-muted-foreground">الرصيد المتوقع يتحدث تلقائيًا من رصيد الفتح ومبيعات الكاش والإيداعات والسحوبات.</p>
+              <p className="mt-2 text-lg font-black text-primary">الخزنة المتوقعة: {money(Number(session.expected_balance ?? session.opening_balance), tenant.currency)}</p>
             </div>
             <span className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">مفتوحة</span>
           </div>
@@ -371,6 +432,42 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             </button>
           </div>
           {orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at) && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل إنهاء أو إلغاء الطلبات غير المحصلة.</p>}
+
+          <div className="mt-4 space-y-3 border-t pt-4">
+            <h4 className="font-black">حركة الخزنة</h4>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label className="text-sm font-semibold">نوع الحركة
+                <select value={movementType} onChange={(e) => setMovementType(e.target.value as "withdrawal" | "deposit")} className="mt-1 h-11 w-full rounded-lg border bg-background px-3">
+                  <option value="withdrawal">سحب نقدي</option>
+                  <option value="deposit">إضافة نقدية</option>
+                </select>
+              </label>
+              <label className="text-sm font-semibold">المبلغ بالجنيه
+                <input type="number" min="0.01" step="0.01" value={movementAmount} onChange={(e) => setMovementAmount(e.target.value)} placeholder="0.00" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+              </label>
+              <label className="text-sm font-semibold">سبب الحركة
+                <input value={movementReason} onChange={(e) => setMovementReason(e.target.value)} maxLength={500} placeholder="اكتب سبب السحب أو الإضافة" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+              </label>
+            </div>
+            <button disabled={cashMovementMutation.isPending || !movementAmount.trim() || movementReason.trim().length < 3} onClick={() => cashMovementMutation.mutate()} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-primary-foreground disabled:opacity-50">
+              {cashMovementMutation.isPending ? "جارٍ حفظ الحركة..." : movementType === "withdrawal" ? "تسجيل السحب" : "تسجيل الإضافة"}
+            </button>
+            <div className="space-y-2">
+              {cashMovements.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">لا توجد حركات نقدية مسجلة في الوردية.</p>
+              ) : cashMovements.map((movement) => (
+                <div key={movement.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                  <div>
+                    <b>{movement.movement_type === "withdrawal" ? "سحب نقدي" : "إضافة نقدية"}</b>
+                    <p className="mt-1 text-xs text-muted-foreground">{movement.reason} · {time(movement.created_at)}</p>
+                  </div>
+                  <b className={movement.movement_type === "withdrawal" ? "text-red-600" : "text-emerald-600"}>
+                    {movement.movement_type === "withdrawal" ? "−" : "+"}{money(Number(movement.amount), tenant.currency)}
+                  </b>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
       )}
 
@@ -636,8 +733,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             </div>
             <div className="mt-5 space-y-2 border-t pt-4 text-sm">
               <div className="flex justify-between"><span>إجمالي الضريبة</span><b>{money(taxTotal, tenant.currency)}</b></div>
-              <div className="flex justify-between"><span>السحوبات</span><b>غير متاحة في سجل البيانات الحالي</b></div>
-              <div className="flex justify-between"><span>صافي بعد السحوبات</span><b>لا يمكن حسابه دون سجل السحوبات</b></div>
+              <div className="flex justify-between"><span>إجمالي السحوبات</span><b>{money(cashMovements.filter((m) => m.movement_type === "withdrawal").reduce((sum, m) => sum + Number(m.amount), 0), tenant.currency)}</b></div>
+              <div className="flex justify-between"><span>إجمالي الإضافات</span><b>{money(cashMovements.filter((m) => m.movement_type === "deposit").reduce((sum, m) => sum + Number(m.amount), 0), tenant.currency)}</b></div>
+              <div className="flex justify-between"><span>الخزنة المتوقعة</span><b>{money(Number(session?.expected_balance ?? 0), tenant.currency)}</b></div>
             </div>
           </section>
         </div>
