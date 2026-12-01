@@ -28,6 +28,14 @@ type CashMovementRow = {
   created_by: string;
 };
 
+type OrderEventRow = {
+  id: string;
+  event_type: string;
+  details: Record<string, unknown>;
+  actor_id: string | null;
+  created_at: string;
+};
+
 type OrderRow = {
   id: string;
   order_number: number | null;
@@ -164,6 +172,34 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       return (data ?? []) as OrderRow[];
     },
   });
+
+  const { data: orderEvents = [], isLoading: orderEventsLoading } = useQuery<OrderEventRow[]>({
+    queryKey: ["pos-order-events", tenantId, branchId, selectedOrder?.id],
+    enabled: Boolean(selectedOrder?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("order_events")
+        .select("id, event_type, details, actor_id, created_at")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("order_id", selectedOrder!.id)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      return (data ?? []) as OrderEventRow[];
+    },
+  });
+
+  const eventLabel: Record<string, string> = {
+    order_created: "إنشاء الطلب",
+    order_updated: "تعديل الطلب",
+    order_soft_deleted: "نقل إلى المحذوفات",
+    order_restored: "استعادة الطلب",
+    order_deleted: "حذف نهائي",
+    item_added: "إضافة صنف",
+    item_updated: "تعديل صنف",
+    item_removed: "حذف صنف",
+  };
 
   const totals = useMemo(
     () => computeTotals(cart, Number(discount) || 0, Number(tenant.vat_percent) || 0, tenant.prices_include_vat),
@@ -730,6 +766,43 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               <div className="flex justify-between border-t pt-3 text-xl font-black"><span>الإجمالي</span><span className="text-primary">{money(Number(selectedOrder.total), tenant.currency)}</span></div>
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات: {selectedOrder.notes}</p>}
+            <div className="mt-4 rounded-xl border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-bold">سجل عمليات الطلب</h4>
+                <span className="text-xs text-muted-foreground">آخر 30 حدث</span>
+              </div>
+              {orderEventsLoading ? (
+                <p className="mt-3 text-sm text-muted-foreground">جارٍ تحميل السجل...</p>
+              ) : orderEvents.length === 0 ? (
+                <p className="mt-3 text-sm text-muted-foreground">لا توجد أحداث مسجلة لهذا الطلب.</p>
+              ) : (
+                <div className="mt-3 max-h-64 space-y-3 overflow-y-auto">
+                  {orderEvents.map((event) => (
+                    <div key={event.id} className="border-r-2 border-primary/40 pr-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="text-sm">{eventLabel[event.event_type] ?? event.event_type}</b>
+                        <time className="text-xs text-muted-foreground">{dateLabel(event.created_at)} · {time(event.created_at)}</time>
+                      </div>
+                      {event.event_type === "order_soft_deleted" && typeof event.details.reason_and_notes === "string" && (
+                        <p className="mt-1 text-xs text-muted-foreground">{event.details.reason_and_notes}</p>
+                      )}
+                      {event.event_type === "item_added" || event.event_type === "item_removed" ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {String(event.details.product_name ?? "")} · كمية {String(event.details.quantity ?? "")}
+                        </p>
+                      ) : null}
+                      {event.event_type === "item_updated" && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {String(event.details.old_quantity ?? "")} ← {String(event.details.new_quantity ?? "")} · {String(event.details.new_product_name ?? event.details.old_product_name ?? "")}
+                        </p>
+                      )}
+                      <p className="mt-1 text-[11px] text-muted-foreground">المنفذ: {event.actor_id ?? "النظام"}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {selectedOrder.deleted_at ? (
               <div className="mt-4 space-y-2 border-t pt-4">
                 {selectedOrder.status === "cancelled" && selectedOrder.payment_status === "paid" && (
