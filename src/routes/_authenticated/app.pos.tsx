@@ -54,7 +54,7 @@ type OrderRow = {
   barista_rejection_reason?: string | null;
   deleted_at?: string | null;
   deleted_by?: string | null;
-  order_items?: { product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
+  order_items?: { variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
 };
 
 const money = (n: number, currency: string) =>
@@ -99,6 +99,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   );
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
   const [showSummary, setShowSummary] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -161,7 +162,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           id, order_number, order_type, status, payment_status,
           subtotal, discount, tax, total, payment_method, created_at,
           table_label, notes, barista_status, barista_rejection_reason, deleted_at, deleted_by,
-          order_items(product_name, quantity, unit_price, line_total, notes)
+          order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
@@ -254,6 +255,39 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       await refreshData();
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب."),
+  });
+
+  const updateOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingOrderId) throw new Error("لا يوجد طلب قيد التعديل.");
+      if (!session?.id) throw new Error("الوردية غير مفتوحة.");
+      if (!cart.length) throw new Error("لا يمكن حفظ طلب فارغ.");
+      if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
+      const { error } = await (supabase as any).rpc("update_draft_order", {
+        _order: editingOrderId,
+        _items: saleItems(cart),
+        _order_type: orderType,
+        _table_label: tableLabel.trim() || null,
+        _discount: Number(discount) || 0,
+        _notes: notes.trim() || null,
+      });
+      if (error) throw error;
+      const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", {
+        _order: editingOrderId,
+      });
+      if (sendError) throw new Error(`تم حفظ التعديلات، لكن تعذر إعادة إرسال الطلب للباريستا: ${sendError.message}`);
+    },
+    onSuccess: async () => {
+      setMessage("تم حفظ تعديلات الطلب وإعادة إرساله للباريستا.");
+      setEditingOrderId(null);
+      setCart([]);
+      setDiscount("0");
+      setTableLabel("");
+      setNotes("");
+      setScreen("operations");
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تعديل الطلب."),
   });
 
   const openSessionMutation = useMutation({
@@ -388,6 +422,27 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       queryClient.invalidateQueries({ queryKey: ["pos-catalog"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
     ]);
+  }
+
+  function beginEditOrder(order: OrderRow) {
+    if (!order.order_items?.length || order.order_items.some((item) => !item.variant_id)) {
+      setMessage("تعذر تحميل تفاصيل الأصناف اللازمة للتعديل.");
+      return;
+    }
+    setEditingOrderId(order.id);
+    setCart(order.order_items.map((item) => ({
+      variantId: item.variant_id,
+      name: item.product_name,
+      unitPrice: Number(item.unit_price ?? 0),
+      quantity: Number(item.quantity),
+    })));
+    setDiscount(String(Number(order.discount ?? 0)));
+    setOrderType(order.order_type as OrderType);
+    setTableLabel(order.table_label ?? "");
+    setNotes(order.notes ?? "");
+    setSelectedOrder(null);
+    setMessage("");
+    setScreen("sale");
   }
 
   function resetFilters() {
@@ -647,10 +702,10 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-xl font-black">عملية بيع جديدة</h3>
-              <p className="text-sm text-muted-foreground">اختر المنتجات وأضفها إلى الفاتورة</p>
+              <h3 className="text-xl font-black">{editingOrderId ? "تعديل طلب قائم" : "عملية بيع جديدة"}</h3>
+              <p className="text-sm text-muted-foreground">{editingOrderId ? "عدّل الأصناف والكميات والخصم والطاولة ثم أعد الإرسال للباريستا" : "اختر المنتجات وأضفها إلى الفاتورة"}</p>
             </div>
-            <button onClick={() => setScreen("operations")} className="rounded-xl border px-4 py-2 text-sm">رجوع للعمليات</button>
+            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(260px,0.9fr)_minmax(400px,1.8fr)_210px]">
@@ -705,8 +760,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
               </div>
 
-              <button disabled={!session?.id || !cart.length || createOrderMutation.isPending || (orderType === "dine_in" && !tableLabel.trim())} onClick={() => createOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-40">
-                {createOrderMutation.isPending ? "جارٍ إرسال الطلب..." : "إرسال الطلب للباريستا"}
+              <button disabled={!session?.id || !cart.length || createOrderMutation.isPending || updateOrderMutation.isPending || (orderType === "dine_in" && !tableLabel.trim())} onClick={() => editingOrderId ? updateOrderMutation.mutate() : createOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-40">
+                {updateOrderMutation.isPending || createOrderMutation.isPending ? "جارٍ الحفظ..." : editingOrderId ? "حفظ التعديلات وإعادة الإرسال" : "إرسال الطلب للباريستا"}
               </button>
             </aside>
 
@@ -830,6 +885,14 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               </div>
             )}
 
+            {!selectedOrder.deleted_at
+              && selectedOrder.status === "pending"
+              && selectedOrder.payment_status === "unpaid"
+              && ["not_sent", "rejected"].includes(selectedOrder.barista_status ?? "") && (
+                <button onClick={() => beginEditOrder(selectedOrder)} className="mt-4 w-full rounded-xl border border-primary py-3 font-bold text-primary">
+                  تعديل الطلب قبل إعادة إرساله
+                </button>
+              )}
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
             {selectedOrder.status !== "completed" && selectedOrder.barista_status === "accepted" && (
               <div className="mt-4 space-y-3 border-t pt-4">
