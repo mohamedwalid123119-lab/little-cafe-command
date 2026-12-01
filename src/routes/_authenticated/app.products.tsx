@@ -431,8 +431,19 @@ function Products({ tenantId }: { tenantId: string }) {
 
         <div className="mt-4 flex flex-wrap gap-2">
           {categories.map((category) => (
-            <span key={category.id} className="rounded-full border px-3 py-1 text-sm">
+            <span key={category.id} className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm">
               {category.name}
+              <button type="button" className="font-semibold text-primary" onClick={async () => {
+                const name = window.prompt(isArabic ? "اسم القسم" : "Category name", category.name)?.trim();
+                if (!name || name === category.name) return;
+                const { error } = await supabase.from("categories").update({ name }).eq("id", category.id).eq("tenant_id", tenantId);
+                if (error) setMessage(error.message); else { setMessage(isArabic ? "تم تعديل القسم." : "Category updated."); await refresh(); }
+              }}>{isArabic ? "تعديل" : "Edit"}</button>
+              <button type="button" className="font-semibold text-destructive" onClick={async () => {
+                if (!window.confirm(isArabic ? "حذف القسم وكل منتجاته من الكتالوج؟ ستظل بيانات الطلبات القديمة محفوظة." : "Remove this category and its products from the catalog? Historical orders are preserved.")) return;
+                const { error } = await supabase.rpc("delete_catalog_category", { _category: category.id });
+                if (error) setMessage(error.message); else { setMessage(isArabic ? "تم حذف القسم." : "Category deleted."); await refresh(); }
+              }}>{isArabic ? "حذف" : "Delete"}</button>
             </span>
           ))}
           {categories.length === 0 && (
@@ -691,6 +702,11 @@ function Products({ tenantId }: { tenantId: string }) {
                   )}
                 </div>
 
+                <button type="button" className="rounded-lg border border-destructive px-3 py-2 text-sm text-destructive" onClick={async () => {
+                  if (!window.confirm(isArabic ? "حذف المنتج من الكتالوج؟ ستظل بيانات الطلبات القديمة محفوظة." : "Remove this product from the catalog? Historical orders are preserved.")) return;
+                  const { error } = await supabase.rpc("delete_catalog_product", { _product: product.id });
+                  if (error) setMessage(error.message); else { setMessage(isArabic ? "تم حذف المنتج." : "Product deleted."); await refresh(); }
+                }}>{isArabic ? "حذف" : "Delete"}</button>
                 <button
                   type="button"
                   disabled={toggleMutation.isPending}
