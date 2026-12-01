@@ -114,7 +114,6 @@ function Page() {
   const matrixProducts = products
     .filter((product) => product.is_active && (categoryFilter === "all" || product.category_id === categoryFilter))
     .flatMap((product) => (product.product_variants ?? [])
-      .filter((variant) => variant.is_active)
       .map((variant) => ({ product, variant })));
   const rawIngredients = ingredients.filter((ingredient) => ingredient.is_active && ingredient.kind === "raw");
   const matrixQuantity = (recipeId: string | null, ingredientId: string) => {
@@ -600,16 +599,12 @@ function Page() {
             <div>
               <h2 className="font-bold">{t("جدول ربط المنتجات بالخامات", "Product / Ingredient Grid")}</h2>
               <p className="text-xs text-muted-foreground">{t("اضغط على أي خلية لإدخال الكمية. اتركها فارغة إذا كانت الخامة غير مستخدمة.", "Enter the amount directly in a cell. Leave it blank when the ingredient is not used.")}</p>
+              {rawIngredients.length === 0 && <p className="mt-1 text-xs font-medium text-amber-600">{t("الجدول ظاهر، لكن لا توجد خامات نشطة في المخزون لتظهر كأعمدة. أضف الخامات من المخزون أولاً.", "The grid is visible, but there are no active raw materials to use as columns. Add raw materials in Inventory first.")}</p>}
             </div>
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">{t("حفظ تلقائي عند مغادرة الخلية", "Auto-save on cell exit")}</span>
           </div>
 
-          {rawIngredients.length === 0 ? (
-            <div className="p-10 text-center">
-              <p className="font-semibold">{t("لا توجد خامات لعرضها", "No ingredients to display")}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t("أضف خامات نشطة من المخزون وستظهر هنا كأعمدة تلقائيًا.", "Add active raw materials in Inventory and they will appear here as columns.")}</p>
-            </div>
-          ) : matrixProducts.length === 0 ? (
+          {matrixProducts.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted-foreground">{t("لا توجد منتجات مطابقة للتصفية.", "No products match these filters.")}</div>
           ) : (
             <div className="max-h-[72vh] overflow-auto">
