@@ -211,7 +211,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     if (!categoryId) return [];
     const term = productSearch.trim().toLowerCase();
     return catalog.products.flatMap((product) => {
-      if (categoryId !== "all" && product.category_id !== categoryId) return [];
+      if (product.category_id !== categoryId) return [];
       return (product.product_variants ?? [])
         .filter((variant) => variant.is_active)
         .filter((variant) => `${product.name} ${variant.name ?? ""}`.toLowerCase().includes(term))
