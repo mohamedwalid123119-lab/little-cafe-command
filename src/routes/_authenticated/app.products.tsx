@@ -21,6 +21,7 @@ const copy = {
     total: "إجمالي المنتجات",
     active: "المنتجات النشطة",
     categories: "الأقسام",
+    noProducts: "لا توجد منتجات مطابقة.",
     close: "إغلاق",
     addCategory: "إضافة قسم جديد",
     categoryPlaceholder: "مثال: قهوة ساخنة",
@@ -78,6 +79,7 @@ const copy = {
     total: "Total Products",
     active: "Active Products",
     categories: "Categories",
+    noProducts: "No matching products found.",
     close: "Close",
     addCategory: "Add New Category",
     categoryPlaceholder: "Example: Hot Coffee",
@@ -441,7 +443,7 @@ function Products({ tenantId }: { tenantId: string }) {
               </div>
             </div>;
           })}
-          {filteredProducts.length === 0 && <p className="p-8 text-center text-sm text-muted-foreground">{t.noProducts ?? (isArabic ? "لا توجد منتجات مطابقة." : "No matching products found.")}</p>}
+          {filteredProducts.length === 0 && <p className="p-8 text-center text-sm text-muted-foreground">{t.noProducts}</p>}
         </div>
       </section>
     </div>
