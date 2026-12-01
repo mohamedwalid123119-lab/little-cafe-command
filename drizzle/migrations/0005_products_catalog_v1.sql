@@ -64,6 +64,7 @@ declare
   v_product_id uuid;
   v_order integer := 0;
   v_product_order integer;
+  v_price numeric(12,2);
   v_catalog jsonb := '[["قهوة ساخنة",["إسبريسو","دبل إسبريسو","ريستريتو","لونجو","أمريكانو","لونج بلاك","ماكياتو","كون بانا","كابتشينو","لاتيه","كورتادو","فلات وايت","موكا","وايت موكا","سبانيش لاتيه ساخن","كاراميل لاتيه","فانيليا لاتيه","بندق لاتيه","قهوة تركي","قهوة تركي فرنساوي","قهوة بندق","V60","فرنش برس"]],["قهوة باردة",["آيس أمريكانو","آيس لاتيه","آيس كابتشينو","كولد برو","آيس سبانيش لاتيه","آيس كاراميل لاتيه","آيس بندق لاتيه","آيس فانيليا لاتيه","آيس موكا","آيس وايت موكا","آيس شوكولاتة لاتيه","آيس بستاشيو لاتيه","آيس وايت شوكليت موكا","آيس كراميل ماكياتو","آيس كوكونت لاتيه","آيس أوريو لاتيه","آيس لوتس لاتيه"]],["عصاير فريش",["مانجو","برتقال","فراولة","جوافة","ليمون","ليمون نعناع","بطيخ","كنتالوب","رمان","كيوي","خوخ","موز","كركديه بارد"]],["سموزي",["سموزي مانجو","سموزي فراولة","سموزي بطيخ","سموزي موز","سموزي كيوي","سموزي أناناس","سموزي توت","سموزي خوخ","سموزي رمان","سموزي أفوكادو","سموزي ميكس بيري"]],["فرابيه",["فرابيه موكا","فرابيه كراميل","فرابيه وايت موكا","فرابيه فانيليا","فرابيه سبانيش لاتيه","فرابيه إسبريسو","فرابيه أوريو","فرابيه شوكولاتة"]],["بوبا",["ماتشا بوبا","سبانيش ميلك تي بوبا","فراولة بوبا","مانجو بوبا","باشن فروت بوبا","بلو بيري بوبا","ليتشي بوبا","خوخ بوبا","أناناس بوبا","رمان بوبا","تفاح أخضر بوبا"]],["موخيتو",["موخيتو كلاسيك","موخيتو بلو بيري","موخيتو راسبيري","موخيتو فراولة","موخيتو مانجو","موخيتو باشن فروت","موخيتو خوخ","موخيتو ليمون نعناع","موخيتو ليمون","موخيتو بطيخ","موخيتو كيوي","موخيتو رمان"]],["ميلك شيك",["ميلك شيك فراولة","ميلك شيك مانجو","ميلك شيك خوخ","ميلك شيك توت","ميلك شيك أفوكادو","ميلك شيك كيوي","ميلك شيك شوكولاتة","ميلك شيك نوتيلا","ميلك شيك أوريو","ميلك شيك كيت كات","ميلك شيك سنيكرز","ميلك شيك وايت شوكليت","ميلك شيك لوتس","ميلك شيك كراميل","ميلك شيك بندق","ميلك شيك فانيليا","ميلك شيك بستاشيو","ميلك شيك كوكيز"]],["حلويات",["تشيز كيك","براونيز","شوكولاتة كيك","سان سباستيان","بلاك فورست","مولتن كيك","وافل شوكولاتة","وافل نوتيلا","وافل لوتس","وافل أوريو","بان كيك كلاسيك","بان كيك لوتس","بان كيك نوتيلا"]],["شاي ومشروبات ساخنة",["شاي أحمر","شاي أخضر","شاي حليب","ينسون","نعناع","قرفة","كركديه ساخن","زنجبيل","قرفة بالزنجبيل","ليمون ساخن","خلطة أعشاب","سحلب","هوت شوكليت","قرفة بالحليب","هوت سيدر"]],["سوفت درينك",["بيبسي","شويبس جولد","مياه معدنية صغيرة"]],["آيس كريم",["فانيليا","شوكولاتة","مانجو","فراولة","مانجو وفانيليا","بلوبيري","كراميل","توت","بستاشيو","لوتس","أوريو","سكوب آيس كريم","دبل سكوب","تريبل سكوب","آيس كريم صنداي"]],["إضافات",["إسبريسو شوت إضافي","حليب إضافي","صوص شوكولاتة","آيس كريم سكوب"]],["كوكتيلات",["كوكتيل فواكه","فلوريدا","بيناكولادا","فروت سلات"]]]'::jsonb;
 begin
   if not exists (select 1 from public.tenants where id = _tenant and is_demo = false) then
@@ -83,16 +84,95 @@ begin
     for v_product in select value from jsonb_array_elements(v_group->1)
     loop
       v_product_order := v_product_order + 1;
-      insert into public.products
-        (tenant_id, category_id, name, is_active, sort_order)
-      values
-        (_tenant, v_category, v_product#>>'{}', true, v_product_order)
-      returning id into v_product_id;
+      select id into v_product_id
+      from public.products
+      where tenant_id = _tenant
+        and category_id = v_category
+        and name = v_product#>>'{}'
+      order by deleted_at nulls first
+      limit 1;
+
+      if v_product_id is null then
+        insert into public.products
+          (tenant_id, category_id, name, is_active, sort_order)
+        values
+          (_tenant, v_category, v_product#>>'{}', true, v_product_order)
+        returning id into v_product_id;
+      else
+        update public.products
+        set deleted_at = null, is_active = true
+        where id = v_product_id and tenant_id = _tenant;
+      end if;
+
+      v_price := case v_group->>0
+        when 'قهوة ساخنة' then
+          case
+            when v_product#>>'{}' in ('إسبريسو','ريستريتو','لونجو') then 60
+            when v_product#>>'{}' = 'دبل إسبريسو' then 80
+            when v_product#>>'{}' in ('أمريكانو','لونج بلاك') then 75
+            when v_product#>>'{}' in ('ماكياتو','كون بانا') then 75
+            when v_product#>>'{}' in ('كابتشينو','لاتيه','كورتادو') then 95
+            when v_product#>>'{}' = 'فلات وايت' then 100
+            when v_product#>>'{}' in ('موكا','وايت موكا') then 105
+            when v_product#>>'{}' like '%لاتيه%' then 110
+            when v_product#>>'{}' like '%تركي%' then 55
+            when v_product#>>'{}' = 'قهوة بندق' then 75
+            when v_product#>>'{}' in ('V60','فرنش برس') then 130
+            else 90
+          end
+        when 'قهوة باردة' then
+          case
+            when v_product#>>'{}' = 'آيس أمريكانو' then 80
+            when v_product#>>'{}' in ('آيس لاتيه','آيس كابتشينو','كولد برو') then 95
+            when v_product#>>'{}' like '%بستاشيو%' then 140
+            when v_product#>>'{}' like '%لوتس%' or v_product#>>'{}' like '%أوريو%' then 130
+            else 115
+          end
+        when 'عصاير فريش' then
+          case when v_product#>>'{}' in ('كيوي','رمان','خوخ') then 95
+               when v_product#>>'{}' in ('مانجو','فراولة') then 90 else 75 end
+        when 'سموزي' then
+          case when v_product#>>'{}' like '%أفوكادو%' or v_product#>>'{}' like '%بيري%' then 120 else 100 end
+        when 'فرابيه' then 110
+        when 'بوبا' then 120
+        when 'موخيتو' then
+          case when v_product#>>'{}' like '%باشن%' or v_product#>>'{}' like '%بلو بيري%' or v_product#>>'{}' like '%راسبيري%' then 110 else 95 end
+        when 'ميلك شيك' then
+          case when v_product#>>'{}' like '%بستاشيو%' or v_product#>>'{}' like '%لوتس%' or v_product#>>'{}' like '%سنيكرز%' or v_product#>>'{}' like '%كيت كات%' then 135 else 115 end
+        when 'حلويات' then
+          case when v_product#>>'{}' like 'وافل%' then 145
+               when v_product#>>'{}' like 'بان كيك%' then 130
+               when v_product#>>'{}' in ('سان سباستيان','مولتن كيك') then 140
+               else 120 end
+        when 'شاي ومشروبات ساخنة' then
+          case when v_product#>>'{}' in ('شاي حليب','سحلب','هوت شوكليت','قرفة بالحليب') then 75
+               when v_product#>>'{}' = 'هوت سيدر' then 80
+               else 45 end
+        when 'سوفت درينك' then
+          case when v_product#>>'{}' = 'مياه معدنية صغيرة' then 25 else 35 end
+        when 'آيس كريم' then
+          case when v_product#>>'{}' = 'سكوب آيس كريم' then 55
+               when v_product#>>'{}' = 'دبل سكوب' then 95
+               when v_product#>>'{}' = 'تريبل سكوب' then 130
+               when v_product#>>'{}' = 'آيس كريم صنداي' then 120
+               else 60 end
+        when 'إضافات' then
+          case when v_product#>>'{}' = 'إسبريسو شوت إضافي' then 45
+               when v_product#>>'{}' = 'حليب إضافي' then 20
+               when v_product#>>'{}' = 'صوص شوكولاتة' then 25
+               else 40 end
+        when 'كوكتيلات' then
+          case when v_product#>>'{}' in ('فلوريدا','بيناكولادا') then 125 else 115 end
+        else 85
+      end;
 
       insert into public.product_variants
         (tenant_id, product_id, name, temperature, selling_price, is_default, is_active, sort_order)
-      values
-        (_tenant, v_product_id, 'عادي', 'none', 0, true, true, 0);
+      select _tenant, v_product_id, 'عادي', 'none', v_price, true, true, 0
+      where not exists (
+        select 1 from public.product_variants
+        where tenant_id = _tenant and product_id = v_product_id and is_default = true
+      );
     end loop;
   end loop;
 end
