@@ -166,6 +166,7 @@ function Page() {
   );
 }
 
+// Catalog CRUD, tenant-scoped images, and historical-safe removal.
 function Products({ tenantId }: { tenantId: string }) {
   const queryClient = useQueryClient();
   const { language } = useAppPreferences();
