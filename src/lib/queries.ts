@@ -68,12 +68,13 @@ export const q = {
       queryKey: ["pos-catalog", t],
       queryFn: async () => {
         const [categories, products] = await Promise.all([
-          run(supabase.from("categories").select("id, name").eq("tenant_id", t).eq("is_active", true).order("sort_order").order("name")),
+          run(supabase.from("categories").select("id, name").eq("tenant_id", t).is("deleted_at", null).eq("is_active", true).order("sort_order").order("name")),
           run(
             supabase
               .from("products")
               .select("id, name, category_id, product_variants(id, name, temperature, selling_price, recipe_id, is_active, is_default, sort_order)")
               .eq("tenant_id", t)
+              .is("deleted_at", null)
               .eq("is_active", true)
               .order("sort_order")
               .order("name"),
@@ -160,7 +161,7 @@ export const q = {
   categories: (t: string) =>
     queryOptions({
       queryKey: ["categories", t],
-      queryFn: () => run(supabase.from("categories").select("*").eq("tenant_id", t).order("sort_order").order("name")),
+      queryFn: () => run(supabase.from("categories").select("*").eq("tenant_id", t).is("deleted_at", null).order("sort_order").order("name")),
     }),
   products: (t: string) =>
     queryOptions({
@@ -171,6 +172,7 @@ export const q = {
             .from("products")
             .select("*, product_variants(*), product_modifiers(modifier_id)")
             .eq("tenant_id", t)
+            .is("deleted_at", null)
             .order("sort_order")
             .order("name"),
         ),
