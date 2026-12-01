@@ -707,7 +707,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               <h3 className="text-xl font-black">{editingOrderId ? "تعديل طلب قائم" : "عملية بيع جديدة"}</h3>
               <p className="text-sm text-muted-foreground">{editingOrderId ? "عدّل الأصناف والكميات والخصم والطاولة ثم أعد الإرسال للباريستا" : "اختر المنتجات وأضفها إلى الفاتورة"}</p>
             </div>
-            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
+            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setBaristaNote(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
           <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3 xl:grid-cols-[210px_minmax(400px,1.8fr)_minmax(260px,0.9fr)] xl:gap-4">
