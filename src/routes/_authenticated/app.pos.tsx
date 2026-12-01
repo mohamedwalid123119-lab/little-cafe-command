@@ -91,6 +91,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   );
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
   const [showSummary, setShowSummary] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [tab, setTab] = useState<"all" | "deleted">("all");
@@ -292,6 +293,41 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تسجيل الحركة النقدية."),
   });
 
+  const deleteOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
+      if (deleteReason.trim().length < 3) throw new Error("اكتب سبب الحذف.");
+      const { error } = await (supabase as any).rpc("soft_delete_order", {
+        _order: selectedOrder.id,
+        _reason: deleteReason.trim(),
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تم نقل الطلب إلى المحذوفات. إذا كان مدفوعًا فقد تم إلغاء البيع وإرجاع المخزون.");
+      setSelectedOrder(null);
+      setDeleteReason("");
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر حذف الطلب."),
+  });
+
+  const restoreOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
+      const { error } = await (supabase as any).rpc("restore_deleted_order", {
+        _order: selectedOrder.id,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage("تمت استعادة سجل الطلب. الفاتورة المدفوعة الملغاة تظل ملغاة ولا يعاد تحصيلها.");
+      setSelectedOrder(null);
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذرت استعادة الطلب."),
+  });
+
   const payMutation = useMutation({
     mutationFn: async ({ orderId, method }: { orderId: string; method: PaymentMethod }) => {
       const { data, error } = await (supabase as any).rpc("pay_order", {
@@ -360,7 +396,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const unpaidOrders = orders.filter((o) => o.status !== "completed");
+  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.status !== "completed");
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -694,6 +730,33 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               <div className="flex justify-between border-t pt-3 text-xl font-black"><span>الإجمالي</span><span className="text-primary">{money(Number(selectedOrder.total), tenant.currency)}</span></div>
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات: {selectedOrder.notes}</p>}
+            {selectedOrder.deleted_at ? (
+              <div className="mt-4 space-y-2 border-t pt-4">
+                {selectedOrder.status === "cancelled" && selectedOrder.payment_status === "paid" && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    هذه فاتورة مدفوعة تم إلغاؤها وإرجاع مخزونها. الاستعادة هنا تعيد السجل إلى قائمة العمليات كفاتورة ملغاة فقط، ولا تعيد البيع أو تخصم المخزون مرة أخرى.
+                  </p>
+                )}
+                <button disabled={restoreOrderMutation.isPending} onClick={() => restoreOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">
+                  {restoreOrderMutation.isPending ? "جارٍ الاستعادة..." : "استعادة من المحذوفات"}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2 border-t pt-4">
+                {selectedOrder.status === "completed" && selectedOrder.payment_status === "paid" && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                    حذف فاتورة مدفوعة يعني إلغاء البيع وإرجاع المخزون، ومتاح للمالك أو المدير فقط. الاستعادة لاحقًا تعيد السجل كملغى ولا تعيد التحصيل.
+                  </p>
+                )}
+                <label className="block text-sm font-semibold">سبب الحذف
+                  <textarea value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} minLength={3} maxLength={500} rows={2} placeholder="اكتب سبب الحذف..." className="mt-1 w-full rounded-lg border bg-background p-3" />
+                </label>
+                <button disabled={deleteOrderMutation.isPending || deleteReason.trim().length < 3} onClick={() => deleteOrderMutation.mutate()} className="w-full rounded-xl bg-red-700 py-3 font-bold text-white disabled:opacity-50">
+                  {deleteOrderMutation.isPending ? "جارٍ نقل الطلب..." : "نقل إلى المحذوفات"}
+                </button>
+              </div>
+            )}
+
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
             {selectedOrder.status !== "completed" && selectedOrder.barista_status === "accepted" && (
               <div className="mt-4 space-y-3 border-t pt-4">
