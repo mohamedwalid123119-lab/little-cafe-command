@@ -50,6 +50,20 @@ function Page() {
   });
 
   const { data: units = [] } = useQuery(q.units());
+  const { data: products = [] } = useQuery({ ...q.products(tenantId), enabled: Boolean(tenantId) });
+  const { data: categories = [] } = useQuery({ ...q.categories(tenantId), enabled: Boolean(tenantId) });
+  const { data: gridItems = [] } = useQuery({
+    queryKey: ["recipe-matrix-items", tenantId],
+    enabled: Boolean(tenantId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("recipe_items")
+        .select("id, recipe_id, ingredient_id, quantity, unit")
+        .eq("tenant_id", tenantId).not("ingredient_id", "is", null);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
 
   const { data: recipeLinks = [] } = useQuery({
     queryKey: ["recipe-links", tenantId],
@@ -68,6 +82,8 @@ function Page() {
 
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [matrixSaving, setMatrixSaving] = useState("");
 
   const [recipeName, setRecipeName] = useState("");
   const [recipeKind, setRecipeKind] = useState<"menu_item" | "sub_recipe">("menu_item");
@@ -94,6 +110,81 @@ function Page() {
   const [message, setMessage] = useState("");
 
   const selectedRecipe = recipes.find((recipe) => recipe.id === selectedId);
+
+  const matrixProducts = products
+    .filter((product) => product.is_active && (categoryFilter === "all" || product.category_id === categoryFilter))
+    .flatMap((product) => (product.product_variants ?? [])
+      .filter((variant) => variant.is_active)
+      .map((variant) => ({ product, variant })));
+  const rawIngredients = ingredients.filter((ingredient) => ingredient.is_active && ingredient.kind === "raw");
+  const matrixQuantity = (recipeId: string | null, ingredientId: string) => {
+    if (!recipeId) return "";
+    const item = gridItems.find((entry) => entry.recipe_id === recipeId && entry.ingredient_id === ingredientId);
+    if (!item) return "";
+    const ingredient = rawIngredients.find((entry) => entry.id === ingredientId);
+    const usedUnit = units.find((entry) => entry.code === item.unit);
+    const baseUnit = units.find((entry) => entry.code === ingredient?.base_unit);
+    const amount = usedUnit && baseUnit
+      ? Number(item.quantity) * Number(usedUnit.factor_to_base) / Number(baseUnit.factor_to_base)
+      : Number(item.quantity);
+    return Number.isFinite(amount) ? String(Number(amount.toFixed(4))) : "";
+  };
+
+  const saveMatrixCell = async (product: (typeof products)[number], variant: (typeof products)[number]["product_variants"][number], ingredient: (typeof ingredients)[number], rawValue: string) => {
+    const key = `${variant.id}:${ingredient.id}`;
+    setMatrixSaving(key);
+    setMessage("");
+    try {
+      const value = rawValue.trim();
+      let recipeId = variant.recipe_id ?? null;
+      const existing = recipeId ? gridItems.find((entry) => entry.recipe_id === recipeId && entry.ingredient_id === ingredient.id) : undefined;
+      if (!value) {
+        if (existing) {
+          const { error } = await supabase.from("recipe_items").delete().eq("id", existing.id).eq("tenant_id", tenantId);
+          if (error) throw error;
+        }
+      } else {
+        const amount = Number(value);
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error(t("أدخل كمية أكبر من صفر أو اترك الخانة فارغة.", "Enter a quantity greater than zero or leave the cell empty."));
+        if (!recipeId) {
+          const { data: created, error: createError } = await supabase.from("recipes").insert({
+            tenant_id: tenantId,
+            name: variant.name && variant.name !== "عادي" ? `${product.name} - ${variant.name}` : product.name,
+            kind: "menu_item", yield_quantity: 1, yield_unit: "pcs",
+          }).select("id").single();
+          if (createError) throw createError;
+          recipeId = created.id;
+          const { error: linkError } = await supabase.from("product_variants").update({ recipe_id: recipeId })
+            .eq("id", variant.id).eq("tenant_id", tenantId);
+          if (linkError) throw linkError;
+        }
+        const payload = { quantity: amount, unit: ingredient.base_unit };
+        if (existing) {
+          const { error } = await supabase.from("recipe_items").update(payload).eq("id", existing.id).eq("tenant_id", tenantId);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("recipe_items").insert({
+            tenant_id: tenantId, recipe_id: recipeId, ingredient_id: ingredient.id,
+            sub_recipe_id: null, ...payload, is_optional: false, notes: null,
+          });
+          if (error) throw error;
+        }
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["recipe-matrix-items", tenantId] }),
+        queryClient.invalidateQueries({ queryKey: ["products", tenantId] }),
+        queryClient.invalidateQueries({ queryKey: ["recipes", tenantId] }),
+        queryClient.invalidateQueries({ queryKey: ["costing", tenantId] }),
+        queryClient.invalidateQueries({ queryKey: ["recipe-items"] }),
+      ]);
+      setMessage(t("تم حفظ كمية الخامة وتحديث تكلفة الوصفة.", "Ingredient quantity saved and recipe cost refreshed."));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t("تعذر حفظ الخانة.", "Could not save this cell."));
+    } finally {
+      setMatrixSaving("");
+    }
+  };
+
 
   const { data: items = [], isLoading: itemsLoading } = useQuery({
     ...q.recipeItems(selectedId),
@@ -486,7 +577,66 @@ function Page() {
           </div>
         </div>
 
-        <section className="rounded-xl border bg-card p-4">
+        
+        <section className="overflow-hidden rounded-xl border bg-card">
+          <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold">{t("جدول الوصفات", "Recipe Matrix")}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t("المنتجات من قائمة المنتجات، والخامات من المخزون. أدخل الكمية بوحدة الخامة الأساسية؛ التكلفة تُحسب تلقائيًا.", "Products sync from the catalog and ingredients from inventory. Enter quantities in each ingredient's base unit; costs are calculated automatically.")}</p>
+            </div>
+            <div className="w-full sm:max-w-xs">
+              <label className="mb-1 block text-sm font-medium">{t("تصفية حسب التصنيف", "Filter by category")}</label>
+              <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="w-full rounded-lg border bg-background p-3">
+                <option value="all">{t("كل التصنيفات", "All categories")}</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+            </div>
+          </div>
+          {rawIngredients.length === 0 ? (
+            <p className="p-6 text-center text-sm text-muted-foreground">{t("أضف خامات نشطة من المخزون أولًا حتى تظهر كأعمدة.", "Add active raw materials in Inventory to show them as columns.")}</p>
+          ) : matrixProducts.length === 0 ? (
+            <p className="p-6 text-center text-sm text-muted-foreground">{t("لا توجد منتجات نشطة في هذا التصنيف.", "No active products in this category.")}</p>
+          ) : (
+            <div className="max-h-[70vh] overflow-auto">
+              <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
+                <thead className="sticky top-0 z-20 bg-muted">
+                  <tr>
+                    <th className="sticky right-0 z-30 min-w-52 border-b border-l bg-muted p-3 text-start">{t("المنتج / الحجم", "Product / Variant")}</th>
+                    {rawIngredients.map((ingredient) => <th key={ingredient.id} className="min-w-36 border-b border-l p-3 text-center"><div className="font-semibold">{ingredient.name}</div><div className="text-xs font-normal text-muted-foreground">{unitName(ingredient.base_unit)}</div></th>)}
+                    <th className="min-w-32 border-b p-3 text-center">{t("تكلفة الوصفة", "Recipe cost")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrixProducts.map(({ product, variant }) => {
+                    const recipeId = variant.recipe_id ?? null;
+                    const total = rawIngredients.reduce((sum, ingredient) => sum + Number(matrixQuantity(recipeId, ingredient.id) || 0) * Number(ingredient.cost_per_base_unit || 0), 0);
+                    return <tr key={variant.id} className="hover:bg-muted/30">
+                      <th className="sticky right-0 z-10 border-b border-l bg-card p-3 text-start">
+                        <div className="font-semibold">{product.name}</div>
+                        {variant.name && variant.name !== "عادي" && <div className="text-xs text-muted-foreground">{variant.name}</div>}
+                        {!recipeId && <div className="mt-1 text-xs text-amber-600">{t("لا توجد وصفة بعد", "No recipe yet")}</div>}
+                      </th>
+                      {rawIngredients.map((ingredient) => {
+                        const key = `${variant.id}:${ingredient.id}`;
+                        const value = matrixQuantity(recipeId, ingredient.id);
+                        return <td key={ingredient.id} className="border-b border-l p-2 text-center">
+                          <input key={`${key}:${value}`} type="number" min="0" step="0.001" defaultValue={value}
+                            aria-label={`${product.name} - ${ingredient.name}`} placeholder="—" disabled={matrixSaving === key}
+                            onBlur={(event) => { if (event.currentTarget.value !== value) void saveMatrixCell(product, variant, ingredient, event.currentTarget.value); }}
+                            className="w-28 rounded-md border bg-background px-2 py-2 text-center tabular-nums disabled:opacity-50" />
+                        </td>;
+                      })}
+                      <td className="border-b p-3 text-center font-semibold tabular-nums">{total.toLocaleString(numberLocale, { maximumFractionDigits: 3 })} EGP</td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="border-t p-3 text-xs text-muted-foreground">{t("الخانة الفارغة تعني عدم استخدام الخامة. حذف الكمية من الخانة يحذف هذا المكون من الوصفة. الأسعار لا تُدخل هنا؛ مصدرها تكلفة المخزون.", "An empty cell means the ingredient is not used. Clearing a cell removes that recipe component. Ingredient prices are sourced from Inventory, never entered here.")}</div>
+        </section>
+
+<section className="rounded-xl border bg-card p-4">
           <h2 className="mb-4 text-lg font-bold">{t("إنشاء وصفة جديدة", "Create New Recipe")}</h2>
 
           <div className="grid gap-3 sm:grid-cols-2">
