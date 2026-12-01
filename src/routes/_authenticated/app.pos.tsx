@@ -109,7 +109,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [discountFilter, setDiscountFilter] = useState("all");
 
-  const [categoryId, setCategoryId] = useState("all");
+  const [categoryId, setCategoryId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState("0");
@@ -208,6 +208,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   );
 
   const products = useMemo(() => {
+    if (!categoryId) return [];
     const term = productSearch.trim().toLowerCase();
     return catalog.products.flatMap((product) => {
       if (categoryId !== "all" && product.category_id !== categoryId) return [];
@@ -709,8 +710,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(260px,0.9fr)_minmax(400px,1.8fr)_210px]">
-            <aside className="order-3 space-y-4 rounded-2xl border bg-card p-4 xl:order-1">
+          <div className="grid grid-cols-[minmax(0,1fr)_104px] items-start gap-3 xl:grid-cols-[210px_minmax(400px,1.8fr)_minmax(260px,0.9fr)] xl:gap-4">
+            <aside className="order-3 col-span-2 space-y-4 rounded-2xl border bg-card p-4 xl:col-span-1 xl:order-3">
               <div className="flex items-center justify-between">
                 <div><h4 className="font-black">الفاتورة الحالية</h4><p className="text-xs text-muted-foreground">{itemCount(cart)} قطعة</p></div>
                 {cart.length > 0 && <button onClick={() => setCart([])} className="text-xs font-semibold text-destructive">إفراغ السلة</button>}
@@ -766,8 +767,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               </button>
             </aside>
 
-            <section className="order-1 min-w-0 space-y-4 xl:order-2">
-              <input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="ابحث عن منتج..." className="h-12 w-full rounded-xl border bg-background px-4" />
+            <section className="order-2 min-w-0 space-y-4 xl:order-2">
+              <input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} disabled={!categoryId} placeholder={categoryId ? "ابحث داخل القسم..." : "اختر قسمًا أولًا"} className="h-12 w-full rounded-xl border bg-background px-4 disabled:cursor-not-allowed disabled:opacity-50" />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {products.map((product) => (
                   <button key={product.id} onClick={() => addProduct(product)} className="flex min-h-36 flex-col items-center justify-between rounded-2xl border bg-card p-3 text-center transition hover:border-primary hover:shadow-sm">
@@ -778,15 +779,17 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                   </button>
                 ))}
               </div>
-              {products.length === 0 && <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">لا توجد منتجات مطابقة.</p>}
+              {!categoryId ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">اختر قسمًا من الشريط الجانبي لعرض منتجاته.</p> : products.length === 0 ? <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">لا توجد منتجات مطابقة في هذا القسم.</p> : null}
             </section>
 
-            <aside className="order-2 space-y-2 rounded-2xl border bg-card p-3 xl:order-3">
-              <h4 className="mb-3 font-black">الأقسام</h4>
-              <button onClick={() => setCategoryId("all")} className={`w-full rounded-xl px-3 py-3 text-right text-sm font-semibold ${categoryId === "all" ? "bg-primary text-primary-foreground" : "border bg-background"}`}>كل المنتجات</button>
-              {catalog.categories.map((category) => (
-                <button key={category.id} onClick={() => setCategoryId(category.id)} className={`w-full rounded-xl px-3 py-3 text-right text-sm font-semibold ${categoryId === category.id ? "bg-primary text-primary-foreground" : "border bg-background"}`}>{category.name}</button>
-              ))}
+            <aside className="order-1 min-w-0 space-y-2 rounded-2xl border bg-card p-2 xl:order-1 xl:p-3">
+              <h4 className="mb-3 text-center font-black text-sm xl:text-base">الأقسام</h4>
+              <div className="max-h-[70vh] space-y-2 overflow-y-auto overscroll-contain">
+                {catalog.categories.map((category) => (
+                  <button key={category.id} onClick={() => setCategoryId(category.id)} aria-pressed={categoryId === category.id} className={`w-full rounded-xl px-2 py-3 text-center text-xs font-semibold leading-snug transition xl:px-3 xl:text-right xl:text-sm ${categoryId === category.id ? "bg-primary text-primary-foreground shadow-sm" : "border bg-background hover:border-primary/60"}`}>{category.name}</button>
+                ))}
+                {catalog.categories.length === 0 && <p className="text-center text-xs text-muted-foreground">لا توجد أقسام</p>}
+              </div>
             </aside>
           </div>
         </>
