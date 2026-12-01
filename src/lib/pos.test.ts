@@ -26,6 +26,16 @@ describe("cart", () => {
     expect(itemCount(c)).toBe(3);
     expect(saleItems(c)).toEqual([{ variant_id: "v1", quantity: 2 }, { variant_id: "v2", quantity: 1 }]);
   });
+  it("keeps each barista comment attached to its own order item", () => {
+    const c: CartLine[] = [
+      { ...latte, quantity: 1, notes: "حليب قليل وثلج زيادة" },
+      { ...esp, quantity: 2, notes: "بدون سكر" },
+    ];
+    expect(saleItems(c)).toEqual([
+      { variant_id: "v1", quantity: 1, notes: "حليب قليل وثلج زيادة" },
+      { variant_id: "v2", quantity: 2, notes: "بدون سكر" },
+    ]);
+  });
 });
 
 describe("totals (mirror of create_sale)", () => {
