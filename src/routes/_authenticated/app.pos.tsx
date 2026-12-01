@@ -710,7 +710,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
-          <div className="grid grid-cols-[minmax(0,1fr)_104px] items-start gap-3 xl:grid-cols-[210px_minmax(400px,1.8fr)_minmax(260px,0.9fr)] xl:gap-4">
+          <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3 xl:grid-cols-[210px_minmax(400px,1.8fr)_minmax(260px,0.9fr)] xl:gap-4">
             <aside className="order-3 col-span-2 space-y-4 rounded-2xl border bg-card p-4 xl:col-span-1 xl:order-3">
               <div className="flex items-center justify-between">
                 <div><h4 className="font-black">الفاتورة الحالية</h4><p className="text-xs text-muted-foreground">{itemCount(cart)} قطعة</p></div>
