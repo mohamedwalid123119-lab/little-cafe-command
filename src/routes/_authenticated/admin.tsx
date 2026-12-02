@@ -497,6 +497,7 @@ function PlatformAdminPage() {
   }
 
   async function loadTenantSubscriptionHistory(tenantId: string) {
+    setSubscriptionHistory([]);
     setSubscriptionHistoryLoading(true);
     const { data, error } = await supabase
       .from("subscription_history")
