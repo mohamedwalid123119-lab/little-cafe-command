@@ -165,7 +165,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .select(`
           id, tenant_id, branch_id, order_number, order_type, status, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label,
-          deleted_at, notes,
+          deleted_at, notes, barista_status, barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
@@ -703,7 +703,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <div className="space-y-3">
             {openTableGroups.map((group) => {
               const groupOrders = group.orders.map((item) => orders.find((order) => order.id === item.id)).filter((order): order is OrderRow => Boolean(order));
-              const waitingForBarista = groupOrders.some((order) => !["accepted", "not_sent"].includes(order.barista_status ?? "not_sent"));
+              const waitingForBarista = groupOrders.some((order) => order.barista_status !== "accepted");
               return (
                 <section key={group.key} className="rounded-2xl border-2 border-primary/30 bg-card p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
