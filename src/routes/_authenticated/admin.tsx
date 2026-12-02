@@ -308,6 +308,8 @@ function PlatformAdminPage() {
       setProfileEditing(false);
       return;
     }
+    setProfileDraft(null);
+    setProfileEditing(false);
     void loadTenantProfile(selectedTenant.id);
   }, [selectedTenant?.id]);
 
@@ -318,6 +320,11 @@ function PlatformAdminPage() {
       setMemberDraft(null);
       return;
     }
+    setTenantMembers([]);
+    setTenantBranches([]);
+    setMemberDraft(null);
+    setMemberCreateDraft(null);
+    setMemberResetDraft(null);
     void loadTenantMembers(selectedTenant.id);
     void loadTenantBranches(selectedTenant.id);
   }, [selectedTenant?.id]);
