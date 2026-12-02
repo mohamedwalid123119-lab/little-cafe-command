@@ -173,11 +173,26 @@ begin
 end
 $$;
 
+-- Match the existing production RPC ACL so CREATE OR REPLACE can be
+-- verified to preserve its authenticated-only execute permission.
+create function public.create_draft_order(
+  _tenant uuid, _branch uuid, _items jsonb, _order_type text,
+  _table_label text, _discount numeric, _notes text
+)
+returns uuid
+language sql
+as $ select null::uuid $;
+
+revoke all on function public.create_draft_order(uuid,uuid,jsonb,text,text,numeric,text)
+  from public, anon;
+grant execute on function public.create_draft_order(uuid,uuid,jsonb,text,text,numeric,text)
+  to authenticated;
+
 create function public.seed_catalog_after_tenant_insert()
 returns trigger
 language plpgsql
-as $$
+as $
 begin
   return new;
 end
-$$;
+$;
