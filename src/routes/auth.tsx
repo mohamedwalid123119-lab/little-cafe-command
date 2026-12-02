@@ -294,6 +294,12 @@ function AuthPage() {
   const [mobileMenu, setMobileMenu] = useState(false);
 
   useEffect(() => {
+    // If a protected route redirects into an already-mounted auth page,
+    // always switch the form from registration to sign-in.
+    if (search.redirect) setIsRegister(false);
+  }, [search.redirect]);
+
+  useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 260);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
