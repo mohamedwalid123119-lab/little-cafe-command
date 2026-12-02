@@ -291,7 +291,25 @@ create function public.can_write(_tenant uuid, _module text)
 returns boolean
 language sql
 stable
-as $$ select true $$;
+as $ select true $;
+
+-- Legacy instant-sale RPC present in production; no application path should use it.
+create function public.create_sale(
+  _tenant uuid,
+  _branch uuid,
+  _items jsonb,
+  _payment_method text,
+  _order_type text,
+  _discount numeric,
+  _notes text
+)
+returns uuid
+language sql
+as $fixture$ select gen_random_uuid() $fixture$;
+revoke execute on function public.create_sale(uuid, uuid, jsonb, text, text, numeric, text)
+  from public, anon;
+grant execute on function public.create_sale(uuid, uuid, jsonb, text, text, numeric, text)
+  to authenticated;
 
 create function private.platform_admin_has_operational_support_session(_tenant uuid)
 returns boolean
