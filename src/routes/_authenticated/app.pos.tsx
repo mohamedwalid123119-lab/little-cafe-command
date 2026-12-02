@@ -483,6 +483,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       if (tab === "deleted" ? !isDeleted : isDeleted) return false;
 
       const searchable = [
+        String(order.order_number ?? ""),
+        order.table_label ?? "",
         ...(order.order_items ?? []).map((item) => item.product_name),
       ].join(" ").toLowerCase();
       if (term && !searchable.includes(term)) return false;
@@ -503,9 +505,12 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     });
   }, [orders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
 
-  const openTableGroups = useMemo(() => groupOpenTableOrders(
-    filteredOrders.filter((order) => !order.deleted_at && order.order_type === "dine_in")
-  ), [filteredOrders]);
+  const openTableGroups = useMemo(() => {
+    const visibleIds = new Set(filteredOrders.map((order) => order.id));
+    return groupOpenTableOrders(
+      orders.filter((order) => !order.deleted_at && order.order_type === "dine_in")
+    ).filter((group) => group.orders.some((order) => visibleIds.has(order.id)));
+  }, [orders, filteredOrders]);
   const groupedOpenOrderIds = useMemo(
     () => new Set(openTableGroups.flatMap((group) => group.orders.map((order) => order.id))),
     [openTableGroups],
