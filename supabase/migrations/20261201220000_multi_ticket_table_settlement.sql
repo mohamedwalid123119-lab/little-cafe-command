@@ -12,6 +12,38 @@ create index if not exists idx_orders_open_table_lookup
     and payment_status = 'unpaid'
     and deleted_at is null;
 
+-- Enforce per-table serialization for every writer, not only the application RPC.
+create or replace function public.lock_open_table_ticket_key()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if new.order_type = 'dine_in'
+     and new.status in ('draft', 'pending')
+     and new.payment_status = 'unpaid'
+     and new.deleted_at is null
+     and nullif(pg_catalog.btrim(coalesce(new.table_label, '')), '') is not null then
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(
+        new.tenant_id::text || ':' || new.branch_id::text || ':' ||
+        pg_catalog.lower(pg_catalog.btrim(new.table_label)),
+        0
+      )
+    );
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists trg_lock_open_table_ticket_key on public.orders;
+create trigger trg_lock_open_table_ticket_key
+before insert or update of tenant_id, branch_id, order_type, table_label, status, payment_status, deleted_at
+on public.orders
+for each row execute function public.lock_open_table_ticket_key();
+
+revoke all on function public.lock_open_table_ticket_key() from public, anon, authenticated, service_role;
+
 create or replace function public.create_draft_order(
   _tenant uuid,
   _branch uuid,
