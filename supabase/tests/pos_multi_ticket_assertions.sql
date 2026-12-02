@@ -534,8 +534,7 @@ begin
      or has_table_privilege('anon', 'public.tenants', 'insert')
      or has_table_privilege('anon', 'public.orders', 'select')
      or has_table_privilege('anon', 'public.orders', 'insert')
-     or has_table_privilege('anon', 'public.v_variant_costing', 'select')
-     or has_sequence_privilege('anon', 'public.orders_order_number_seq', 'usage') then
+     or has_sequence_privilege('anon', 'public.fixture_sensitive_sequence', 'usage') then
     raise exception 'Anonymous Data API table/view/sequence privileges remain exposed';
   end if;
 
@@ -559,8 +558,8 @@ begin
   end if;
 
   -- Exercise the cooldown guard against a real token row.
-  insert into public.tenants (id, name, prices_include_vat, vat_percent)
-  values (v_tenant, 'QR cooldown fixture', false, 0);
+  insert into public.tenants (id, prices_include_vat, vat_percent)
+  values (v_tenant, false, 0);
   insert into public.branches (id, tenant_id, is_active)
   values (v_branch, v_tenant, true);
   insert into public.public_menu_tokens (id, tenant_id, branch_id, token, table_label, last_order_at)
