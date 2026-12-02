@@ -1,6 +1,9 @@
 name: POS database migration validation
 
 on:
+  push:
+    branches:
+      - work/complete-cafe-os-2026-12
   pull_request:
     branches:
       - main
