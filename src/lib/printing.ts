@@ -47,16 +47,19 @@ export function buildCafePrintHtml({
   cafeName: string;
   currency: string;
   order: CafePrintOrder;
+  language?: "ar" | "en";
 }): string {
   const isReceipt = kind === "receipt";
+  const isArabic = language !== "en";
+  const tr = (ar: string, en: string) => isArabic ? ar : en;
   const orderType = order.orderType === "takeaway"
-    ? "تيك أواي"
+    ? tr("تيك أواي", "Takeaway")
     : order.orderType === "delivery"
-      ? "دليفري"
+      ? tr("دليفري", "Delivery")
       : order.tableLabel
-        ? `ترابيزة ${order.tableLabel}`
-        : "صالة";
-  const createdAt = new Date(order.createdAt).toLocaleString("ar-EG", {
+        ? (isArabic ? "ترابيزة " : "Table ") + order.tableLabel
+        : tr("صالة", "Dine-in");
+  const createdAt = new Date(order.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US", {
     dateStyle: "short",
     timeStyle: "short",
   });
@@ -69,20 +72,29 @@ export function buildCafePrintHtml({
       <td class="qty">${escapePrintHtml(item.quantity)}</td>
       ${isReceipt ? `<td class="amount">${money(item.lineTotal, currency)}</td>` : ""}
     </tr>`).join("");
+  const paymentLabel = order.paymentMethod === "cash"
+    ? tr("كاش", "Cash")
+    : order.paymentMethod === "card"
+      ? tr("بطاقة", "Card")
+      : order.paymentMethod === "wallet"
+        ? tr("محفظة", "Wallet")
+        : order.paymentMethod === "bank_transfer"
+          ? tr("تحويل بنكي", "Bank transfer")
+          : order.paymentMethod ?? tr("غير محدد", "Unspecified");
   const totals = isReceipt ? `
     <section class="totals">
-      <div><span>قبل الخصم</span><b>${money(order.subtotal, currency)}</b></div>
-      <div><span>الخصم</span><b>${money(order.discount, currency)}</b></div>
-      <div><span>الضريبة</span><b>${money(order.tax, currency)}</b></div>
-      <div class="grand"><span>الإجمالي</span><b>${money(order.total, currency)}</b></div>
-      <div><span>طريقة الدفع</span><b>${escapePrintHtml(order.paymentMethod === "cash" ? "كاش" : order.paymentMethod === "card" ? "بطاقة" : order.paymentMethod === "wallet" ? "محفظة" : order.paymentMethod ?? "غير محدد")}</b></div>
+      <div><span>${tr("قبل الخصم", "Subtotal")}</span><b>${money(order.subtotal, currency)}</b></div>
+      <div><span>${tr("الخصم", "Discount")}</span><b>${money(order.discount, currency)}</b></div>
+      <div><span>${tr("الضريبة", "Tax")}</span><b>${money(order.tax, currency)}</b></div>
+      <div class="grand"><span>${tr("الإجمالي", "Total")}</span><b>${money(order.total, currency)}</b></div>
+      <div><span>${tr("طريقة الدفع", "Payment method")}</span><b>${escapePrintHtml(paymentLabel)}</b></div>
     </section>` : "";
   return `<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${isReceipt ? "فاتورة" : "تذكرة تحضير"} #${escapePrintHtml(order.orderNumber)}</title>
+<title>${tr(isReceipt ? "فاتورة" : "تذكرة تحضير", isReceipt ? "Receipt" : "Preparation ticket")} #${escapePrintHtml(order.orderNumber)}</title>
 <style>
   @page { size: 80mm auto; margin: 3mm; }
   * { box-sizing: border-box; }
@@ -93,9 +105,9 @@ export function buildCafePrintHtml({
   p { margin: 3px 0; }
   .meta { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed #aaa; padding: 5px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th, td { padding: 6px 2px; border-bottom: 1px dashed #bbb; text-align: right; vertical-align: top; }
+  th, td { padding: 6px 2px; border-bottom: 1px dashed #bbb; text-align: ${isArabic ? "right" : "left"}; vertical-align: top; }
   th { font-size: 10px; }
-  .qty, .amount { white-space: nowrap; text-align: left; }
+  .qty, .amount { white-space: nowrap; text-align: ${isArabic ? "left" : "right"}; }
   .note { display: block; color: #444; font-size: 10px; white-space: pre-wrap; }
   .totals { border-top: 1px dashed #333; margin-top: 10px; padding-top: 8px; }
   .totals div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
@@ -108,18 +120,18 @@ export function buildCafePrintHtml({
 <body>
 <header>
   <h1>${escapePrintHtml(cafeName)}</h1>
-  <h2>${isReceipt ? "فاتورة مبيعات" : "تذكرة تحضير للباريستا"}</h2>
-  <p>رقم الطلب: #${escapePrintHtml(order.orderNumber)}</p>
+  <h2>${tr(isReceipt ? "فاتورة مبيعات" : "تذكرة تحضير للباريستا", isReceipt ? "Sales receipt" : "Barista preparation ticket")}</h2>
+  <p>${tr("رقم الطلب", "Order number")}: #${escapePrintHtml(order.orderNumber)}</p>
 </header>
-<div class="meta"><span>نوع الطلب</span><b>${escapePrintHtml(orderType)}</b></div>
-<div class="meta"><span>التاريخ</span><b>${escapePrintHtml(createdAt)}</b></div>
+<div class="meta"><span>${tr("نوع الطلب", "Order type")}</span><b>${escapePrintHtml(orderType)}</b></div>
+<div class="meta"><span>${tr("التاريخ", "Date")}</span><b>${escapePrintHtml(createdAt)}</b></div>
 <table>
-  <thead><tr><th>الصنف</th><th class="qty">الكمية</th>${isReceipt ? '<th class="amount">الإجمالي</th>' : ""}</tr></thead>
+  <thead><tr><th>${tr("الصنف", "Item")}</th><th class="qty">${tr("الكمية", "Qty")}</th>${isReceipt ? `<th class="amount">${tr("الإجمالي", "Total")}</th>` : ""}</tr></thead>
   <tbody>${items}</tbody>
 </table>
-${order.notes ? `<div class="order-notes"><b>ملاحظات الطلب:</b><br>${escapePrintHtml(order.notes)}</div>` : ""}
+${order.notes ? `<div class="order-notes"><b>${tr("ملاحظات الطلب:", "Order notes:")}</b><br>${escapePrintHtml(order.notes)}</div>` : ""}
 ${totals}
-<footer>${isReceipt ? "شكرًا لزيارتكم" : "يرجى مراجعة الأصناف والملاحظات قبل التجهيز"}</footer>
+<footer>${tr(isReceipt ? "شكرًا لزيارتكم" : "يرجى مراجعة الأصناف والملاحظات قبل التجهيز", isReceipt ? "Thank you for visiting" : "Check items and notes before preparation")}</footer>
 <script>window.addEventListener("load", () => { document.documentElement.dataset.ready = "true"; });</script>
 </body>
 </html>`;
