@@ -18,6 +18,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAppPreferences } from "@/components/app-preferences";
 import { CommercialControlCenter } from "@/components/admin/CommercialControlCenter";
+import { authService } from "@/lib/auth/service";
 
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
@@ -125,10 +126,27 @@ type PlatformStaff = { user_id: string; email: string | null; role: "platform_ad
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
-    const { data, error } = await supabase
-      .from("user_roles").select("role").eq("user_id", context.user.id);
-    if (error) throw error;
-    return { isPlatformAdmin: data.some((item) => item.role === "platform_admin"), isPlatformSupport: data.some((item) => item.role === "platform_support") };
+    // Resolve the active Supabase identity directly at the protected route boundary.
+    // This avoids relying on a possibly stale/inherited router context for the role lookup.
+    const { data: authData, error: authError } = await authService.getUser();
+    const activeUser = authData.user;
+    const roleResult = activeUser
+      ? await supabase.from("user_roles").select("role").eq("user_id", activeUser.id)
+      : { data: [], error: authError ?? new Error("No authenticated Supabase user") };
+    const roles = roleResult.data ?? [];
+    const roleError = roleResult.error?.message ?? authError?.message ?? null;
+    return {
+      isPlatformAdmin: !roleError && roles.some((item) => item.role === "platform_admin"),
+      isPlatformSupport: !roleError && roles.some((item) => item.role === "platform_support"),
+      platformRoleDebug: {
+        activeEmail: activeUser?.email ?? null,
+        activeUserIdSuffix: activeUser?.id?.slice(-8) ?? null,
+        inheritedEmail: context.user?.email ?? null,
+        inheritedUserIdSuffix: context.user?.id?.slice(-8) ?? null,
+        roles: roles.map((item) => item.role),
+        error: roleError,
+      },
+    };
   },
   component: PlatformAdminPage,
 });
@@ -181,7 +199,7 @@ function statusTone(status: string): "default" | "secondary" | "destructive" | "
 }
 
 function PlatformAdminPage() {
-  const { isPlatformAdmin, isPlatformSupport, user } = Route.useRouteContext();
+  const { isPlatformAdmin, isPlatformSupport, user, platformRoleDebug } = Route.useRouteContext();
   const hasPlatformConsoleAccess = isPlatformAdmin || isPlatformSupport;
   const navigate = useNavigate();
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
@@ -867,6 +885,15 @@ function PlatformAdminPage() {
               <CardDescription>{tr("هذه المساحة مخصصة لإدارة منصة CAFE OS.", "This area is restricted to CAFE OS platform administrators.")}</CardDescription>
             </CardHeader>
             <CardContent className="text-center">
+              <div className="mx-auto mb-4 max-w-md rounded-lg border bg-muted/40 p-3 text-start text-xs">
+                <p className="mb-2 font-semibold">{tr("بيانات تشخيص الدخول", "Sign-in diagnostics")}</p>
+                <p>الحساب الفعلي: {platformRoleDebug.activeEmail ?? "غير متاح"}</p>
+                <p>الحساب الموروث: {platformRoleDebug.inheritedEmail ?? "غير متاح"}</p>
+                <p>معرّف الحساب الفعلي: …{platformRoleDebug.activeUserIdSuffix ?? "—"}</p>
+                <p>معرّف الحساب الموروث: …{platformRoleDebug.inheritedUserIdSuffix ?? "—"}</p>
+                <p>الأدوار المقروءة: {platformRoleDebug.roles.join(", ") || "لا توجد أدوار مقروءة"}</p>
+                {platformRoleDebug.error && <p className="mt-2 break-words text-destructive">خطأ القراءة: {platformRoleDebug.error}</p>}
+              </div>
               <Button asChild><Link to="/app">{tr("العودة إلى لوحة الكافيه", "Back to cafe")}</Link></Button>
             </CardContent>
           </Card>
