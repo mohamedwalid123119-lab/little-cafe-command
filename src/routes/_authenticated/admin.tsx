@@ -83,7 +83,7 @@ type SubscriptionDraft = {
   periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
   customPrice: string; reason: string;
 };
-type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "activity";
+type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "activity" | "team";
 const PLAN_FEATURES = [
   ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
   ["recipes", "الريسبيات"], ["cost", "التكلفة والأرباح"], ["inventory", "المخزون"],
@@ -121,13 +121,14 @@ type AuditEntry = {
   details: Record<string, unknown> | null; created_at: string;
 };
 type OverviewSummary = { total: number; active: number; trial: number; attention: number; new_this_month: number; active_plans: number };
+type PlatformStaff = { user_id: string; email: string | null; role: "platform_admin" | "platform_support"; created_at: string };
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
     const { data, error } = await supabase
       .from("user_roles").select("role").eq("user_id", context.user.id);
     if (error) throw error;
-    return { isPlatformAdmin: data.some((item) => item.role === "platform_admin") };
+    return { isPlatformAdmin: data.some((item) => item.role === "platform_admin"), isPlatformSupport: data.some((item) => item.role === "platform_support") };
   },
   component: PlatformAdminPage,
 });
@@ -180,7 +181,8 @@ function statusTone(status: string): "default" | "secondary" | "destructive" | "
 }
 
 function PlatformAdminPage() {
-  const { isPlatformAdmin, user } = Route.useRouteContext();
+  const { isPlatformAdmin, isPlatformSupport, user } = Route.useRouteContext();
+  const hasPlatformConsoleAccess = isPlatformAdmin || isPlatformSupport;
   const navigate = useNavigate();
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const ar = language === "ar";
@@ -233,6 +235,9 @@ function PlatformAdminPage() {
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState("");
   const [analyticsDays, setAnalyticsDays] = useState("30");
+  const [platformStaff, setPlatformStaff] = useState<PlatformStaff[]>([]);
+  const [platformStaffEmail, setPlatformStaffEmail] = useState("");
+  const [platformStaffLoading, setPlatformStaffLoading] = useState(false);
 
   async function loadSubscriptions(page = subscriptionPage, searchValue = subscriptionSearch, statusValue = subscriptionStatusFilter) {
     setSubscriptionsLoading(true);
@@ -254,6 +259,39 @@ function PlatformAdminPage() {
   async function loadDashboard() {
     setLoading(true);
     setErrorMessage("");
+
+    if (isPlatformSupport && !isPlatformAdmin) {
+      const rpc = supabase.rpc as unknown as (name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+      const [tenantResult, auditResult, overviewResult] = await Promise.all([
+        rpc("platform_support_list_tenants", {
+          _page: 1, _page_size: 50, _search: null, _status: "all",
+        }),
+        rpc("platform_support_list_audit_events", {
+          _page: 1, _page_size: 50, _search: null,
+        }),
+        rpc("platform_support_overview_summary"),
+      ]);
+      const firstError = tenantResult.error ?? auditResult.error ?? overviewResult.error;
+      if (firstError) {
+        setErrorMessage(firstError.message);
+      } else {
+        const tenantData = tenantResult.data as unknown as { items?: Tenant[]; total_count?: number; page?: number };
+        const auditData = auditResult.data as unknown as { items?: AuditEntry[]; total_count?: number };
+        setTenants(tenantData?.items ?? []);
+        setDirectoryTenants(tenantData?.items ?? []);
+        setDirectoryTotal(tenantData?.total_count ?? 0);
+        setDirectoryPage(tenantData?.page ?? 1);
+        setActivity(auditData?.items ?? []);
+        setAuditTotal(auditData?.total_count ?? 0);
+        setOverviewSummary(overviewResult.data as unknown as OverviewSummary);
+        setSubscriptions([]);
+        setPlans([]);
+        setFeatureCatalog([]);
+      }
+      setLoading(false);
+      return;
+    }
+
     const [tenantResult, subscriptionResult, planResult, auditResult, featureResult, overviewResult] = await Promise.all([
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
@@ -292,9 +330,14 @@ function PlatformAdminPage() {
 
   async function loadTenantDirectory(page = 1, searchValue = search, statusValue = statusFilter) {
     setDirectoryLoading(true);
-    const { data, error } = await supabase.rpc("platform_admin_list_tenants", {
-      _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
-    });
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = isPlatformSupport && !isPlatformAdmin
+      ? await rpc("platform_support_list_tenants", {
+          _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
+        })
+      : await rpc("platform_admin_list_tenants", {
+          _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
+        });
     if (error) {
       setErrorMessage(error.message);
     } else {
@@ -307,12 +350,12 @@ function PlatformAdminPage() {
   }
 
   useEffect(() => {
-    if (isPlatformAdmin) void loadDashboard();
+    if (hasPlatformConsoleAccess) void loadDashboard();
     else setLoading(false);
-  }, [isPlatformAdmin]);
+  }, [hasPlatformConsoleAccess]);
 
   useEffect(() => {
-    if (!selectedTenant?.id) {
+    if (!selectedTenant?.id || !isPlatformAdmin) {
       setProfileDraft(null);
       setProfileEditing(false);
       return;
@@ -320,13 +363,15 @@ function PlatformAdminPage() {
     setProfileDraft(null);
     setProfileEditing(false);
     void loadTenantProfile(selectedTenant.id);
-  }, [selectedTenant?.id]);
+  }, [selectedTenant?.id, isPlatformAdmin]);
 
   useEffect(() => {
-    if (!selectedTenant?.id) {
+    if (!selectedTenant?.id || !isPlatformAdmin) {
       setTenantMembers([]);
       setTenantBranches([]);
       setMemberDraft(null);
+      setMemberCreateDraft(null);
+      setMemberResetDraft(null);
       return;
     }
     setTenantMembers([]);
@@ -336,32 +381,36 @@ function PlatformAdminPage() {
     setMemberResetDraft(null);
     void loadTenantMembers(selectedTenant.id);
     void loadTenantBranches(selectedTenant.id);
-  }, [selectedTenant?.id]);
+  }, [selectedTenant?.id, isPlatformAdmin]);
 
   useEffect(() => {
-    if (!selectedTenant?.id) {
+    if (!selectedTenant?.id || !isPlatformAdmin) {
       setSubscriptionHistory([]);
       setSubscriptionPeriodAudit([]);
       return;
     }
     void loadTenantSubscriptionHistory(selectedTenant.id);
-  }, [selectedTenant?.id]);
+  }, [selectedTenant?.id, isPlatformAdmin]);
 
   useEffect(() => {
-    if (!isPlatformAdmin || tab !== "cafes") return;
+    if (!hasPlatformConsoleAccess || tab !== "cafes") return;
     const timer = window.setTimeout(() => void loadTenantDirectory(1, search, statusFilter), 250);
     return () => window.clearTimeout(timer);
-  }, [isPlatformAdmin, tab, search, statusFilter]);
+  }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, search, statusFilter]);
 
   useEffect(() => {
-    if (!isPlatformAdmin || tab !== "activity") return;
+    if (!hasPlatformConsoleAccess || tab !== "activity") return;
     const timer = window.setTimeout(() => void loadAuditEvents(1, auditSearch), 250);
     return () => window.clearTimeout(timer);
-  }, [isPlatformAdmin, tab, auditSearch]);
+  }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, auditSearch]);
 
   useEffect(() => {
     if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
   }, [isPlatformAdmin, tab, analyticsDays]);
+
+  useEffect(() => {
+    if (isPlatformAdmin && tab === "team") void loadPlatformStaff();
+  }, [isPlatformAdmin, tab]);
 
   const latestByTenant = useMemo(() => {
     const map = new Map<string, Subscription>();
@@ -502,9 +551,13 @@ function PlatformAdminPage() {
 
   async function loadAuditEvents(page = auditPage, searchValue = auditSearch) {
     const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-    const { data, error } = await rpc("platform_admin_list_audit_events", {
-      _page: page, _page_size: 50, _search: searchValue.trim() || null, _tenant_id: null,
-    });
+    const { data, error } = isPlatformSupport && !isPlatformAdmin
+      ? await rpc("platform_support_list_audit_events", {
+          _page: page, _page_size: 50, _search: searchValue.trim() || null,
+        })
+      : await rpc("platform_admin_list_audit_events", {
+          _page: page, _page_size: 50, _search: searchValue.trim() || null, _tenant_id: null,
+        });
     if (error) {
       setErrorMessage(error.message);
       return;
@@ -513,6 +566,38 @@ function PlatformAdminPage() {
     setActivity(result.items ?? []);
     setAuditTotal(result.total_count ?? 0);
     setAuditPage(result.page ?? page);
+  }
+
+  async function loadPlatformStaff() {
+    if (!isPlatformAdmin) return;
+    setPlatformStaffLoading(true);
+    const rpc = supabase.rpc as unknown as (name: string) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc("platform_admin_list_platform_staff");
+    if (error) setErrorMessage(error.message);
+    else setPlatformStaff((data ?? []) as PlatformStaff[]);
+    setPlatformStaffLoading(false);
+  }
+
+  async function setPlatformSupportRole(email: string, enabled: boolean) {
+    if (!isPlatformAdmin) return;
+    setSaving(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { error } = await rpc("platform_admin_set_platform_support_role", {
+      _email: email,
+      _enabled: enabled,
+    });
+    setSaving(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    setPlatformStaffEmail("");
+    setSuccessMessage(enabled
+      ? tr("تم منح صلاحية دعم المنصة.", "Platform support access granted.")
+      : tr("تم إلغاء صلاحية دعم المنصة.", "Platform support access revoked."));
+    await loadPlatformStaff();
   }
 
   async function loadTenantSubscriptionHistory(tenantId: string) {
@@ -771,7 +856,7 @@ function PlatformAdminPage() {
     setSaving(false);
   }
 
-  if (!isPlatformAdmin) {
+  if (!isPlatformAdmin && !isPlatformSupport) {
     return (
       <main className="min-h-screen bg-background p-5 text-foreground" dir={ar ? "rtl" : "ltr"}>
         <div className="mx-auto max-w-xl pt-16">
@@ -798,7 +883,9 @@ function PlatformAdminPage() {
     { id: "commercial", label: "المركز التجاري", en: "Commercial center", icon: CreditCard },
     { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
     { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
+    { id: "team", label: "فريق المنصة", en: "Platform team", icon: ShieldCheck },
   ];
+  const visibleNavItems = isPlatformAdmin ? navItems : navItems.filter((item) => ["overview", "cafes", "activity"].includes(item.id));
 
   return (
     <main dir={ar ? "rtl" : "ltr"} className="min-h-screen bg-background text-foreground">
@@ -844,7 +931,7 @@ function PlatformAdminPage() {
         </div>
 
         <nav className="mb-6 flex gap-2 overflow-x-auto rounded-2xl border bg-card/70 p-2">
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
@@ -872,8 +959,10 @@ function PlatformAdminPage() {
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Metric title={tr("إجمالي الكافيهات", "Total cafes")} value={numberLabel(metrics.total, locale)} hint={tr("كل الحسابات المسجلة", "All registered tenants")} icon={<Store />} />
               <Metric title={tr("الكافيهات النشطة", "Active cafes")} value={numberLabel(metrics.active, locale)} hint={tr("حالة الحساب نشط", "Tenant status is active")} icon={<Building2 />} accent />
-              <Metric title={tr("فترات تجريبية", "Trial subscriptions")} value={numberLabel(metrics.trial, locale)} hint={tr("اشتراكات تجريبية حاليًا", "Currently in trial")} icon={<CalendarDays />} />
-              <Metric title={tr("تحتاج متابعة", "Needs attention")} value={numberLabel(metrics.attention, locale)} hint={tr("متأخرة أو موقوفة أو منتهية", "Past due, suspended or expired")} icon={<Activity />} warning />
+              {isPlatformAdmin && <>
+                <Metric title={tr("فترات تجريبية", "Trial subscriptions")} value={numberLabel(metrics.trial, locale)} hint={tr("اشتراكات تجريبية حاليًا", "Currently in trial")} icon={<CalendarDays />} />
+                <Metric title={tr("تحتاج متابعة", "Needs attention")} value={numberLabel(metrics.attention, locale)} hint={tr("متأخرة أو موقوفة أو منتهية", "Past due, suspended or expired")} icon={<Activity />} warning />
+              </>}
             </section>
 
             <section className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
@@ -900,7 +989,7 @@ function PlatformAdminPage() {
               </Card>
 
               <div className="space-y-4">
-                <Card>
+                {isPlatformAdmin && <Card>
                   <CardHeader><CardTitle>{tr("ملخص الاشتراكات", "Subscription snapshot")}</CardTitle><CardDescription>{tr("توزيع الحالات المسجلة حاليًا.", "Current subscription status distribution.")}</CardDescription></CardHeader>
                   <CardContent className="space-y-4">
                     {(["active", "trialing", "past_due", "suspended", "expired"] as const).map((status) => {
@@ -913,7 +1002,7 @@ function PlatformAdminPage() {
                     })}
                     {!subscriptions.length && <Empty text={tr("لا توجد بيانات اشتراكات.", "No subscription data.")} />}
                   </CardContent>
-                </Card>
+                </Card>}
                 <Card>
                   <CardContent className="flex items-center gap-4 p-5">
                     <div className="rounded-xl bg-emerald-500/10 p-3 text-emerald-500"><ArrowUpRight className="size-5" /></div>
@@ -924,8 +1013,10 @@ function PlatformAdminPage() {
             </section>
 
             <section className="grid gap-4 lg:grid-cols-3">
-              <InfoTile icon={<Wallet />} title={tr("الباقات المتاحة", "Available plans")} value={numberLabel(metrics.plans, locale)} note={tr("باقات مفعلة للبيع", "Plans enabled for sale")} />
-              <InfoTile icon={<CreditCard />} title={tr("سجلات الاشتراك", "Subscription records")} value={numberLabel(subscriptions.length, locale)} note={tr("السجلات المتاحة في قاعدة البيانات", "Records currently available")} />
+              {isPlatformAdmin && <>
+                <InfoTile icon={<Wallet />} title={tr("الباقات المتاحة", "Available plans")} value={numberLabel(metrics.plans, locale)} note={tr("باقات مفعلة للبيع", "Plans enabled for sale")} />
+                <InfoTile icon={<CreditCard />} title={tr("سجلات الاشتراك", "Subscription records")} value={numberLabel(subscriptions.length, locale)} note={tr("السجلات المتاحة في قاعدة البيانات", "Records currently available")} />
+              </>}
               <InfoTile icon={<Activity />} title={tr("أحداث الإدارة", "Admin events")} value={numberLabel(activity.length, locale)} note={tr("آخر الأحداث العامة المسجلة", "Latest platform-level audit events")} />
             </section>
           </div>
@@ -956,6 +1047,7 @@ function PlatformAdminPage() {
                   <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
                   <Detail label={tr("تاريخ التسجيل", "Registered")} value={dateLabel(selectedTenant.created_at, locale)} />
                   <Detail label={tr("الحالة", "Status")} value={statusText(selectedTenant.status, ar)} />
+                  {isPlatformAdmin && <>
                   <Detail label={tr("عدد الفروع", "Branches")} value={numberLabel(tenantBranches.length, locale) + " · " + numberLabel(tenantBranches.filter((branch) => branch.is_active).length, locale) + " " + tr("نشط", "active")} />
                   <Detail label={tr("عدد المستخدمين", "Staff accounts")} value={numberLabel(tenantMembers.length, locale)} />
                   <Detail label={tr("الباقة الحالية", "Current plan")} value={selectedTenant.latest_subscription?.plan_name ?? latestByTenant.get(selectedTenant.id)?.plan?.name_ar ?? "—"} />
@@ -965,7 +1057,9 @@ function PlatformAdminPage() {
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(selectedTenant.latest_subscription?.current_period_start ?? latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
                   <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(selectedTenant.latest_subscription?.current_period_end ?? selectedTenant.latest_subscription?.trial_ends_at ?? latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
                   {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
+                  </>}
                 </CardContent>
+                {isPlatformAdmin && (
                 <CardContent className="border-t space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -1020,6 +1114,8 @@ function PlatformAdminPage() {
                     </div>
                   )}
                 </CardContent>
+                )}
+                {isPlatformAdmin && (
                 <CardContent className="border-t space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div><div className="font-semibold">{tr("تعديل بيانات الكافيه", "Edit cafe profile")}</div><p className="text-xs text-muted-foreground">{tr("بيانات النشاط والعملة والضريبة وإعدادات التكلفة.", "Business details, currency, VAT and cost settings.")}</p></div>
@@ -1044,6 +1140,7 @@ function PlatformAdminPage() {
                     </div>
                   )}
                 </CardContent>
+                )}
                 <CardContent className="border-t">
                   <div className="mb-2 font-semibold">{tr("جلسة دعم آمنة", "Secure support session")}</div>
                   <p className="mb-3 text-xs text-muted-foreground">{tr("تفتح نظام الكافيه الفعلي بصلاحيات تشغيل إدارية محددة المدة. يتم تسجيل السبب وكل العمليات باسم السوبر أدمن، دون انتحال هوية صاحب الكافيه.", "Opens the actual cafe system with time-limited operational admin access. The reason and operations are audited under the platform admin identity; no owner impersonation.")}</p>
@@ -1053,6 +1150,7 @@ function PlatformAdminPage() {
                     <Button onClick={()=>void startSupportSession()} disabled={saving || supportReason.trim().length < 5}>{tr("فتح نظام الكافيه", "Open cafe system")}</Button>
                   </div>
                 </CardContent>
+                {isPlatformAdmin && (
                 <CardContent className="border-t space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1161,26 +1259,27 @@ function PlatformAdminPage() {
                     </div>
                   )}
                 </CardContent>
+                )}
               </Card>
             )}
             <Card>
               <CardContent className="p-0">
                 <div className="hidden overflow-x-auto md:block">
                   <Table>
-                    <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead><TableHead>{tr("الاشتراك", "Subscription")}</TableHead><TableHead /></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead>{isPlatformAdmin && <TableHead>{tr("الاشتراك", "Subscription")}</TableHead>}<TableHead /></TableRow></TableHeader>
                     <TableBody>
-                      {loading || directoryLoading ? <TableRow><TableCell colSpan={6}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
+                      {loading || directoryLoading ? <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
                         const sub = tenant.latest_subscription ?? latestByTenant.get(tenant.id);
                         return <TableRow key={tenant.id}>
                           <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
                           <TableCell>{tenant.city || "—"}</TableCell>
                           <TableCell><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{dateLabel(tenant.created_at, locale)}</TableCell>
-                          <TableCell><div>{sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>
+                          {isPlatformAdmin && <TableCell><div>{sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>}
                           <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
                         </TableRow>;
                       })}
-                      {!loading && !directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={6}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
+                      {!loading && !directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
                     </TableBody>
                   </Table>
                 </div>
@@ -1190,7 +1289,7 @@ function PlatformAdminPage() {
                     return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
                       <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></div>
                       <p className="mt-1 text-xs text-muted-foreground">{tenant.city || "—"} · {tenant.phone || "—"}</p>
-                      <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>
+                      {isPlatformAdmin && <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>}
                     </button>;
                   })}
                   {!loading && !directoryLoading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
@@ -1374,6 +1473,67 @@ function PlatformAdminPage() {
               </>
             )}
             {!analyticsData && !analyticsLoading && !analyticsError && <Empty text={tr("لا توجد بيانات تحليلات بعد.", "No analytics data yet.")} />}
+          </div>
+        )}
+
+        {tab === "team" && isPlatformAdmin && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-xl font-bold">{tr("فريق منصة CAFE OS", "CAFE OS platform team")}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{tr("مالك المنصة يحتفظ بكامل الصلاحيات. موظف الدعم يحصل فقط على دليل الكافيهات وجلسات دعم مؤقتة وسجل جلساته.", "The platform owner keeps full access. Support staff only receive the cafe directory, time-limited support sessions and their own support audit history.")}</p>
+            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>{tr("إضافة موظف دعم", "Add support staff")}</CardTitle>
+                <CardDescription>{tr("الحساب يجب أن يكون مسجلًا بالفعل في CAFE OS. لن يتم إنشاء حساب أو كلمة مرور من هذه الشاشة.", "The person must already have a CAFE OS account. This screen does not create accounts or passwords.")}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 sm:flex-row">
+                <Input
+                  type="email"
+                  dir="ltr"
+                  value={platformStaffEmail}
+                  onChange={(event) => setPlatformStaffEmail(event.target.value)}
+                  placeholder="support@example.com"
+                  className="min-w-0 flex-1"
+                />
+                <Button
+                  disabled={saving || !platformStaffEmail.includes("@")}
+                  onClick={() => void setPlatformSupportRole(platformStaffEmail.trim(), true)}
+                >
+                  <Plus className="me-1 size-4" /> {tr("منح صلاحية الدعم", "Grant support access")}
+                </Button>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>{tr("أعضاء فريق المنصة", "Platform team members")}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {platformStaffLoading ? <LoadingLine text={tr("جارٍ تحميل الفريق...", "Loading team...")} /> : platformStaff.length === 0 ? <Empty text={tr("لا يوجد أعضاء فريق.", "No platform team members.")} /> : platformStaff.map((staff) => (
+                  <div key={staff.user_id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold">{staff.email || staff.user_id}</div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <Badge variant={staff.role === "platform_admin" ? "default" : "outline"}>
+                          {staff.role === "platform_admin" ? tr("مالك المنصة", "Platform owner") : tr("موظف دعم", "Support staff")}
+                        </Badge>
+                        <span>{dateLabel(staff.created_at, locale)}</span>
+                      </div>
+                    </div>
+                    {staff.role === "platform_support" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => void setPlatformSupportRole(staff.email || "", false)}
+                      >
+                        {tr("إلغاء صلاحية الدعم", "Revoke support access")}
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
           </div>
         )}
 
