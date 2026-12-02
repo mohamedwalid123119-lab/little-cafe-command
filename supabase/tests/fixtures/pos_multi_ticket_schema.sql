@@ -181,7 +181,7 @@ create function public.create_draft_order(
 )
 returns uuid
 language sql
-as $ select null::uuid $;
+as $stub$ select null::uuid $stub$;
 
 revoke all on function public.create_draft_order(uuid,uuid,jsonb,text,text,numeric,text)
   from public, anon;
@@ -191,8 +191,8 @@ grant execute on function public.create_draft_order(uuid,uuid,jsonb,text,text,nu
 create function public.seed_catalog_after_tenant_insert()
 returns trigger
 language plpgsql
-as $
+as $trigger$
 begin
   return new;
 end
-$;
+$trigger$;
