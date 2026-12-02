@@ -126,15 +126,15 @@ type PlatformStaff = { user_id: string; email: string | null; role: "platform_ad
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
-    // Resolve the active Supabase identity directly at the protected route boundary.
-    // This avoids relying on a possibly stale/inherited router context for the role lookup.
-    const { data: authData, error: authError } = await authService.getUser();
-    const activeUser = authData.user;
+    // The parent authenticated route has already validated this Supabase user.
+    // Reuse that identity instead of calling getUser() a second time: concurrent
+    // refresh-token requests can race and invalidate the browser's rotating session.
+    const activeUser = context.user;
     const roleResult = activeUser
       ? await supabase.from("user_roles").select("role").eq("user_id", activeUser.id)
-      : { data: [], error: authError ?? new Error("No authenticated Supabase user") };
+      : { data: [], error: new Error("Authenticated route did not provide a user") };
     const roles = roleResult.data ?? [];
-    const roleError = roleResult.error?.message ?? authError?.message ?? null;
+    const roleError = roleResult.error?.message ?? null;
     return {
       isPlatformAdmin: !roleError && roles.some((item) => item.role === "platform_admin"),
       isPlatformSupport: !roleError && roles.some((item) => item.role === "platform_support"),
