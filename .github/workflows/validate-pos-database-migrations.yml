@@ -7,6 +7,7 @@ on:
       - work/complete-cafe-os-2026-12
       - work/finish-production-readiness
       - work/security-hardening-complete
+      - work/final-rls-performance-cleanup
   pull_request:
     branches:
       - main
@@ -106,6 +107,13 @@ jobs:
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261202160000_security_hardening_api_grants.sql
+
+      - name: Apply final RLS and duplicate-index cleanup
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202170000_final_rls_performance_cleanup.sql
 
       - name: Assert settlement behavior and privileges
         env:

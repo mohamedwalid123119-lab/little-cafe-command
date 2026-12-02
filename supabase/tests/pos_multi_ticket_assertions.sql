@@ -590,3 +590,32 @@ begin
   delete from public.tenants where id = v_tenant;
 end
 $api_surface_hardening$;
+
+
+do $performance_lint_cleanup$
+begin
+  if to_regclass('public.tenants_admin_suspended_by_idx') is not null then
+    raise exception 'Duplicate tenants.admin_suspended_by index still exists';
+  end if;
+
+  if not exists (
+    select 1 from pg_class i
+    join pg_index ix on ix.indexrelid = i.oid
+    where i.oid = to_regclass('public.idx_fk_tenants_tenants_admin_suspended_by_fkey')
+      and ix.indrelid = 'public.tenants'::regclass
+  ) then
+    raise exception 'The retained admin_suspended_by foreign-key index is missing';
+  end if;
+
+  if exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'cafes'
+      and policyname = 'Authenticated users can create cafes'
+      and (position('select' in lower(coalesce(with_check, ''))) = 0
+        or position('auth.uid' in lower(coalesce(with_check, ''))) = 0)
+  ) then
+    raise exception 'Cafe creation policy is missing the auth.uid initplan optimization';
+  end if;
+end
+$performance_lint_cleanup$;
