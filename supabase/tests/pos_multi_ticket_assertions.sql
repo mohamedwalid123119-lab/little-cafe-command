@@ -520,3 +520,69 @@ end
 $readiness_indexes$;
 
 select 'POS multi-ticket database migration tests passed' as result;
+
+
+do $api_surface_hardening$
+declare
+  v_tenant uuid := gen_random_uuid();
+  v_branch uuid := gen_random_uuid();
+  v_token uuid := gen_random_uuid();
+  v_error text;
+begin
+  -- Anonymous callers must not have direct access to tenant data or sequences.
+  if has_table_privilege('anon', 'public.tenants', 'select')
+     or has_table_privilege('anon', 'public.tenants', 'insert')
+     or has_table_privilege('anon', 'public.orders', 'select')
+     or has_table_privilege('anon', 'public.orders', 'insert')
+     or has_table_privilege('anon', 'public.v_variant_costing', 'select')
+     or has_sequence_privilege('anon', 'public.orders_order_number_seq', 'usage') then
+    raise exception 'Anonymous Data API table/view/sequence privileges remain exposed';
+  end if;
+
+  -- Preserve the public QR RPCs but remove the obsolete instant-sale bypass.
+  if not has_function_privilege('anon', 'public.get_public_menu(uuid)', 'execute')
+     or not has_function_privilege('anon', 'public.submit_public_menu_order(uuid,jsonb,text)', 'execute') then
+    raise exception 'Public QR RPC access was unintentionally removed';
+  end if;
+
+  if has_function_privilege('anon', 'public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)', 'execute') then
+    raise exception 'Legacy instant-sale RPC remains executable by API roles';
+  end if;
+
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'trg_public_menu_token_cooldown'
+      and not tgisinternal
+  ) then
+    raise exception 'Public QR per-token cooldown trigger is missing';
+  end if;
+
+  -- Exercise the cooldown guard against a real token row.
+  insert into public.tenants (id, name, prices_include_vat, vat_percent)
+  values (v_tenant, 'QR cooldown fixture', false, 0);
+  insert into public.branches (id, tenant_id, is_active)
+  values (v_branch, v_tenant, true);
+  insert into public.public_menu_tokens (id, tenant_id, branch_id, token, table_label, last_order_at)
+  values (gen_random_uuid(), v_tenant, v_branch, v_token, 'Cooldown fixture', now());
+
+  begin
+    update public.public_menu_tokens
+    set last_order_at = now() + interval '1 second'
+    where token = v_token;
+    raise exception 'TEST_EXPECTED_QR_COOLDOWN';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_QR_COOLDOWN' then
+      raise exception 'QR token cooldown did not reject a rapid repeat order';
+    end if;
+    if position('انتظر 10 ثوانٍ' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  delete from public.public_menu_tokens where token = v_token;
+  delete from public.branches where id = v_branch;
+  delete from public.tenants where id = v_tenant;
+end
+$api_surface_hardening$;
