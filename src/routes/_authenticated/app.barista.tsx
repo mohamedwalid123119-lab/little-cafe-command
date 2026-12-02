@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
-import { useAppPreferences } from "@/components/preferences/AppPreferencesContext";
+import { useAppPreferences } from "@/components/app-preferences";
 
 const authRoute = getRouteApi("/_authenticated");
 
