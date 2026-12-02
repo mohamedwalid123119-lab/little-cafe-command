@@ -18,6 +18,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAppPreferences } from "@/components/app-preferences";
 import { CommercialControlCenter } from "@/components/admin/CommercialControlCenter";
+import { authService } from "@/lib/auth/service";
 
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
@@ -873,6 +874,19 @@ function PlatformAdminPage() {
     setSaving(false);
   }
 
+  async function switchPlatformAccount() {
+    const { error } = await authService.signOut();
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    await navigate({
+      to: "/auth",
+      search: { redirect: "/admin" },
+      replace: true,
+    });
+  }
+
   if (!isPlatformAdmin && !isPlatformSupport) {
     return (
       <main className="min-h-screen bg-background p-5 text-foreground" dir={ar ? "rtl" : "ltr"}>
@@ -893,7 +907,14 @@ function PlatformAdminPage() {
                 <p>الأدوار المقروءة: {platformRoleDebug.roles.join(", ") || "لا توجد أدوار مقروءة"}</p>
                 {platformRoleDebug.error && <p className="mt-2 break-words text-destructive">خطأ القراءة: {platformRoleDebug.error}</p>}
               </div>
-              <Button asChild><Link to="/app">{tr("العودة إلى لوحة الكافيه", "Back to cafe")}</Link></Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={switchPlatformAccount}>
+                  {tr("تبديل الحساب وتسجيل دخول السوبر أدمن", "Switch account and sign in as platform admin")}
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link to="/app">{tr("العودة إلى لوحة الكافيه", "Back to cafe")}</Link>
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>
