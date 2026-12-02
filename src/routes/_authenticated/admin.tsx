@@ -1285,10 +1285,11 @@ function PlatformAdminPage() {
             {analyticsLoading && <div className="py-8 text-center text-sm text-muted-foreground">{tr("جارٍ تجميع بيانات المنصة...", "Aggregating platform data...")}</div>}
             {analyticsData && !analyticsLoading && (
               <>
-                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                   <Metric title={tr("الكافيهات في المقارنة", "Cafes compared")} value={numberLabel(analyticsData.totals.cafes,locale)} hint={tr("باستبعاد الحسابات التجريبية والملغاة", "Demo and cancelled accounts excluded")} icon={<Building2 />} />
                   <Metric title={tr("الطلبات المكتملة", "Completed orders")} value={numberLabel(analyticsData.totals.completed_orders,locale)} hint={tr("خلال الفترة المحددة", "Within selected period")} icon={<CheckCircle2 />} />
                   <Metric title={tr("قيمة الطلبات المكتملة", "Completed order value")} value={moneyLabel(Number(analyticsData.totals.completed_order_value),locale)} hint={tr("إجمالي قيمة الطلبات المكتملة", "Total value of completed orders")} icon={<Wallet />} accent />
+                  <Metric title={tr("متوسط قيمة الطلب", "Average order value")} value={moneyLabel(analyticsData.totals.completed_orders ? Number(analyticsData.totals.completed_order_value) / analyticsData.totals.completed_orders : 0,locale)} hint={tr("قيمة الطلبات المكتملة ÷ عددها", "Completed order value divided by count")} icon={<CreditCard />} />
                   <Metric title={tr("إجمالي النشاط", "Total order activity")} value={numberLabel(analyticsData.totals.order_activity,locale)} hint={tr("يشمل كل حالات الطلبات", "Includes all order statuses")} icon={<Activity />} />
                 </section>
                 <div className="grid gap-3 xl:grid-cols-2">
@@ -1361,7 +1362,7 @@ function RankingCard({ title, rows, metric, locale, empty }: {
       <CardContent className="space-y-2">
         {rows.map((row,index)=><div key={row.tenant_id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
           <div className="min-w-0"><p className="truncate text-sm font-semibold">{index+1}. {row.name}</p><p className="mt-1 text-xs text-muted-foreground">{row.tenant_status} · {row.last_activity ? dateLabel(row.last_activity,locale) : "—"}</p></div>
-          <div className="shrink-0 text-end"><p className="text-sm font-bold tabular-nums">{metric === "sales" ? moneyLabel(Number(row.completed_order_value),locale) : numberLabel(Number(row.activity_count),locale)}</p><p className="text-xs text-muted-foreground">{metric === "sales" ? numberLabel(Number(row.completed_orders),locale)+" "+(locale==="ar-EG"?"طلب مكتمل":"completed") : "orders"}</p></div>
+          <div className="shrink-0 text-end"><p className="text-sm font-bold tabular-nums">{metric === "sales" ? moneyLabel(Number(row.completed_order_value),locale) : numberLabel(Number(row.activity_count),locale)}</p><p className="text-xs text-muted-foreground">{metric === "sales" ? numberLabel(Number(row.completed_orders),locale)+" "+(locale==="ar-EG"?"طلب مكتمل":"completed")+" · "+(locale==="ar-EG"?"متوسط ":"AOV ")+moneyLabel(row.completed_orders ? Number(row.completed_order_value)/Number(row.completed_orders) : 0,locale) : "orders"}</p></div>
         </div>)}
         {!rows.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{empty}</p>}
       </CardContent>
