@@ -10,15 +10,7 @@ alter default privileges for role postgres in schema public
 alter default privileges for role postgres in schema public
   revoke execute on functions from public, anon;
 
-do $defaults$
-begin
-  if exists (select 1 from pg_roles where rolname = 'supabase_admin') then
-    execute 'alter default privileges for role supabase_admin in schema public revoke all privileges on tables from public, anon';
-    execute 'alter default privileges for role supabase_admin in schema public revoke all privileges on sequences from public, anon';
-    execute 'alter default privileges for role supabase_admin in schema public revoke execute on functions from public, anon';
-  end if;
-end
-$defaults$;
+
 
 -- Utility functions used by triggers and authorization helpers are not public
 -- API endpoints. Keep authenticated EXECUTE for invoker-context helper calls,
