@@ -424,6 +424,10 @@ begin
       and o.deleted_at is null
     order by o.created_at, o.id
   loop
+    if v_order.barista_status is distinct from 'accepted' then
+      raise exception 'لا يمكن تحصيل الطاولة قبل قبول الباريستا لكل الإضافات';
+    end if;
+
     perform public.pay_order(v_order.id, _payment_method);
     v_count := v_count + 1;
   end loop;
