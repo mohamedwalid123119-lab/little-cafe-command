@@ -288,6 +288,9 @@ function Reports({
               <span className="rounded-lg bg-muted px-3 py-2">
                 طلبات بلا حركة مخزون: {num(data.costs.uncovered_orders)}
               </span>
+              <span className="rounded-lg bg-muted px-3 py-2">
+                حركات الهالك: {num(data.costs.waste_movements)}
+              </span>
             </div>
 
             {!data.costs.cost_complete && (
