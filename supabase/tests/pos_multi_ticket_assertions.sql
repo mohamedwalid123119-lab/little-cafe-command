@@ -84,7 +84,7 @@ begin
   update public.orders set barista_status = 'accepted' where id = v_second;
 
   begin
-    perform public.pay_table_orders(v_tenant, v_branch, 'T-01', array[v_first, v_second], 'cash');
+    perform public.pay_table_orders(v_tenant, v_branch, ' t-1 ', array[v_first, v_second], 'cash');
     raise exception 'TEST_EXPECTED_PREPARATION_ROLLBACK';
   exception when others then
     get stacked diagnostics v_error = message_text;
