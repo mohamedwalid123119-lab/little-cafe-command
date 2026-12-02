@@ -293,7 +293,6 @@ function Page() {
           </button>
         )}
 
-}
       </article>
     );
   }
