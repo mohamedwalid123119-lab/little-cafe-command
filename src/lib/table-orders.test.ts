@@ -45,6 +45,7 @@ describe("groupOpenTableOrders", () => {
       order({ id: "paid", payment_status: "paid" }),
       order({ id: "deleted", deleted_at: "2026-12-01T11:00:00.000Z" }),
       order({ id: "takeaway", order_type: "takeaway" }),
+      order({ id: "draft", status: "draft" }),
       order({ id: "closed", status: "completed" }),
     ]);
 
