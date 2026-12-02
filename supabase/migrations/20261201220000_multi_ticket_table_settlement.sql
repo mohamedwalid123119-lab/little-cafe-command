@@ -317,11 +317,6 @@ end;
 $function$;
 
 
--- =========================================================
--- 2. UPDATE AN UNPAID ORDER
--- NULL table/notes parameters preserve existing values.
--- =========================================================
-
 -- Pay every unpaid ticket for one table in a single database transaction.
 -- If any ticket fails validation or FIFO stock consumption, all payments roll back.
 create or replace function public.pay_table_orders(
