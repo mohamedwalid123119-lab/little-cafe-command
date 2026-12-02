@@ -13,7 +13,7 @@ import {
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
 import { buildCafePrintHtml } from "@/lib/printing";
-import { useAppPreferences } from "@/components/preferences/AppPreferencesContext";
+import { useAppPreferences } from "@/components/app-preferences";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
