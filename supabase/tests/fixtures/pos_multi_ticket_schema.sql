@@ -16,6 +16,29 @@ create type public.tenant_status as enum ('trial', 'active', 'suspended', 'cance
 create type public.subscription_status as enum ('trialing', 'active', 'past_due', 'suspended', 'cancelled', 'expired', 'paused');
 create type public.app_role as enum ('platform_admin', 'platform_support');
 
+-- Minimal helper signatures referenced by the API-grants hardening migration.
+create type public.unit_dimension as enum ('weight', 'volume', 'count', 'length');
+create type public.tenant_role as enum ('owner', 'manager', 'cashier', 'barista', 'captain', 'inventory_manager');
+
+create function public.base_unit_for(_dim public.unit_dimension)
+returns text language sql immutable as $fixture$ select _dim::text $fixture$;
+
+create function public.role_default_modules(_role public.tenant_role)
+returns text[] language sql immutable as $fixture$ select array['pos']::text[] $fixture$;
+
+create function public.unit_dim(_code text)
+returns public.unit_dimension language sql stable as $fixture$
+  select case when _code = 'kg' then 'weight'::public.unit_dimension else 'count'::public.unit_dimension end
+$fixture$;
+
+create function public.set_updated_at()
+returns trigger language plpgsql as $fixture$
+begin
+  new.updated_at := now();
+  return new;
+end
+$fixture$;
+
 create table auth.users (id uuid primary key, email text);
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000001', 'admin@example.test');
 
