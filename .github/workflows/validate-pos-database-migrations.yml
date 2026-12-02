@@ -100,6 +100,20 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261202121500_optimize_public_menu_and_support_indexes.sql
 
+      - name: Apply public API grants hardening
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202143000_harden_public_api_grants.sql
+
+      - name: Apply public QR order burst limiting
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202150000_limit_public_qr_order_bursts.sql
+
       - name: Apply API surface and QR rate-limit hardening
         env:
           PGPASSWORD: postgres
