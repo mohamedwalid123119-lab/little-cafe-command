@@ -6,6 +6,7 @@ on:
       - main
       - work/complete-cafe-os-2026-12
       - work/finish-production-readiness
+      - work/security-hardening-complete
   pull_request:
     branches:
       - main
