@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { BellRing, Check, ChefHat, Clock3, RefreshCw, Volume2, VolumeX, X } from "lucide-react";
+import { BellRing, Check, ChefHat, Clock3, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -50,8 +50,6 @@ function Page() {
   const membership = memberships[0];
   const queryClient = useQueryClient();
   const [selectedBranchId, setSelectedBranchId] = useState("");
-  const [rejectingOrderId, setRejectingOrderId] = useState<string | null>(null);
-  const [rejectionReason, setRejectionReason] = useState("");
   const [soundEnabled, setSoundEnabled] = useState(false);
   const audioContext = useRef<AudioContext | null>(null);
   const latestOrderId = useRef<string | null>(null);
@@ -164,22 +162,16 @@ function Page() {
   }
 
   const respondMutation = useMutation({
-    mutationFn: async ({ orderId, decision, reason }: {
-      orderId: string;
-      decision: "accepted" | "rejected";
-      reason?: string;
-    }) => {
+    mutationFn: async (orderId: string) => {
       const { error } = await supabase.rpc("respond_to_barista_order", {
         _order: orderId,
-        _decision: decision,
-        _reason: reason ?? null,
+        _decision: "accepted",
+        _reason: null,
       });
       if (error) throw error;
     },
-    onSuccess: async (_data, variables) => {
-      toast.success(variables.decision === "accepted" ? tr("تم قبول الطلب وبدأ التحضير.", "Order accepted. Preparation started.") : tr("تم رفض الطلب وإبلاغ الكاشير.", "Order rejected. Cashier notified."));
-      setRejectingOrderId(null);
-      setRejectionReason("");
+    onSuccess: async () => {
+      toast.success(tr("بدأ تحضير الطلب.", "Preparation started."));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["barista-station-orders", tenantId] }),
         queryClient.invalidateQueries({ queryKey: ["pos-orders-workflow", tenantId] }),
@@ -241,7 +233,6 @@ function Page() {
     new Date(value).toLocaleTimeString(ar ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit" });
 
   function OrderCard({ order, accepted, ready }: { order: BaristaOrder; accepted: boolean; ready: boolean }) {
-    const isRejecting = rejectingOrderId === order.id;
     return (
       <article className={`rounded-2xl border bg-card p-4 shadow-sm ${accepted ? "border-emerald-500/40" : "border-amber-500/50"}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -281,24 +272,14 @@ function Page() {
         )}
 
         {!accepted && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={respondMutation.isPending}
-              onClick={() => respondMutation.mutate({ orderId: order.id, decision: "accepted" })}
-              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-            >
-              <Check className="size-4" /> {tr("قبول الطلب", "Accept order")}
-            </button>
-            <button
-              type="button"
-              disabled={respondMutation.isPending}
-              onClick={() => { setRejectingOrderId(isRejecting ? null : order.id); setRejectionReason(""); }}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-destructive/40 px-4 font-bold text-destructive hover:bg-destructive/5 disabled:opacity-50"
-            >
-              <X className="size-4" /> {tr("رفض", "Reject")}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={respondMutation.isPending}
+            onClick={() => respondMutation.mutate(order.id)}
+            className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-bold text-white hover:bg-sky-800 disabled:opacity-50"
+          >
+            <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("بدء التحضير", "Start preparation")}
+          </button>
         )}
 
         {accepted && !ready && (
@@ -312,30 +293,7 @@ function Page() {
           </button>
         )}
 
-        {isRejecting && (
-          <div className="mt-3 space-y-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
-            <label className="block text-sm font-bold" htmlFor={`reject-${order.id}`}>{tr("سبب رفض الطلب", "Rejection reason")}</label>
-            <textarea
-              id={`reject-${order.id}`}
-              value={rejectionReason}
-              onChange={(event) => setRejectionReason(event.target.value)}
-              maxLength={500}
-              rows={3}
-              placeholder={tr("اكتب سببًا واضحًا للكاشير...", "Enter a clear reason for the cashier...")}
-              className="w-full rounded-lg border bg-background p-3 text-sm"
-            />
-            <div className="flex justify-between text-xs text-muted-foreground"><span>{tr("السبب مطلوب لإبلاغ الكاشير", "A reason is required to notify the cashier")}</span><span>{rejectionReason.length}/500</span></div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={respondMutation.isPending || rejectionReason.trim().length < 3}
-                onClick={() => respondMutation.mutate({ orderId: order.id, decision: "rejected", reason: rejectionReason.trim() })}
-                className="min-h-10 rounded-lg bg-destructive px-4 font-bold text-destructive-foreground disabled:opacity-50"
-              >{tr("تأكيد الرفض", "Confirm rejection")}</button>
-              <button type="button" onClick={() => { setRejectingOrderId(null); setRejectionReason(""); }} className="min-h-10 rounded-lg border px-4 font-bold">{tr("إلغاء", "Cancel")}</button>
-            </div>
-          </div>
-        )}
+}
       </article>
     );
   }
@@ -345,7 +303,7 @@ function Page() {
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
         <div>
           <div className="flex items-center gap-2"><ChefHat className="size-6 text-primary" /><h1 className="text-2xl font-black">{tr("محطة الباريستا", "Barista station")}</h1></div>
-          <p className="mt-1 text-sm text-muted-foreground">{tr("استقبال الطلبات والرد عليها لحظيًا من فرعك.", "Receive and respond to orders in real time at your branch.")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tr("استقبال الطلبات وبدء تحضيرها ومتابعة جاهزيتها.", "Receive orders, start preparation, and track readiness.")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!membership.branch_id && branches.length > 1 && (

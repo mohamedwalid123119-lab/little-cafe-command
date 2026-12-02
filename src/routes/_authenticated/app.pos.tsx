@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,8 +17,9 @@ import { useAppPreferences } from "@/components/app-preferences";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
-  loader: async ({ context }) => {
-    await context.queryClient.ensureQueryData(q.myMemberships(context.user.id));
+  beforeLoad: async ({ context }) => {
+    const memberships = await context.queryClient.ensureQueryData(q.myMemberships(context.user.id));
+    if (memberships[0]?.role === "barista") throw redirect({ to: "/app/barista", replace: true });
   },
   component: Page,
 });
