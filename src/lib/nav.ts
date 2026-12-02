@@ -24,6 +24,7 @@ export interface NavItem {
   path:
     | "/app"
     | "/app/pos"
+    | "/app/barista"
     | "/app/products"
     | "/app/recipes"
     | "/app/cost"
@@ -55,6 +56,15 @@ export const NAV_ITEMS: NavItem[] = [
     titleEn: "Point of Sale",
     description: "تسجيل الطلبات والبيع خلال الوردية.",
     descriptionEn: "Manage orders and sales during shifts.",
+  },
+  {
+    module: "pos",
+    path: "/app/barista",
+    icon: ChefHat,
+    title: "محطة الباريستا",
+    titleEn: "Barista Station",
+    description: "استقبال الطلبات وقبولها أو رفضها.",
+    descriptionEn: "Receive, accept, and reject incoming orders.",
   },
   {
     module: "products",
