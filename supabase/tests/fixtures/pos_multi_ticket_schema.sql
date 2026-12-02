@@ -291,7 +291,7 @@ create function public.can_write(_tenant uuid, _module text)
 returns boolean
 language sql
 stable
-as $ select true $;
+as $fixture$ select true $fixture$;
 
 -- Legacy instant-sale RPC present in production; no application path should use it.
 create function public.create_sale(
