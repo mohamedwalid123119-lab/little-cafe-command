@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "CAFE OS — نظام إدارة الكافيهات",
+  "short_name": "CAFE OS",
+  "description": "نظام إدارة الكافيهات ونقاط البيع والمخزون.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/auth",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/cafe-os.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

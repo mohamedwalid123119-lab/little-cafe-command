@@ -1,6 +1,9 @@
 name: POS database migration validation
 
 on:
+  push:
+    branches:
+      - work/complete-cafe-os-2026-12
   pull_request:
     branches:
       - main
@@ -58,6 +61,34 @@ jobs:
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261202035000_restrict_catalog_seed_trigger_function.sql
+
+      - name: Apply order print audit migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202045000_order_print_audit.sql
+
+      - name: Apply public QR menu migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202050000_public_qr_menu_ordering.sql
+
+      - name: Apply barista preparation lifecycle migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202052000_barista_preparation_lifecycle.sql
+
+      - name: Apply platform support staff migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202053000_platform_support_staff_roles.sql
 
       - name: Assert settlement behavior and privileges
         env:

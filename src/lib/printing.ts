@@ -1,0 +1,139 @@
+export type CafePrintKind = "receipt" | "barista_ticket";
+
+export type CafePrintOrder = {
+  orderNumber: number | string;
+  orderType: string;
+  tableLabel: string | null;
+  createdAt: string;
+  notes: string | null;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  paymentMethod: string | null;
+  items: Array<{
+    name: string;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+    notes: string | null;
+  }>;
+};
+
+export function escapePrintHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character] ?? character;
+  });
+}
+
+function money(value: number, currency: string): string {
+  return `${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${escapePrintHtml(currency)}`;
+}
+
+export function buildCafePrintHtml({
+  kind,
+  cafeName,
+  currency,
+  language,
+  order,
+}: {
+  kind: CafePrintKind;
+  cafeName: string;
+  currency: string;
+  order: CafePrintOrder;
+  language?: "ar" | "en";
+}): string {
+  const isReceipt = kind === "receipt";
+  const isArabic = language !== "en";
+  const tr = (ar: string, en: string) => isArabic ? ar : en;
+  const orderType = order.orderType === "takeaway"
+    ? tr("تيك أواي", "Takeaway")
+    : order.orderType === "delivery"
+      ? tr("دليفري", "Delivery")
+      : order.tableLabel
+        ? (isArabic ? "ترابيزة " : "Table ") + order.tableLabel
+        : tr("صالة", "Dine-in");
+  const createdAt = new Date(order.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+  const items = order.items.map((item) => `
+    <tr>
+      <td>
+        <strong>${escapePrintHtml(item.name)}</strong>
+        ${item.notes ? `<small class="note">${escapePrintHtml(item.notes)}</small>` : ""}
+      </td>
+      <td class="qty">${escapePrintHtml(item.quantity)}</td>
+      ${isReceipt ? `<td class="amount">${money(item.lineTotal, currency)}</td>` : ""}
+    </tr>`).join("");
+  const paymentLabel = order.paymentMethod === "cash"
+    ? tr("كاش", "Cash")
+    : order.paymentMethod === "card"
+      ? tr("بطاقة", "Card")
+      : order.paymentMethod === "wallet"
+        ? tr("محفظة", "Wallet")
+        : order.paymentMethod === "bank_transfer"
+          ? tr("تحويل بنكي", "Bank transfer")
+          : order.paymentMethod ?? tr("غير محدد", "Unspecified");
+  const totals = isReceipt ? `
+    <section class="totals">
+      <div><span>${tr("قبل الخصم", "Subtotal")}</span><b>${money(order.subtotal, currency)}</b></div>
+      <div><span>${tr("الخصم", "Discount")}</span><b>${money(order.discount, currency)}</b></div>
+      <div><span>${tr("الضريبة", "Tax")}</span><b>${money(order.tax, currency)}</b></div>
+      <div class="grand"><span>${tr("الإجمالي", "Total")}</span><b>${money(order.total, currency)}</b></div>
+      <div><span>${tr("طريقة الدفع", "Payment method")}</span><b>${escapePrintHtml(paymentLabel)}</b></div>
+    </section>` : "";
+  return `<!doctype html>
+<html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${tr(isReceipt ? "فاتورة" : "تذكرة تحضير", isReceipt ? "Receipt" : "Preparation ticket")} #${escapePrintHtml(order.orderNumber)}</title>
+<style>
+  @page { size: 80mm auto; margin: 3mm; }
+  * { box-sizing: border-box; }
+  body { width: 74mm; margin: 0 auto; color: #111; background: #fff; font: 12px/1.55 Arial, sans-serif; }
+  header { text-align: center; border-bottom: 1px dashed #333; padding: 0 0 10px; margin-bottom: 10px; }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 8px 0; }
+  p { margin: 3px 0; }
+  .meta { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed #aaa; padding: 5px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { padding: 6px 2px; border-bottom: 1px dashed #bbb; text-align: ${isArabic ? "right" : "left"}; vertical-align: top; }
+  th { font-size: 10px; }
+  .qty, .amount { white-space: nowrap; text-align: ${isArabic ? "left" : "right"}; }
+  .note { display: block; color: #444; font-size: 10px; white-space: pre-wrap; }
+  .totals { border-top: 1px dashed #333; margin-top: 10px; padding-top: 8px; }
+  .totals div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .grand { border-top: 1px solid #111; margin-top: 5px; padding-top: 8px !important; font-size: 16px; }
+  .order-notes { border: 1px dashed #777; padding: 7px; margin-top: 10px; white-space: pre-wrap; }
+  footer { border-top: 1px dashed #333; margin-top: 12px; padding-top: 8px; text-align: center; font-size: 10px; }
+  @media screen { body { margin: 12px auto; padding: 8px; box-shadow: 0 0 12px #999; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>${escapePrintHtml(cafeName)}</h1>
+  <h2>${tr(isReceipt ? "فاتورة مبيعات" : "تذكرة تحضير للباريستا", isReceipt ? "Sales receipt" : "Barista preparation ticket")}</h2>
+  <p>${tr("رقم الطلب", "Order number")}: #${escapePrintHtml(order.orderNumber)}</p>
+</header>
+<div class="meta"><span>${tr("نوع الطلب", "Order type")}</span><b>${escapePrintHtml(orderType)}</b></div>
+<div class="meta"><span>${tr("التاريخ", "Date")}</span><b>${escapePrintHtml(createdAt)}</b></div>
+<table>
+  <thead><tr><th>${tr("الصنف", "Item")}</th><th class="qty">${tr("الكمية", "Qty")}</th>${isReceipt ? `<th class="amount">${tr("الإجمالي", "Total")}</th>` : ""}</tr></thead>
+  <tbody>${items}</tbody>
+</table>
+${order.notes ? `<div class="order-notes"><b>${tr("ملاحظات الطلب:", "Order notes:")}</b><br>${escapePrintHtml(order.notes)}</div>` : ""}
+${totals}
+<footer>${tr(isReceipt ? "شكرًا لزيارتكم" : "يرجى مراجعة الأصناف والملاحظات قبل التجهيز", isReceipt ? "Thank you for visiting" : "Check items and notes before preparation")}</footer>
+<script>window.addEventListener("load", () => { document.documentElement.dataset.ready = "true"; });</script>
+</body>
+</html>`;
+}

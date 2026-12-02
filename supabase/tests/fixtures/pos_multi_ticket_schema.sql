@@ -10,17 +10,80 @@ end
 $roles$;
 
 create schema auth;
+create schema private;
+
+create type public.tenant_status as enum ('trial', 'active', 'suspended', 'cancelled');
+create type public.subscription_status as enum ('trialing', 'active', 'past_due', 'suspended', 'cancelled', 'expired', 'paused');
+create type public.app_role as enum ('platform_admin', 'platform_support');
+
+create table auth.users (id uuid primary key, email text);
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000001', 'admin@example.test');
 
 create function auth.uid()
 returns uuid
 language sql
 stable
-as $$
-  select '00000000-0000-0000-0000-000000000001'::uuid
-$$;
+as $uid$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.sub', true), '')::uuid,
+    '00000000-0000-0000-0000-000000000001'::uuid
+  )
+$uid$;
+
+create table public.user_roles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  role public.app_role not null,
+  created_at timestamptz not null default now(),
+  unique (user_id, role)
+);
+insert into public.user_roles (user_id, role)
+values ('00000000-0000-0000-0000-000000000001', 'platform_admin');
+
+create function public.has_role(_user_id uuid, _role public.app_role)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select _user_id is not null
+    and (_user_id = auth.uid() or auth.uid() is null)
+    and exists (select 1 from public.user_roles ur where ur.user_id = _user_id and ur.role = _role);
+$function$;
+
+create table public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid,
+  actor_id uuid,
+  action text not null,
+  entity_type text,
+  entity_id uuid,
+  summary text,
+  details jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table public.platform_support_sessions (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null,
+  actor_id uuid not null,
+  reason text not null,
+  access_mode text not null default 'operational',
+  expires_at timestamptz not null,
+  ended_at timestamptz,
+  ended_reason text,
+  created_at timestamptz not null default now()
+);
 
 create table public.tenants (
   id uuid primary key,
+  name text not null default 'Fixture Cafe',
+  phone text,
+  city text,
+  created_at timestamptz not null default now(),
+  currency text not null default 'EGP',
+  status public.tenant_status not null default 'active',
   prices_include_vat boolean not null default false,
   vat_percent numeric(5,2) not null default 0
 );
@@ -28,7 +91,9 @@ create table public.tenants (
 create table public.branches (
   id uuid primary key,
   tenant_id uuid not null,
-  is_active boolean not null default true
+  name text not null default 'Main Branch',
+  is_active boolean not null default true,
+  unique (id, tenant_id)
 );
 
 create table public.cash_sessions (
@@ -47,11 +112,35 @@ create table public.memberships (
   branch_id uuid
 );
 
-create table public.products (
+create table public.categories (
   id uuid primary key,
   tenant_id uuid not null,
   name text not null,
-  is_active boolean not null default true
+  name_en text,
+  sort_order integer not null default 0,
+  is_active boolean not null default true,
+  deleted_at timestamptz
+);
+
+create table public.ingredients (
+  id uuid primary key,
+  tenant_id uuid not null,
+  name text not null default 'Fixture ingredient',
+  cost_per_base_unit numeric not null default 0
+);
+
+create table public.products (
+  id uuid primary key,
+  tenant_id uuid not null,
+  category_id uuid,
+  name text not null,
+  name_en text,
+  description text,
+  description_en text,
+  image_path text,
+  is_active boolean not null default true,
+  sort_order integer not null default 0,
+  deleted_at timestamptz
 );
 
 create table public.recipes (
@@ -65,9 +154,12 @@ create table public.product_variants (
   tenant_id uuid not null,
   product_id uuid not null,
   name text,
+  name_en text,
+  temperature text not null default 'hot',
   is_active boolean not null default true,
   selling_price numeric not null,
-  recipe_id uuid
+  recipe_id uuid,
+  sort_order integer not null default 0
 );
 
 create table public.orders (
@@ -88,6 +180,7 @@ create table public.orders (
   paid_at timestamptz,
   table_label text,
   barista_status text,
+  sent_to_barista_at timestamptz,
   barista_rejection_reason text,
   deleted_at timestamptz,
   created_at timestamptz not null default now(),
@@ -113,8 +206,20 @@ create table public.order_items (
   product_name text not null,
   quantity numeric not null,
   unit_price numeric not null,
+  line_total numeric generated always as (round(quantity * unit_price, 2)) stored,
   unit_cost numeric,
   notes text
+);
+
+create table public.order_events (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null,
+  branch_id uuid not null,
+  order_id uuid,
+  actor_id uuid,
+  event_type text not null,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
 );
 
 create table public.inventory_movements (
@@ -130,17 +235,54 @@ create table public.inventory_movements (
   created_by uuid
 );
 
+create table public.subscription_plans (
+  id uuid primary key,
+  features jsonb not null default '{}'::jsonb
+);
+
+create table public.subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null,
+  plan_id uuid not null,
+  status public.subscription_status not null,
+  current_period_end timestamptz,
+  trial_ends_at timestamptz,
+  grace_period_ends_at timestamptz,
+  plan_snapshot jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create function public.tenant_is_writable(_tenant uuid)
+returns boolean
+language sql
+stable
+as $fixture$ select true $fixture$;
+
+create function public.has_module(_tenant uuid, _module text)
+returns boolean
+language sql
+stable
+as $fixture$ select true $fixture$;
+
 create function public.can_write(_tenant uuid, _module text)
 returns boolean
 language sql
 stable
 as $$ select true $$;
 
+create function private.platform_admin_has_operational_support_session(_tenant uuid)
+returns boolean
+language sql
+stable
+as $fixture$ select false $fixture$;
+
 create function public.platform_admin_has_operational_support_session(_tenant uuid)
 returns boolean
 language sql
 stable
-as $$ select true $$;
+security definer
+set search_path = ''
+as $fixture$ select true $fixture$;
 
 create function public.recipe_consumption(_recipe uuid, _quantity numeric)
 returns table (ingredient_id uuid, quantity numeric)

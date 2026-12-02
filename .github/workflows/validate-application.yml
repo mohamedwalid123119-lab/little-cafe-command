@@ -1,0 +1,60 @@
+name: Validate CAFE OS application
+
+on:
+  push:
+    branches:
+      - work/complete-cafe-os-2026-12
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock*"
+      - "vite.config.*"
+      - "wrangler.jsonc"
+      - ".github/workflows/validate-application.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock*"
+      - "vite.config.*"
+      - "wrangler.jsonc"
+      - ".github/workflows/validate-application.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cafe-os-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build application
+        env:
+          VITE_SUPABASE_URL: https://xswzbuddfoawsabbhbqu.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_Yv1HhFtR3Zqevwn95ucznw_6G9Ytxt0
+        run: bun run build
+
+      - name: Run automated tests
+        run: bun run test
+
+      - name: Validate Cloudflare Worker package
+        run: bun run cf-dry-run

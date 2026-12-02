@@ -19,6 +19,9 @@ begin
   insert into public.branches (id, tenant_id, is_active)
   values (v_branch, v_tenant, true);
 
+  insert into public.memberships (tenant_id, user_id, role, branch_id, is_active)
+  values (v_tenant, auth.uid(), 'owner', v_branch, true);
+
   insert into public.cash_sessions (id, tenant_id, branch_id, status)
   values (v_session, v_tenant, v_branch, 'open');
 
@@ -55,6 +58,7 @@ begin
   update public.orders set created_at = now() - interval '2 minutes' where id = v_first;
   update public.orders set created_at = now() - interval '1 minute' where id = v_second;
   update public.orders set barista_status = 'accepted' where id = v_first;
+  update public.orders set barista_preparation_status = 'ready' where id = v_first;
 
   begin
     perform public.pay_table_orders(v_tenant, v_branch, 'T-1', array[v_first, v_second], 'cash');
@@ -64,7 +68,7 @@ begin
     if v_error = 'TEST_EXPECTED_BARISTA_REJECTION' then
       raise exception 'Settlement unexpectedly succeeded with a ticket not accepted by the barista';
     end if;
-    if position('قبل قبول الباريستا' in v_error) = 0 then
+    if position('قبل انتهاء تحضير' in v_error) = 0 then
       raise;
     end if;
   end;
@@ -78,6 +82,29 @@ begin
   end if;
 
   update public.orders set barista_status = 'accepted' where id = v_second;
+
+  begin
+    perform public.pay_table_orders(v_tenant, v_branch, ' t-1 ', array[v_first, v_second], 'cash');
+    raise exception 'TEST_EXPECTED_PREPARATION_ROLLBACK';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_PREPARATION_ROLLBACK' then
+      raise exception 'Table settlement accepted an order still being prepared';
+    end if;
+    if position('قبل انتهاء تحضير' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  if exists (
+    select 1 from public.orders
+    where id in (v_first, v_second)
+      and (status <> 'pending' or payment_status <> 'unpaid')
+  ) then
+    raise exception 'Partial payment was committed after preparation gate failed';
+  end if;
+
+  update public.orders set barista_preparation_status = 'ready' where id in (v_first, v_second);
   v_paid := public.pay_table_orders(v_tenant, v_branch, 'T-1', array[v_first, v_second], 'cash');
 
   if v_paid <> 2 then
@@ -131,6 +158,306 @@ begin
 end
 $test$;
 
+do $qr_menu_test$
+declare
+  v_tenant uuid := gen_random_uuid();
+  v_branch uuid := gen_random_uuid();
+  v_plan uuid := gen_random_uuid();
+  v_session uuid := gen_random_uuid();
+  v_category uuid := gen_random_uuid();
+  v_product uuid := gen_random_uuid();
+  v_variant uuid := gen_random_uuid();
+  v_token jsonb;
+  v_token_id uuid;
+  v_public_menu jsonb;
+  v_order jsonb;
+  v_order_id uuid;
+  v_error text;
+begin
+  insert into public.tenants (id, name, currency, status, prices_include_vat, vat_percent)
+  values (v_tenant, 'QR Fixture Cafe', 'EGP', 'active', false, 14);
+
+  insert into public.branches (id, tenant_id, name, is_active)
+  values (v_branch, v_tenant, 'Main Branch', true);
+
+  insert into public.subscription_plans (id, features)
+  values (v_plan, '{"qr_menu": true}'::jsonb);
+
+  insert into public.subscriptions (tenant_id, plan_id, status, current_period_end, plan_snapshot)
+  values (
+    v_tenant, v_plan, 'active', now() + interval '30 days',
+    '{"features":{"qr_menu":true}}'::jsonb
+  );
+
+  insert into public.memberships (tenant_id, user_id, role, branch_id, is_active)
+  values
+    (v_tenant, auth.uid(), 'owner', v_branch, true),
+    (v_tenant, auth.uid(), 'barista', v_branch, true);
+
+  insert into public.cash_sessions (id, tenant_id, branch_id, status)
+  values (v_session, v_tenant, v_branch, 'open');
+
+  insert into public.categories (id, tenant_id, name, name_en, sort_order, is_active)
+  values (v_category, v_tenant, 'قهوة', 'Coffee', 1, true);
+
+  insert into public.products (id, tenant_id, category_id, name, name_en, description, description_en, is_active, sort_order)
+  values (v_product, v_tenant, v_category, 'لاتيه', 'Latte', 'قهوة بالحليب', 'Coffee with milk', true, 1);
+
+  insert into public.product_variants (id, tenant_id, product_id, name, name_en, temperature, is_active, selling_price, sort_order)
+  values (v_variant, v_tenant, v_product, 'وسط ساخن', 'Medium Hot', 'hot', true, 50, 1);
+
+  v_token := public.create_public_menu_token(v_tenant, v_branch, 'T-QR-1');
+  v_token_id := (v_token ->> 'token')::uuid;
+
+  v_public_menu := public.get_public_menu(v_token_id);
+  if v_public_menu ->> 'tenant_name' <> 'QR Fixture Cafe'
+     or v_public_menu ->> 'table_label' <> 'T-QR-1'
+     or v_public_menu -> 'products' -> 0 ->> 'name_en' <> 'Latte'
+     or v_public_menu -> 'products' -> 0 ->> 'category_name_en' <> 'Coffee'
+     or jsonb_array_length(v_public_menu -> 'products') <> 1 then
+    raise exception 'Public menu did not return the token cafe and active product';
+  end if;
+
+  v_order := public.submit_public_menu_order(
+    v_token_id,
+    jsonb_build_array(jsonb_build_object(
+      'variant_id', v_variant,
+      'quantity', 2,
+      'notes', 'No sugar',
+      'price', 0
+    )),
+    'Customer note'
+  );
+  v_order_id := (v_order ->> 'order_id')::uuid;
+
+  if (v_order ->> 'total')::numeric <> 114 then
+    raise exception 'Public ordering did not recalculate server-side VAT and price';
+  end if;
+
+  if not exists (
+    select 1 from public.orders
+    where id = v_order_id
+      and tenant_id = v_tenant
+      and branch_id = v_branch
+      and cash_session_id = v_session
+      and status = 'pending'
+      and payment_status = 'unpaid'
+      and barista_status = 'sent'
+      and barista_preparation_status = 'queued'
+      and table_label = 'T-QR-1'
+  ) then
+    raise exception 'Public order did not enter the cashier/barista workflow correctly';
+  end if;
+
+  if not exists (
+    select 1 from public.order_items
+    where order_id = v_order_id
+      and variant_id = v_variant
+      and quantity = 2
+      and unit_price = 50
+      and line_total = 100
+      and notes = 'No sugar'
+  ) then
+    raise exception 'Public order item price or notes were not stored correctly';
+  end if;
+
+  if exists (
+    select 1 from public.inventory_movements
+    where tenant_id = v_tenant
+  ) then
+    raise exception 'QR order consumed inventory before payment';
+  end if;
+
+  begin
+    perform public.submit_public_menu_order(
+      v_token_id,
+      jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'quantity', 1)),
+      null
+    );
+    raise exception 'TEST_EXPECTED_QR_RATE_LIMIT';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_QR_RATE_LIMIT' then
+      raise exception 'QR token accepted a duplicate immediate order';
+    end if;
+    if position('انتظر لحظات' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  update public.orders set barista_status = 'accepted' where id = v_order_id;
+  if (select barista_preparation_status from public.orders where id = v_order_id) <> 'preparing' then
+    raise exception 'Accepting a QR order did not move it to preparing';
+  end if;
+
+  begin
+    perform public.pay_order(v_order_id, 'cash');
+    raise exception 'TEST_EXPECTED_PREPARATION_GATE';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_PREPARATION_GATE' then
+      raise exception 'Cashier payment was allowed before preparation finished';
+    end if;
+    if position('قبل انتهاء تحضير الباريستا' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  if public.set_barista_preparation_status(v_order_id, 'ready') <> 'ready' then
+    raise exception 'Barista ready transition did not return ready';
+  end if;
+
+  if (select barista_preparation_status from public.orders where id = v_order_id) <> 'ready' then
+    raise exception 'Barista ready transition was not persisted';
+  end if;
+
+  perform public.pay_order(v_order_id, 'cash');
+
+  if not exists (
+    select 1 from public.orders
+    where id = v_order_id and status = 'completed' and payment_status = 'paid'
+  ) then
+    raise exception 'Cashier could not settle the order after barista marked it ready';
+  end if;
+
+  if has_table_privilege('anon', 'public.public_menu_tokens', 'select')
+     or has_table_privilege('authenticated', 'public.public_menu_tokens', 'select') then
+    raise exception 'Public menu token table is directly readable by API roles';
+  end if;
+
+  if has_function_privilege('anon', 'public.get_public_menu(uuid)', 'execute') = false
+     or has_function_privilege('anon', 'public.submit_public_menu_order(uuid,jsonb,text)', 'execute') = false
+     or has_function_privilege('anon', 'public.create_public_menu_token(uuid,uuid,text)', 'execute') then
+    raise exception 'Public menu RPC permissions are incorrect';
+  end if;
+end
+$qr_menu_test$;
+
+do $platform_support_test$
+declare
+  v_admin uuid := '00000000-0000-0000-0000-000000000001';
+  v_support uuid := '00000000-0000-0000-0000-000000000002';
+  v_tenant uuid := gen_random_uuid();
+  v_staff jsonb;
+  v_tenants jsonb;
+  v_overview jsonb;
+  v_audit jsonb;
+  v_session uuid;
+  v_error text;
+begin
+  insert into auth.users (id, email)
+  values (v_support, 'support@example.test');
+
+  insert into public.tenants (id, name, phone, city, status)
+  values (v_tenant, 'Support Fixture Cafe', '01000000000', 'Giza', 'active');
+
+  perform set_config('request.jwt.claim.sub', v_admin::text, true);
+
+  if public.platform_admin_set_platform_support_role('support@example.test', true) is not true then
+    raise exception 'Platform admin could not grant support role';
+  end if;
+
+  if not exists (
+    select 1 from public.user_roles
+    where user_id = v_support and role = 'platform_support'
+  ) then
+    raise exception 'Support role was not persisted';
+  end if;
+
+  v_staff := public.platform_admin_list_platform_staff();
+  if not exists (
+    select 1
+    from jsonb_array_elements(v_staff) staff
+    where staff ->> 'email' = 'support@example.test'
+      and staff ->> 'role' = 'platform_support'
+  ) then
+    raise exception 'Platform staff list omitted the support user';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', v_support::text, true);
+
+  v_tenants := public.platform_support_list_tenants(1, 50, 'Support Fixture Cafe', 'all');
+  if jsonb_array_length(v_tenants -> 'items') <> 1
+     or v_tenants -> 'items' -> 0 ->> 'name' <> 'Support Fixture Cafe'
+     or (v_tenants -> 'items' -> 0) ? 'latest_subscription' then
+    raise exception 'Support tenant directory returned wrong or excessive data';
+  end if;
+
+  v_overview := public.platform_support_overview_summary();
+  if (v_overview ->> 'total')::bigint < 1
+     or (v_overview ->> 'active')::bigint < 1 then
+    raise exception 'Support overview summary is incomplete';
+  end if;
+
+  v_session := public.platform_admin_start_support_session(v_tenant, 'Support smoke test', 20);
+  if not private.platform_admin_has_operational_support_session(v_tenant) then
+    raise exception 'Support role could not activate its time-limited operational session';
+  end if;
+
+  v_audit := public.platform_support_list_audit_events(1, 50, 'Support Fixture Cafe');
+  if jsonb_array_length(v_audit -> 'items') < 1 then
+    raise exception 'Support audit feed omitted the newly created session';
+  end if;
+
+  begin
+    perform public.platform_admin_set_platform_support_role('admin@example.test', true);
+    raise exception 'TEST_EXPECTED_SUPPORT_ROLE_RESTRICTION';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_SUPPORT_ROLE_RESTRICTION' then
+      raise exception 'Support staff could grant platform roles';
+    end if;
+    if position('غير مصرح' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  begin
+    perform public.platform_admin_list_platform_staff();
+    raise exception 'TEST_EXPECTED_TEAM_DIRECTORY_RESTRICTION';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_TEAM_DIRECTORY_RESTRICTION' then
+      raise exception 'Support staff could read the privileged platform team directory';
+    end if;
+    if position('غير مصرح' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'platform_support_sessions'
+      and policyname = 'platform_staff_read_own_support_sessions'
+      and coalesce(qual, '') ilike '%platform_support%'
+  ) then
+    raise exception 'Support session read policy does not include the restricted support role';
+  end if;
+
+  perform public.platform_admin_end_support_session(v_session, 'Support smoke test complete');
+  if private.platform_admin_has_operational_support_session(v_tenant) then
+    raise exception 'Support session remained active after explicit end';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', v_admin::text, true);
+  perform public.platform_admin_set_platform_support_role('support@example.test', false);
+
+  if exists (
+    select 1 from public.user_roles
+    where user_id = v_support and role = 'platform_support'
+  ) then
+    raise exception 'Support role was not revoked';
+  end if;
+
+  if has_function_privilege('anon', 'public.platform_admin_set_platform_support_role(text,boolean)', 'execute')
+     or not has_function_privilege('authenticated', 'public.platform_admin_set_platform_support_role(text,boolean)', 'execute')
+     or has_function_privilege('anon', 'public.platform_support_list_tenants(integer,integer,text,text)', 'execute') then
+    raise exception 'Platform support role RPC permissions are incorrect';
+  end if;
+end
+$platform_support_test$;
+
 do $assertions$
 begin
   if to_regclass('public.uq_orders_one_unpaid_order_per_table') is not null then
@@ -147,6 +474,11 @@ begin
       and not tgisinternal
   ) then
     raise exception 'The table-ticket advisory-lock trigger was not installed';
+  end if;
+
+  if has_function_privilege('anon', 'public.record_order_print(uuid,text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.record_order_print(uuid,text)', 'execute') then
+    raise exception 'The order print audit RPC grants are incorrect';
   end if;
 
   if has_function_privilege('anon', 'public.pay_table_orders(uuid,uuid,text,uuid[],text)', 'execute')

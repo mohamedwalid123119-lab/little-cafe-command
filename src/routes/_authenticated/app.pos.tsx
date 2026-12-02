@@ -1,5 +1,7 @@
 
 import { useMemo, useState } from "react";
+import { Printer } from "lucide-react";
+import { toast } from "sonner";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
@@ -10,6 +12,8 @@ import {
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentMethod,
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
+import { buildCafePrintHtml } from "@/lib/printing";
+import { useAppPreferences } from "@/components/app-preferences";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
@@ -54,6 +58,7 @@ type OrderRow = {
   table_label?: string | null;
   notes?: string | null;
   barista_status?: string | null;
+  barista_preparation_status?: string | null;
   barista_rejection_reason?: string | null;
   deleted_at?: string | null;
   deleted_by?: string | null;
@@ -165,7 +170,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .select(`
           id, tenant_id, branch_id, order_number, order_type, status, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label,
-          deleted_at, notes, barista_status, barista_rejection_reason,
+          deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
@@ -195,12 +200,89 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     },
   });
 
+  const { data: printCounts = { receipt: 0, barista_ticket: 0 } } = useQuery({
+    queryKey: ["pos-order-print-counts", tenantId, branchId, selectedOrder?.id],
+    enabled: Boolean(selectedOrder?.id),
+    queryFn: async () => {
+      const base = () => supabase.from("order_events").select("id", { count: "exact", head: true })
+        .eq("tenant_id", tenantId).eq("branch_id", branchId).eq("order_id", selectedOrder!.id)
+        .eq("event_type", "order_print_requested");
+      const [receipt, ticket] = await Promise.all([
+        base().contains("details", { print_kind: "receipt" }),
+        base().contains("details", { print_kind: "barista_ticket" }),
+      ]);
+      if (receipt.error) throw receipt.error;
+      if (ticket.error) throw ticket.error;
+      return { receipt: receipt.count ?? 0, barista_ticket: ticket.count ?? 0 };
+    },
+  });
+
+  async function printSelectedOrder(kind: "receipt" | "barista_ticket") {
+    if (!selectedOrder) return;
+    if (kind === "receipt" && !(selectedOrder.status === "completed" && selectedOrder.payment_status === "paid")) {
+      toast.error("لا يمكن طباعة فاتورة تحصيل قبل إتمام الدفع.");
+      return;
+    }
+    if (kind === "barista_ticket" && (selectedOrder.status !== "pending" || !["sent", "accepted"].includes(selectedOrder.barista_status ?? ""))) {
+      toast.error("تذكرة التحضير متاحة للطلبات المرسلة للباريستا فقط.");
+      return;
+    }
+    const printWindow = window.open("", "_blank", "width=420,height=720");
+    if (!printWindow) {
+      toast.error("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.");
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(buildCafePrintHtml({
+      kind,
+      language,
+      cafeName: tenant.name,
+      currency: tenant.currency,
+      order: {
+        orderNumber: selectedOrder.order_number ?? selectedOrder.id.slice(0, 8),
+        orderType: selectedOrder.order_type,
+        tableLabel: selectedOrder.table_label ?? null,
+        createdAt: selectedOrder.created_at,
+        notes: selectedOrder.notes ?? null,
+        subtotal: Number(selectedOrder.subtotal ?? 0),
+        discount: Number(selectedOrder.discount ?? 0),
+        tax: Number(selectedOrder.tax ?? 0),
+        total: Number(selectedOrder.total ?? 0),
+        paymentMethod: selectedOrder.payment_method ?? null,
+        items: (selectedOrder.order_items ?? []).map((item) => ({
+          name: item.product_name,
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.unit_price ?? 0),
+          lineTotal: Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)),
+          notes: item.notes ?? null,
+        })),
+      },
+    }));
+    printWindow.document.close();
+    printWindow.focus();
+    window.setTimeout(() => printWindow.print(), 250);
+
+    const { data, error } = await (supabase as any).rpc("record_order_print", {
+      _order: selectedOrder.id,
+      _print_kind: kind,
+    });
+    if (error) {
+      toast.error("تم فتح الطباعة، لكن تعذر تسجيل عملية الطباعة: " + error.message);
+      return;
+    }
+    toast.success(`تم إرسال المستند للطباعة. عدد مرات الإرسال: ${Number(data ?? 0)}`);
+    await queryClient.invalidateQueries({ queryKey: ["pos-order-print-counts", tenantId, branchId, selectedOrder.id] });
+    await queryClient.invalidateQueries({ queryKey: ["pos-order-events", tenantId, branchId, selectedOrder.id] });
+  }
+
   const eventLabel: Record<string, string> = {
     order_created: "إنشاء الطلب",
     order_updated: "تعديل الطلب",
     order_soft_deleted: "نقل إلى المحذوفات",
     order_restored: "استعادة الطلب",
     order_deleted: "حذف نهائي",
+    order_print_requested: "طلب طباعة",
+    barista_preparation_status_changed: "إنهاء تحضير الطلب",
     item_added: "إضافة صنف",
     item_updated: "تعديل صنف",
     item_removed: "حذف صنف",
@@ -538,7 +620,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   function statusText(order: OrderRow) {
     if (order.status === "completed") return "مدفوع ومكتمل";
     if (order.barista_status === "rejected") return "مرفوض من الباريستا";
-    if (order.barista_status === "accepted") return "مقبول · جاهز للتحصيل";
+    if (order.barista_status === "sent") return "بانتظار قبول الباريستا";
+    if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return "جاهز للتحصيل";
+    if (order.barista_status === "accepted") return "قيد التحضير";
     return "بانتظار الباريستا";
   }
 
@@ -703,7 +787,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <div className="space-y-3">
             {openTableGroups.map((group) => {
               const groupOrders = group.orders.map((item) => orders.find((order) => order.id === item.id)).filter((order): order is OrderRow => Boolean(order));
-              const waitingForBarista = groupOrders.some((order) => order.barista_status !== "accepted");
+              const waitingForBarista = groupOrders.some((order) => order.barista_status !== "accepted" || order.barista_preparation_status !== "ready");
               return (
                 <section key={group.key} className="rounded-2xl border-2 border-primary/30 bg-card p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -731,7 +815,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                     <button disabled={payTableMutation.isPending || waitingForBarista || groupOrders.length !== group.orders.length}
                       onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
                       className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
-                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : waitingForBarista ? "بانتظار قبول الباريستا لكل الإضافات" : "تحصيل الفاتورة المجمعة"}
+                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : waitingForBarista ? "بانتظار انتهاء تحضير كل الطلبات" : "تحصيل الفاتورة المجمعة"}
                     </button>
                   </div>
                 </section>
@@ -872,7 +956,19 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-xl font-black">تفاصيل الفاتورة</h3><p className="text-sm text-muted-foreground">رقم #{selectedOrder.order_number ?? selectedOrder.id.slice(0, 8)}</p></div>
-              <button onClick={() => setSelectedOrder(null)} className="rounded-lg border px-3 py-2">إغلاق</button>
+              <div className="flex items-center gap-2">
+                {selectedOrder.status === "completed" && selectedOrder.payment_status === "paid" && (
+                  <button type="button" onClick={() => void printSelectedOrder("receipt")} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground">
+                    <Printer className="size-4" /> فاتورة ({printCounts.receipt})
+                  </button>
+                )}
+                {!selectedOrder.deleted_at && selectedOrder.status === "pending" && ["sent", "accepted"].includes(selectedOrder.barista_status ?? "") && (
+                  <button type="button" onClick={() => void printSelectedOrder("barista_ticket")} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold">
+                    <Printer className="size-4" /> تذكرة التحضير ({printCounts.barista_ticket})
+                  </button>
+                )}
+                <button onClick={() => setSelectedOrder(null)} className="rounded-lg border px-3 py-2">إغلاق</button>
+              </div>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-xl bg-muted/50 p-3"><p className="text-muted-foreground">نوع الطلب</p><b>{typeLabel(selectedOrder.order_type, selectedOrder.table_label)}</b></div>
@@ -914,6 +1010,12 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                         <b className="text-sm">{eventLabel[event.event_type] ?? event.event_type}</b>
                         <time className="text-xs text-muted-foreground">{dateLabel(event.created_at)} · {time(event.created_at)}</time>
                       </div>
+                      {event.event_type === "order_print_requested" && (
+                        <p className="mt-1 text-xs text-muted-foreground">نوع المستند: {event.details.print_kind === "receipt" ? "فاتورة عميل" : "تذكرة تحضير"}</p>
+                      )}
+                      {event.event_type === "barista_preparation_status_changed" && (
+                        <p className="mt-1 text-xs text-muted-foreground">الحالة: {event.details.to === "ready" ? "جاهز للتحصيل" : "قيد التحضير"}</p>
+                      )}
                       {event.event_type === "order_soft_deleted" && typeof event.details.reason_and_notes === "string" && (
                         <p className="mt-1 text-xs text-muted-foreground">{event.details.reason_and_notes}</p>
                       )}
@@ -970,7 +1072,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                 </button>
               )}
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
-            {selectedOrder.status !== "completed" && selectedOrder.barista_status === "accepted" && (
+            {selectedOrder.status !== "completed" && selectedOrder.barista_status === "accepted" && selectedOrder.barista_preparation_status === "ready" && (
               <div className="mt-4 space-y-3 border-t pt-4">
                 <p className="font-bold">طريقة الدفع</p>
                 <div className="grid grid-cols-3 gap-2">

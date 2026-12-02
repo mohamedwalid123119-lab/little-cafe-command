@@ -57,10 +57,11 @@ describe("App routing", () => {
     expect(router.matchRoutes("/auth").at(-1)?.routeId).toBe("/auth");
   });
 
-  it("has one sidebar link per existing module", () => {
-    expect(NAV_ITEMS.map((i) => i.module).sort()).toEqual(
+  it("keeps every module navigable and supports role-specific tools", () => {
+    expect([...new Set(NAV_ITEMS.map((i) => i.module))].sort()).toEqual(
       Object.keys(MODULES).sort(),
     );
+    expect(new Set(NAV_ITEMS.map((i) => i.path)).size).toBe(NAV_ITEMS.length);
   });
 
   it.each(NAV_ITEMS.map((i) => [i.path, i.module]))(
@@ -81,5 +82,6 @@ describe("App routing", () => {
     expect(activeNavItem("/app/")?.module).toBe("dashboard");
     expect(activeNavItem("/app/recipes")?.module).toBe("recipes");
     expect(activeNavItem("/app/pos")?.module).toBe("pos");
+    expect(activeNavItem("/app/barista")?.path).toBe("/app/barista");
   });
 });

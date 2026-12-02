@@ -35,6 +35,12 @@ const copy = {
     noCategory: "بدون قسم",
     price: "السعر بالجنيه",
     description: "وصف المنتج (اختياري)",
+    categoryNameEn: "اسم القسم بالإنجليزية (اختياري)",
+    productNameEn: "اسم المنتج بالإنجليزية (اختياري)",
+    productDescriptionEn: "وصف المنتج بالإنجليزية (اختياري)",
+    editCategoryEn: "اسم القسم بالإنجليزية",
+    editProductEn: "اسم المنتج بالإنجليزية",
+    editDescriptionEn: "وصف المنتج بالإنجليزية",
     descriptionPlaceholder: "وصف مختصر للمنتج",
     image: "صورة المنتج",
     imageHint: "JPG أو PNG أو WEBP — حتى 5 ميجابايت",
@@ -93,6 +99,12 @@ const copy = {
     noCategory: "No Category",
     price: "Price (EGP)",
     description: "Product Description (Optional)",
+    categoryNameEn: "Category Name in English (Optional)",
+    productNameEn: "Product Name in English (Optional)",
+    productDescriptionEn: "Product Description in English (Optional)",
+    editCategoryEn: "Category Name in English",
+    editProductEn: "Product Name in English",
+    editDescriptionEn: "Product Description in English",
     descriptionPlaceholder: "Short product description",
     image: "Product Image",
     imageHint: "JPG, PNG or WEBP — up to 5 MB",
@@ -165,8 +177,11 @@ function Products({ tenantId }: { tenantId: string }) {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [message, setMessage] = useState("");
   const [categoryName, setCategoryName] = useState("");
+  const [categoryNameEn, setCategoryNameEn] = useState("");
   const [productName, setProductName] = useState("");
+  const [productNameEn, setProductNameEn] = useState("");
   const [productDescription, setProductDescription] = useState("");
+  const [productDescriptionEn, setProductDescriptionEn] = useState("");
   const [productCategory, setProductCategory] = useState("");
   const [productPrice, setProductPrice] = useState("");
   const [productImage, setProductImage] = useState<File | null>(null);
@@ -198,9 +213,10 @@ function Products({ tenantId }: { tenantId: string }) {
     mutationFn: async () => {
       const name = categoryName.trim();
       if (!name) throw new Error(t.categoryRequired);
-      const { error } = await supabase.from("categories").insert({
+      const { error } = await (supabase as any).from("categories").insert({
         tenant_id: tenantId,
         name,
+        name_en: categoryNameEn.trim() || null,
         sort_order: categories.length + 1,
         is_active: true,
       });
@@ -208,6 +224,7 @@ function Products({ tenantId }: { tenantId: string }) {
     },
     onSuccess: async () => {
       setCategoryName("");
+      setCategoryNameEn("");
       setMessage(t.categorySaved);
       await refresh();
     },
@@ -224,20 +241,23 @@ function Products({ tenantId }: { tenantId: string }) {
         throw new Error(t.invalidImage);
       }
 
-      const { data: product, error: productError } = await supabase.from("products").insert({
+      const { data: product, error: productError } = await (supabase as any).from("products").insert({
         tenant_id: tenantId,
         name,
+        name_en: productNameEn.trim() || null,
         description: productDescription.trim() || null,
+        description_en: productDescriptionEn.trim() || null,
         category_id: productCategory || null,
         is_active: true,
         sort_order: products.length + 1,
       }).select("id").single();
       if (productError) throw productError;
 
-      const { error: variantError } = await supabase.from("product_variants").insert({
+      const { error: variantError } = await (supabase as any).from("product_variants").insert({
         tenant_id: tenantId,
         product_id: product.id,
         name: "عادي",
+        name_en: "Regular",
         temperature: "none",
         selling_price: price,
         is_default: true,
@@ -267,7 +287,9 @@ function Products({ tenantId }: { tenantId: string }) {
     },
     onSuccess: async () => {
       setProductName("");
+      setProductNameEn("");
       setProductDescription("");
+      setProductDescriptionEn("");
       setProductCategory("");
       setProductPrice("");
       setProductImage(null);
@@ -295,7 +317,7 @@ function Products({ tenantId }: { tenantId: string }) {
   const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
     return products.filter((product) => {
-      const matchesSearch = !term || product.name.toLowerCase().includes(term) || (product.description ?? "").toLowerCase().includes(term);
+      const matchesSearch = !term || product.name.toLowerCase().includes(term) || String((product as any).name_en ?? "").toLowerCase().includes(term) || (product.description ?? "").toLowerCase().includes(term) || String((product as any).description_en ?? "").toLowerCase().includes(term);
       const matchesCategory = categoryFilter === "all" || product.category_id === categoryFilter;
       return matchesSearch && matchesCategory;
     });
@@ -308,8 +330,12 @@ function Products({ tenantId }: { tenantId: string }) {
   const editProduct = async (product: (typeof products)[number]) => {
     const name = window.prompt(t.editProduct, product.name);
     if (name === null || !name.trim()) return;
+    const nameEn = window.prompt(t.editProductEn, (product as any).name_en ?? "");
+    if (nameEn === null) return;
     const description = window.prompt(t.editDescription, product.description ?? "");
     if (description === null) return;
+    const descriptionEn = window.prompt(t.editDescriptionEn, (product as any).description_en ?? "");
+    if (descriptionEn === null) return;
     const currentVariant = product.product_variants?.find((variant) => variant.is_default) ?? product.product_variants?.[0];
     const priceText = window.prompt(t.editPrice, String(currentVariant?.selling_price ?? 0));
     if (priceText === null) return;
@@ -318,9 +344,11 @@ function Products({ tenantId }: { tenantId: string }) {
       setMessage(t.validPrice);
       return;
     }
-    const { error } = await supabase.from("products").update({
+    const { error } = await (supabase as any).from("products").update({
       name: name.trim(),
+      name_en: nameEn.trim() || null,
       description: description.trim() || null,
+      description_en: descriptionEn.trim() || null,
     }).eq("id", product.id).eq("tenant_id", tenantId);
     if (error) { setMessage(error.message); return; }
     if (currentVariant) {
@@ -365,15 +393,18 @@ function Products({ tenantId }: { tenantId: string }) {
         <h2 className="mb-4 text-lg font-bold">{t.addCategory}</h2>
         <form className="flex flex-col gap-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setMessage(""); categoryMutation.mutate(); }}>
           <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder={t.categoryPlaceholder} className="min-w-0 flex-1 rounded-lg border bg-background p-3" />
+          <input value={categoryNameEn} onChange={(event) => setCategoryNameEn(event.target.value)} placeholder={t.categoryNameEn} className="min-w-0 flex-1 rounded-lg border bg-background p-3" />
           <button disabled={categoryMutation.isPending} className="rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">{categoryMutation.isPending ? t.saving : t.add}</button>
         </form>
         <div className="mt-4 flex flex-wrap gap-2">
           {categories.map((category) => <span key={category.id} className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm">
-            {category.name}
+            {isArabic ? category.name : (category as any).name_en || category.name}
             <button type="button" className="font-semibold text-primary" onClick={async () => {
               const name = window.prompt(t.editCategory, category.name)?.trim();
-              if (!name || name === category.name) return;
-              const { error } = await supabase.from("categories").update({ name }).eq("id", category.id).eq("tenant_id", tenantId);
+              if (!name) return;
+              const nameEn = window.prompt(t.editCategoryEn, (category as any).name_en ?? "");
+              if (nameEn === null) return;
+              const { error } = await (supabase as any).from("categories").update({ name, name_en: nameEn.trim() || null }).eq("id", category.id).eq("tenant_id", tenantId);
               if (error) setMessage(error.message); else { setMessage(t.categoryUpdated); await refresh(); }
             }}>{t.edit}</button>
             <button type="button" className="font-semibold text-destructive" onClick={async () => {
@@ -390,10 +421,12 @@ function Products({ tenantId }: { tenantId: string }) {
         <h2 className="mb-4 text-lg font-bold">{t.addProduct}</h2>
         <form className="grid grid-cols-1 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); setMessage(""); productMutation.mutate(); }}>
           <label className={labelClass}>{t.productName}<input required value={productName} onChange={(event) => setProductName(event.target.value)} placeholder={t.productExample} className={inputClass} /></label>
-          <label className={labelClass}>{t.category}<select value={productCategory} onChange={(event) => setProductCategory(event.target.value)} className={inputClass}><option value="">{t.noCategory}</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+          <label className={labelClass}>{t.productNameEn}<input value={productNameEn} onChange={(event) => setProductNameEn(event.target.value)} className={inputClass} /></label>
+          <label className={labelClass}>{t.category}<select value={productCategory} onChange={(event) => setProductCategory(event.target.value)} className={inputClass}><option value="">{t.noCategory}</option>{categories.map((category) => <option key={category.id} value={category.id}>{isArabic ? category.name : (category as any).name_en || category.name}</option>)}</select></label>
           <label className={labelClass}>{t.price}<input required type="number" min="0.01" step="0.01" value={productPrice} onChange={(event) => setProductPrice(event.target.value)} placeholder="85.00" className={inputClass} /></label>
           <label className={labelClass}>{t.image}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setProductImage(event.target.files?.[0] ?? null)} className={inputClass} /><span className="mt-1 block text-xs text-muted-foreground">{t.imageHint}</span></label>
           <label className={`${labelClass} md:col-span-2`}>{t.description}<input value={productDescription} onChange={(event) => setProductDescription(event.target.value)} placeholder={t.descriptionPlaceholder} className={inputClass} /></label>
+          <label className={`${labelClass} md:col-span-2`}>{t.productDescriptionEn}<input value={productDescriptionEn} onChange={(event) => setProductDescriptionEn(event.target.value)} className={inputClass} /></label>
           <button disabled={productMutation.isPending} className="rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50 md:col-span-2">{productMutation.isPending ? t.creating : t.saveProduct}</button>
         </form>
       </section>
@@ -404,7 +437,7 @@ function Products({ tenantId }: { tenantId: string }) {
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t.search} className="w-full rounded-lg border bg-background p-3" />
           <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="w-full rounded-lg border bg-background p-3">
             <option value="all">{t.allCategories}</option>
-            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+            {categories.map((category) => <option key={category.id} value={category.id}>{isArabic ? category.name : (category as any).name_en || category.name}</option>)}
           </select>
         </div>
         <div className="divide-y">
@@ -412,11 +445,11 @@ function Products({ tenantId }: { tenantId: string }) {
             const variant = product.product_variants?.find((item) => item.is_default) ?? product.product_variants?.[0];
             return <div key={product.id} className="flex flex-wrap items-start justify-between gap-4 p-4">
               <div className="flex min-w-0 items-start gap-3">
-                {imageUrls[product.id] ? <img src={imageUrls[product.id]} alt={product.name} className="h-20 w-20 rounded-lg border object-cover" /> : <div className="flex h-20 w-20 items-center justify-center rounded-lg border text-xs text-muted-foreground">{t.image}</div>}
+                {imageUrls[product.id] ? <img src={imageUrls[product.id]} alt={isArabic ? product.name : (product as any).name_en || product.name} className="h-20 w-20 rounded-lg border object-cover" /> : <div className="flex h-20 w-20 items-center justify-center rounded-lg border text-xs text-muted-foreground">{t.image}</div>}
                 <div className="min-w-0">
-                  <h3 className="font-bold">{product.name}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{categories.find((category) => category.id === product.category_id)?.name ?? t.noGroup}</p>
-                  {product.description && <p className="mt-1 text-sm text-muted-foreground">{product.description}</p>}
+                  <h3 className="font-bold">{isArabic ? product.name : (product as any).name_en || product.name}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">{(() => { const category = categories.find((item) => item.id === product.category_id); return category ? (isArabic ? category.name : (category as any).name_en || category.name) : t.noGroup; })()}</p>
+                  {(isArabic ? product.description : (product as any).description_en || product.description) && <p className="mt-1 text-sm text-muted-foreground">{isArabic ? product.description : (product as any).description_en || product.description}</p>}
                   <p className="mt-2 font-bold text-primary">{Number(variant?.selling_price ?? 0).toLocaleString(locale)} EGP</p>
                   <p className="mt-1 text-xs text-muted-foreground">{product.is_active ? t.available : t.stopped}</p>
                   <div className="mt-2 flex flex-wrap gap-3 text-xs">

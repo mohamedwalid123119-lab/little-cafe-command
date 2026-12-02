@@ -11,6 +11,7 @@ import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
+import { PublicMenuManager } from "@/components/settings/PublicMenuManager";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -611,6 +612,8 @@ function Settings({ tenantId }: { tenantId: string }) {
           )}
         </div>
       </section>
+
+      <PublicMenuManager tenantId={tenantId} branches={branches.filter((branch) => branch.is_active)} />
 
       <section className="rounded-xl border bg-card p-4">
         <h3 className="text-lg font-bold">
