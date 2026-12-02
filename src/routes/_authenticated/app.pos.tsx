@@ -709,14 +709,14 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h4 className="text-lg font-black">طاولة {group.tableLabel}</h4>
-                      <p className="mt-1 text-xs text-muted-foreground">{group.orders.length} إضافات · إجمالي الطاولة</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{group.orders.length} فواتير مفتوحة · إجمالي الطاولة</p>
                     </div>
                     <p className="text-xl font-black text-primary">{money(group.total, tenant.currency)}</p>
                   </div>
                   <div className="mt-3 space-y-2 border-t pt-3">
                     {groupOrders.map((order) => (
                       <button key={order.id} onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
-                        <span className="text-sm font-semibold">إضافة #{group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
+                        <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
                         <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
                         <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)}</span>
                       </button>
