@@ -499,4 +499,24 @@ begin
 end
 $assertions$;
 
+
+do $readiness_indexes$
+begin
+  if to_regclass('public.idx_public_menu_tokens_branch_tenant') is null
+     or to_regclass('public.idx_public_menu_tokens_created_by') is null then
+    raise exception 'Public QR menu foreign-key indexes were not created';
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'platform_support_sessions'
+      and policyname = 'platform_staff_read_own_support_sessions'
+      and coalesce(qual, '') ilike '%auth.uid%'
+  ) then
+    raise exception 'Optimized platform support session read policy is missing';
+  end if;
+end
+$readiness_indexes$;
+
 select 'POS multi-ticket database migration tests passed' as result;
