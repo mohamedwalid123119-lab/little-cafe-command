@@ -57,6 +57,23 @@ describe("cafe print templates", () => {
     expect(html).not.toContain("EGP");
   });
 
+  it("builds an English receipt with left-to-right layout and translated labels", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      language: "en",
+      order,
+    });
+
+    expect(html).toContain('<html lang="en" dir="ltr">');
+    expect(html).toContain("Sales receipt");
+    expect(html).toContain("Subtotal");
+    expect(html).toContain("Payment method");
+    expect(html).toContain("Cash");
+    expect(html).toContain("Order number");
+  });
+
   it("escapes cafe, item, and note content in both document types", () => {
     const html = buildCafePrintHtml({
       kind: "receipt",
