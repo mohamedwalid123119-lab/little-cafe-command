@@ -549,6 +549,11 @@ begin
     raise exception 'Legacy instant-sale RPC remains executable by API roles';
   end if;
 
+  if has_function_privilege('anon', 'public.sync_barista_preparation_status()', 'execute')
+     or has_function_privilege('authenticated', 'public.sync_barista_preparation_status()', 'execute') then
+    raise exception 'A trigger-only SECURITY DEFINER function is still executable as an RPC';
+  end if;
+
   if not exists (
     select 1 from pg_trigger
     where tgname = 'trg_public_menu_token_cooldown'
