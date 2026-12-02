@@ -155,7 +155,7 @@ function AppLayout() {
         hasModule(
           { role: membership.role as TenantRole, modules: membership.modules },
           i.module
-        ) && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || isFeatureEnabled(accessState?.features, i.module))
+        ) && (membership.role !== "barista" || i.path === "/app/barista") && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || isFeatureEnabled(accessState?.features, i.module))
       )
     : NAV_ITEMS;
 
