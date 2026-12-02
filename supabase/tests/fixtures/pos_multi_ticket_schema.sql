@@ -95,6 +95,15 @@ create table public.orders (
   order_number bigint
 );
 
+-- Simulate the production constraint that the migration must replace.
+create unique index uq_orders_one_unpaid_order_per_table
+  on public.orders (tenant_id, branch_id, lower(btrim(table_label)))
+  where order_type = 'dine_in'
+    and table_label is not null
+    and status in ('draft', 'pending')
+    and payment_status = 'unpaid'
+    and deleted_at is null;
+
 create table public.order_items (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null,
