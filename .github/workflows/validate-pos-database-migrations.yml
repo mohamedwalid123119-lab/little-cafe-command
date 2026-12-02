@@ -3,7 +3,9 @@ name: POS database migration validation
 on:
   push:
     branches:
+      - main
       - work/complete-cafe-os-2026-12
+      - work/finish-production-readiness
   pull_request:
     branches:
       - main
@@ -89,6 +91,13 @@ jobs:
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261202053000_platform_support_staff_roles.sql
+
+      - name: Apply QR menu and support index optimization
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \\
+            -f supabase/migrations/20261202121500_optimize_public_menu_and_support_indexes.sql
 
       - name: Assert settlement behavior and privileges
         env:
