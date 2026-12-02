@@ -11,7 +11,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { supabase } from "@/integrations/supabase/client";
 import { authService } from "@/lib/auth/service";
 import { activeNavItem, NAV_ITEMS } from "@/lib/nav";
-import { hasModule, type TenantRole } from "@/lib/permissions";
+import { hasModule, isFeatureEnabled, type TenantRole } from "@/lib/permissions";
 import { q } from "@/lib/queries";
 
 export const Route = createFileRoute("/_authenticated/app")({
@@ -119,7 +119,7 @@ function AppLayout() {
         trial_ends_at: string | null;
         current_period_end: string | null;
         grace_period_ends_at: string | null;
-        features: Record<string, boolean>;
+        features: Record<string, boolean> | string[];
       };
     },
   });
@@ -155,7 +155,7 @@ function AppLayout() {
         hasModule(
           { role: membership.role as TenantRole, modules: membership.modules },
           i.module
-        ) && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || accessState?.features?.[i.module] !== false)
+        ) && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || isFeatureEnabled(accessState?.features, i.module))
       )
     : NAV_ITEMS;
 
