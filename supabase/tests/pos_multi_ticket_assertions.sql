@@ -19,6 +19,9 @@ begin
   insert into public.branches (id, tenant_id, is_active)
   values (v_branch, v_tenant, true);
 
+  insert into public.memberships (tenant_id, user_id, role, branch_id, is_active)
+  values (v_tenant, auth.uid(), 'owner', v_branch, true);
+
   insert into public.cash_sessions (id, tenant_id, branch_id, status)
   values (v_session, v_tenant, v_branch, 'open');
 
@@ -186,8 +189,10 @@ begin
     '{"features":{"qr_menu":true}}'::jsonb
   );
 
-  insert into public.memberships (tenant_id, user_id, role, is_active)
-  values (v_tenant, auth.uid(), 'owner', true);
+  insert into public.memberships (tenant_id, user_id, role, branch_id, is_active)
+  values
+    (v_tenant, auth.uid(), 'owner', v_branch, true),
+    (v_tenant, auth.uid(), 'barista', v_branch, true);
 
   insert into public.cash_sessions (id, tenant_id, branch_id, status)
   values (v_session, v_tenant, v_branch, 'open');
