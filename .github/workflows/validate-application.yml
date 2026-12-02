@@ -1,6 +1,17 @@
 name: Validate CAFE OS application
 
 on:
+  push:
+    branches:
+      - work/complete-cafe-os-2026-12
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock*"
+      - "vite.config.*"
+      - "wrangler.jsonc"
+      - ".github/workflows/validate-application.yml"
   pull_request:
     branches:
       - main
