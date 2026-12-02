@@ -285,7 +285,8 @@ function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
 
-  const [isRegister, setIsRegister] = useState(true);
+  // Protected-route redirects should open the login form, not account registration.
+  const [isRegister, setIsRegister] = useState(!search.redirect);
   const [isEmployeeLogin, setIsEmployeeLogin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
