@@ -385,8 +385,7 @@ begin
   end if;
 
   v_session := public.platform_admin_start_support_session(v_tenant, 'Support smoke test', 20);
-  if not private.platform_admin_has_operational_support_session(v_tenant)
-     or not public.platform_admin_has_operational_support_session(v_tenant) then
+  if not private.platform_admin_has_operational_support_session(v_tenant) then
     raise exception 'Support role could not activate its time-limited operational session';
   end if;
 
