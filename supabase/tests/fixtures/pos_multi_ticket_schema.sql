@@ -338,3 +338,26 @@ begin
   return new;
 end
 $trigger$;
+
+
+-- Simulate the broad legacy API grants present on the hosted project.
+grant all on all tables in schema public to anon;
+create sequence public.fixture_sensitive_sequence;
+grant all on sequence public.fixture_sensitive_sequence to anon;
+
+-- Legacy endpoint present on production; the hardening migration must retire
+-- its authenticated API grant without affecting the new draft/payment RPCs.
+create or replace function public.create_sale(
+  _tenant uuid, _branch uuid, _items jsonb,
+  _payment_method text default 'cash',
+  _order_type text default 'dine_in',
+  _discount numeric default 0,
+  _notes text default null
+)
+returns uuid
+language sql
+security definer
+set search_path = ''
+as $function$ select null::uuid $function$;
+grant execute on function public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)
+  to authenticated;
