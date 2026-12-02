@@ -314,10 +314,12 @@ function PlatformAdminPage() {
   useEffect(() => {
     if (!selectedTenant?.id) {
       setTenantMembers([]);
+      setTenantBranches([]);
       setMemberDraft(null);
       return;
     }
     void loadTenantMembers(selectedTenant.id);
+    void loadTenantBranches(selectedTenant.id);
   }, [selectedTenant?.id]);
 
   useEffect(() => {
@@ -922,6 +924,10 @@ function PlatformAdminPage() {
                   <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
                   <Detail label={tr("تاريخ التسجيل", "Registered")} value={dateLabel(selectedTenant.created_at, locale)} />
                   <Detail label={tr("الحالة", "Status")} value={statusText(selectedTenant.status, ar)} />
+                  <Detail label={tr("عدد الفروع", "Branches")} value={numberLabel(tenantBranches.length, locale) + " · " + numberLabel(tenantBranches.filter((branch) => branch.is_active).length, locale) + " " + tr("نشط", "active")} />
+                  <Detail label={tr("عدد المستخدمين", "Staff accounts")} value={numberLabel(tenantMembers.length, locale)} />
+                  <Detail label={tr("الباقة الحالية", "Current plan")} value={selectedTenant.latest_subscription?.plan_name ?? latestByTenant.get(selectedTenant.id)?.plan?.name_ar ?? "—"} />
+                  <Detail label={tr("حالة الاشتراك", "Subscription status")} value={statusText(selectedTenant.latest_subscription?.status ?? latestByTenant.get(selectedTenant.id)?.status ?? "—", ar)} />
                   <Detail label={tr("أول سجل اشتراك", "First subscription record")} value={dateLabel(selectedTenant.first_subscription_at ?? [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at, locale)} />
                   <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const firstAt = selectedTenant.first_subscription_at ?? [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at; const days = firstAt ? daysBetween(firstAt) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(selectedTenant.latest_subscription?.current_period_start ?? latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
