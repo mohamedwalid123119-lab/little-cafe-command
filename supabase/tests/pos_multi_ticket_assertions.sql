@@ -435,7 +435,7 @@ begin
     raise exception 'Support session read policy does not include the restricted support role';
   end if;
 
-  public.platform_admin_end_support_session(v_session, 'Support smoke test complete');
+  perform public.platform_admin_end_support_session(v_session, 'Support smoke test complete');
   if private.platform_admin_has_operational_support_session(v_tenant) then
     raise exception 'Support session remained active after explicit end';
   end if;
