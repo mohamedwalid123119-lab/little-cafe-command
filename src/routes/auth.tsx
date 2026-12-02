@@ -203,11 +203,36 @@ function PwaInstallButton() {
         <Button
           type="button"
           onClick={installApp}
-          className="h-12 gap-2 rounded-full border border-[#e4c47d]/40 bg-[#c6a15b] px-6 text-sm font-bold text-black shadow-[0_8px_30px_rgba(0,0,0,0.28)] hover:bg-[#d9b86d]"
+          className="install-cta-glow relative h-12 gap-2 overflow-hidden rounded-full border border-[#ffe3a0] bg-gradient-to-b from-[#f0cf82] to-[#bd9145] px-6 text-sm font-extrabold text-[#17120a] shadow-[0_5px_22px_rgba(198,161,91,0.24)] transition-transform duration-300 hover:scale-[1.025] hover:from-[#f7dda0] hover:to-[#cba052] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d78e] focus-visible:ring-offset-2"
         >
-          <Smartphone className="size-5" />
-          ثبّت تطبيق CAFE OS
+          <span aria-hidden="true" className="pointer-events-none absolute inset-0 install-cta-shimmer" />
+          <Smartphone className="relative z-10 size-5" />
+          <span className="relative z-10">ثبّت تطبيق CAFE OS</span>
+          <ArrowLeft className="relative z-10 size-4" />
         </Button>
+        <style>{`
+          @keyframes cafeInstallGlow {
+            0%, 100% {
+              box-shadow: 0 0 0 1px rgba(245, 215, 142, .28), 0 0 10px 2px rgba(230, 185, 91, .22), 0 8px 26px rgba(198, 161, 91, .18);
+            }
+            50% {
+              box-shadow: 0 0 0 2px rgba(255, 226, 158, .72), 0 0 24px 8px rgba(230, 185, 91, .48), 0 8px 34px rgba(198, 161, 91, .32);
+            }
+          }
+          @keyframes cafeInstallShimmer {
+            0%, 100% { opacity: .08; transform: translateX(115%) skewX(-18deg); }
+            50% { opacity: .48; transform: translateX(-115%) skewX(-18deg); }
+          }
+          .install-cta-glow { animation: cafeInstallGlow 2.4s ease-in-out infinite; }
+          .install-cta-shimmer {
+            width: 38%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,.72), transparent);
+            animation: cafeInstallShimmer 2.4s ease-in-out infinite;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .install-cta-glow, .install-cta-shimmer { animation: none !important; }
+          }
+        `}</style>
       </div>
 
       {showInstructions && (
