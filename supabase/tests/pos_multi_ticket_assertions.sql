@@ -727,3 +727,77 @@ begin
 end
 $extended_public_api_grants$;
 
+
+
+do $rls_policy_consolidation_assertions$
+declare
+  v_count integer;
+  v_qual text;
+  v_check text;
+begin
+  -- The original member and platform-support predicates must remain ORed
+  -- together after FOR ALL policy expansion.
+  select count(*) into v_count
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'branches'
+    and cmd = 'SELECT'
+    and roles = array['authenticated']::name[];
+  if v_count <> 1 then
+    raise exception 'Branch SELECT policies were not consolidated into one policy';
+  end if;
+
+  select qual into v_qual
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'branches'
+    and cmd = 'SELECT';
+  if position('tenant_id' in coalesce(v_qual, '')) = 0
+     or position('platform_admin_has_operational_support_session' in coalesce(v_qual, '')) = 0 then
+    raise exception 'Branch SELECT consolidation lost a member or support predicate';
+  end if;
+
+  select with_check into v_check
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'branches'
+    and cmd = 'INSERT';
+  if position('tenant_id' in coalesce(v_check, '')) = 0
+     or position('platform_admin_has_operational_support_session' in coalesce(v_check, '')) = 0 then
+    raise exception 'Branch INSERT consolidation lost a member or support predicate';
+  end if;
+
+  select count(*) into v_count
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'branches'
+    and cmd in ('SELECT','INSERT','UPDATE','DELETE');
+  if v_count <> 4 then
+    raise exception 'FOR ALL policy was not safely expanded to all four commands';
+  end if;
+
+  select count(*) into v_count
+  from pg_policies
+  where schemaname = 'storage'
+    and tablename = 'objects'
+    and cmd in ('SELECT','DELETE');
+  if v_count <> 2 then
+    raise exception 'Duplicate storage policies were not consolidated';
+  end if;
+
+  if exists (
+    select 1
+    from pg_policy p
+    join pg_class c on c.oid = p.polrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname in ('public','storage')
+      and p.polpermissive
+      and p.polroles = array[(select oid from pg_roles where rolname = 'authenticated')]
+      and p.polcmd in ('*','r','a','w','d')
+    group by p.polrelid, p.polcmd
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate authenticated permissive policies remain in the fixture';
+  end if;
+end
+$rls_policy_consolidation_assertions$;
