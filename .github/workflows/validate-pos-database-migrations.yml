@@ -115,6 +115,13 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261202170000_final_rls_performance_cleanup.sql
 
+      - name: Apply extended API defaults and QR rate limits
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202180000_extend_public_api_defaults_and_qr_rate_limits.sql
+
       - name: Assert settlement behavior and privileges
         env:
           PGPASSWORD: postgres
