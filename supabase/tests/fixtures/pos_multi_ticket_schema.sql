@@ -129,14 +129,6 @@ create table public.ingredients (
   cost_per_base_unit numeric not null default 0
 );
 
-create function public.recipe_consumption(_recipe_id uuid, _quantity numeric)
-returns table (ingredient_id uuid, quantity numeric)
-language sql
-stable
-as $recipe_fixture$
-  select null::uuid, 0::numeric where false
-$recipe_fixture$;
-
 create table public.products (
   id uuid primary key,
   tenant_id uuid not null,
