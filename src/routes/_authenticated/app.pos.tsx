@@ -13,6 +13,7 @@ import {
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
 import { buildCafePrintHtml } from "@/lib/printing";
+import { useAppPreferences } from "@/components/preferences/AppPreferencesContext";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
@@ -234,6 +235,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     printWindow.document.open();
     printWindow.document.write(buildCafePrintHtml({
       kind,
+      language,
       cafeName: tenant.name,
       currency: tenant.currency,
       order: {
