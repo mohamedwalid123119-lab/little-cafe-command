@@ -318,7 +318,7 @@ begin
     if v_error = 'TEST_EXPECTED_QR_BURST_LIMIT' then
       raise exception 'QR token accepted more than ten orders in one minute';
     end if;
-    if position('معدل الطلبات' in v_error) = 0 then
+    if position('الحد المسموح للطلبات' in v_error) = 0 then
       raise;
     end if;
   end;
