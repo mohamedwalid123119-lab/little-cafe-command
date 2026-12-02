@@ -34,7 +34,7 @@ export function groupOpenTableOrders(
     .filter((order) =>
       order.order_type === "dine_in" &&
       Boolean(order.table_label?.trim()) &&
-      ["draft", "pending"].includes(order.status) &&
+      order.status === "pending" &&
       order.payment_status === "unpaid" &&
       !order.deleted_at
     )
