@@ -340,6 +340,20 @@ end
 $trigger$;
 
 
+-- Fixtures for the final RLS/index performance cleanup migration.
+alter table public.tenants add column admin_suspended_by uuid;
+create index idx_fk_tenants_tenants_admin_suspended_by_fkey on public.tenants(admin_suspended_by);
+create index tenants_admin_suspended_by_idx on public.tenants(admin_suspended_by);
+
+create table public.cafes (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null
+);
+alter table public.cafes enable row level security;
+create policy "Authenticated users can create cafes"
+on public.cafes for insert to authenticated
+with check (owner_id = auth.uid());
+
 -- Simulate the broad legacy API grants present on the hosted project.
 grant all on all tables in schema public to anon;
 create sequence public.fixture_sensitive_sequence;
