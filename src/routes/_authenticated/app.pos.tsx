@@ -515,7 +515,11 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       setMessage("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
       await refreshData();
     },
-    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تحصيل الطاولة بالكامل."),
+    onError: (error) => {
+      const detail = error instanceof Error ? error.message : "تعذر تحصيل الطاولة بالكامل.";
+      setMessage(detail);
+      toast.error(detail);
+    },
   });
 
   async function refreshData() {
@@ -808,16 +812,41 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                     ))}
                   </div>
                   <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingOrderId(null);
+                        setCart([]);
+                        setDiscount("0");
+                        setOrderType("dine_in");
+                        setTableLabel(group.tableLabel);
+                        setNotes("");
+                        setMessage("");
+                        setScreen("sale");
+                      }}
+                      disabled={!session?.id}
+                      className="min-h-10 flex-1 rounded-lg border border-primary px-4 py-2 text-sm font-bold text-primary disabled:opacity-40"
+                    >
+                      + إضافة طلب للطاولة {group.tableLabel}
+                    </button>
                     <label className="min-w-36 flex-1 text-xs font-semibold">طريقة الدفع
                       <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
                         {Object.entries(paymentLabel).filter(([key]) => ["cash", "card", "wallet", "other"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                       </select>
                     </label>
-                    <button disabled={payTableMutation.isPending || waitingForBarista || groupOrders.length !== group.orders.length}
+                    <button
+                      type="button"
+                      disabled={payTableMutation.isPending || waitingForBarista || groupOrders.length !== group.orders.length}
                       onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
-                      className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
-                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : waitingForBarista ? "بانتظار انتهاء تحضير كل الطلبات" : "تحصيل الفاتورة المجمعة"}
+                      title={waitingForBarista ? "لا يمكن التحصيل قبل أن ينتهي الباريستا من كل إضافات الطاولة" : undefined}
+                      className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
+                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : waitingForBarista ? "التحصيل متوقف — طلب قيد التحضير" : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
                     </button>
+                    {waitingForBarista && (
+                      <p className="w-full rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                        لا يمكن تحصيل الفاتورة المجمعة الآن. يجب قبول الباريستا لكل الطلبات وإنهاء تحضيرها أولاً.
+                      </p>
+                    )}
                   </div>
                 </section>
               );
