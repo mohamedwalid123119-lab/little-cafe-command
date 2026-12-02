@@ -341,6 +341,7 @@ function PlatformAdminPage() {
   useEffect(() => {
     if (!selectedTenant?.id) {
       setSubscriptionHistory([]);
+      setSubscriptionPeriodAudit([]);
       return;
     }
     void loadTenantSubscriptionHistory(selectedTenant.id);
