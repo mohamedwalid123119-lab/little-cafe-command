@@ -173,6 +173,7 @@ declare
   v_order jsonb;
   v_order_id uuid;
   v_error text;
+  v_rate_iteration integer;
 begin
   insert into public.tenants (id, name, currency, status, prices_include_vat, vat_percent)
   values (v_tenant, 'QR Fixture Cafe', 'EGP', 'active', false, 14);
@@ -281,6 +282,43 @@ begin
       raise exception 'QR token accepted a duplicate immediate order';
     end if;
     if position('انتظر لحظات' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+
+  -- Ten successful orders are allowed per QR token in a rolling minute.
+  -- Move the last-order timestamp backwards to isolate the counter behavior
+  -- from the separate duplicate-click (2-second) guard.
+  for v_rate_iteration in 1..9 loop
+    update public.public_menu_tokens
+    set last_order_at = now() - interval '3 seconds'
+    where token = v_token_id;
+
+    perform public.submit_public_menu_order(
+      v_token_id,
+      jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'quantity', 1)),
+      null
+    );
+  end loop;
+
+  update public.public_menu_tokens
+  set last_order_at = now() - interval '3 seconds'
+  where token = v_token_id;
+
+  begin
+    perform public.submit_public_menu_order(
+      v_token_id,
+      jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'quantity', 1)),
+      null
+    );
+    raise exception 'TEST_EXPECTED_QR_BURST_LIMIT';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_QR_BURST_LIMIT' then
+      raise exception 'QR token accepted more than ten orders in one minute';
+    end if;
+    if position('معدل الطلبات' in v_error) = 0 then
       raise;
     end if;
   end;
