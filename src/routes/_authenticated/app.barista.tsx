@@ -233,7 +233,6 @@ function Page() {
     new Date(value).toLocaleTimeString(ar ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit" });
 
   function OrderCard({ order, accepted, ready }: { order: BaristaOrder; accepted: boolean; ready: boolean }) {
-    const isRejecting = rejectingOrderId === order.id;
     return (
       <article className={`rounded-2xl border bg-card p-4 shadow-sm ${accepted ? "border-emerald-500/40" : "border-amber-500/50"}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
