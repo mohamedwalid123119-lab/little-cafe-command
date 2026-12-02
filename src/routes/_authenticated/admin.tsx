@@ -18,7 +18,6 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAppPreferences } from "@/components/app-preferences";
 import { CommercialControlCenter } from "@/components/admin/CommercialControlCenter";
-import { authService } from "@/lib/auth/service";
 
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
