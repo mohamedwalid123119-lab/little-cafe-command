@@ -41,6 +41,7 @@ export function buildCafePrintHtml({
   kind,
   cafeName,
   currency,
+  language,
   order,
 }: {
   kind: CafePrintKind;
