@@ -267,13 +267,15 @@ create function private.platform_admin_has_operational_support_session(_tenant u
 returns boolean
 language sql
 stable
-as $ select false $;
+as $fixture$ select false $fixture$;
 
 create function public.platform_admin_has_operational_support_session(_tenant uuid)
 returns boolean
 language sql
 stable
-as $ select private.platform_admin_has_operational_support_session(_tenant) $;
+security definer
+set search_path = ''
+as $fixture$ select private.platform_admin_has_operational_support_session(_tenant) $fixture$;
 
 create function public.recipe_consumption(_recipe uuid, _quantity numeric)
 returns table (ingredient_id uuid, quantity numeric)
