@@ -49,3 +49,5 @@ jobs:
           VITE_SUPABASE_URL: https://xswzbuddfoawsabbhbqu.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_Yv1HhFtR3Zqevwn95ucznw_6G9Ytxt0
         run: bun run deploy
+
+# Deployment trigger: verify the merged employee-management release on production.
