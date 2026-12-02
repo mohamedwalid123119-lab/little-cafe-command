@@ -369,7 +369,7 @@ begin
     raise exception 'بيانات تحصيل الطاولة غير صحيحة';
   end if;
 
-  if (select count(distinct x) from unnest(_order_ids) x) <> array_length(_order_ids, 1) then
+  if (select count(distinct ids.order_id) from unnest(_order_ids) as ids(order_id)) <> array_length(_order_ids, 1) then
     raise exception 'قائمة الطلبات تحتوي على تكرار';
   end if;
 
