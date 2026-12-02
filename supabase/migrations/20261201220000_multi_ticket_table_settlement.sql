@@ -360,7 +360,7 @@ begin
 
   if nullif(trim(coalesce(_table_label, '')), '') is null
      or coalesce(array_length(_order_ids, 1), 0) = 0
-     or coalesce(array_length(_order_ids, 1), 0) > 50 then
+     or coalesce(array_length(_order_ids, 1), 0) > 100 then
     raise exception 'بيانات تحصيل الطاولة غير صحيحة';
   end if;
 
