@@ -416,3 +416,37 @@ set search_path = ''
 as $function$ select null::uuid $function$;
 grant execute on function public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)
   to authenticated;
+
+
+-- Fixtures for semantics-preserving RLS policy consolidation.
+alter table public.branches enable row level security;
+create policy fixture_member_read_branches
+  on public.branches for select to authenticated
+  using (tenant_id = auth.uid());
+create policy fixture_support_all_branches
+  on public.branches for all to authenticated
+  using (public.platform_admin_has_operational_support_session(tenant_id))
+  with check (public.platform_admin_has_operational_support_session(tenant_id));
+create policy fixture_member_insert_branches
+  on public.branches for insert to authenticated
+  with check (tenant_id = auth.uid());
+
+create schema storage;
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text not null,
+  name text not null
+);
+alter table storage.objects enable row level security;
+create policy fixture_storage_read_a
+  on storage.objects for select to authenticated
+  using (bucket_id = 'product-images');
+create policy fixture_storage_read_b
+  on storage.objects for select to authenticated
+  using (bucket_id = 'product-images');
+create policy fixture_storage_delete_a
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'product-images');
+create policy fixture_storage_delete_b
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'product-images');

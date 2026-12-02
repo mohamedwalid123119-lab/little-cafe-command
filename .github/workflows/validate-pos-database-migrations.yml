@@ -122,6 +122,14 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261202180000_extend_public_api_defaults_and_qr_rate_limits.sql
 
+
+      - name: Consolidate permissive RLS policies
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202190000_consolidate_permissive_rls_policies.sql
+
       - name: Assert settlement behavior and privileges
         env:
           PGPASSWORD: postgres
