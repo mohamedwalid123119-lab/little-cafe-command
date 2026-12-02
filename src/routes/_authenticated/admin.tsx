@@ -1143,7 +1143,7 @@ function PlatformAdminPage() {
                 )}
                 <CardContent className="border-t">
                   <div className="mb-2 font-semibold">{tr("جلسة دعم آمنة", "Secure support session")}</div>
-                  <p className="mb-3 text-xs text-muted-foreground">{tr("تفتح نظام الكافيه الفعلي بصلاحيات تشغيل إدارية محددة المدة. يتم تسجيل السبب وكل العمليات باسم السوبر أدمن، دون انتحال هوية صاحب الكافيه.", "Opens the actual cafe system with time-limited operational admin access. The reason and operations are audited under the platform admin identity; no owner impersonation.")}</p>
+                  <p className="mb-3 text-xs text-muted-foreground">{tr("تفتح نظام الكافيه الفعلي بصلاحيات تشغيل إدارية محددة المدة. يتم تسجيل السبب وكل العمليات باسم موظف المنصة الذي بدأ الجلسة، دون انتحال هوية صاحب الكافيه.", "Opens the actual cafe system with time-limited operational admin access. The reason and operations are audited under the platform staff identity; no owner impersonation.")}</p>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <Input value={supportReason} onChange={e=>setSupportReason(e.target.value)} placeholder={tr("سبب الدخول للدعم (5 أحرف على الأقل)", "Support reason (at least 5 characters)")} className="min-w-0 flex-1" />
                     <select value={supportDuration} onChange={e=>setSupportDuration(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="15">15 {tr("دقيقة", "minutes")}</option><option value="20">20 {tr("دقيقة", "minutes")}</option><option value="30">30 {tr("دقيقة", "minutes")}</option><option value="45">45 {tr("دقيقة", "minutes")}</option><option value="60">60 {tr("دقيقة", "minutes")}</option></select>
