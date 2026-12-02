@@ -1,5 +1,5 @@
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Languages, Moon, Sun } from "lucide-react";
@@ -22,12 +22,43 @@ export const Route = createFileRoute("/_authenticated/app")({
   component: AppLayout,
 });
 
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
 function AppLayout() {
   const { user } = Route.useRouteContext();
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const onInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener("beforeinstallprompt", onInstallPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onInstallPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  async function installPwa() {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      await installPrompt.userChoice;
+      setInstallPrompt(null);
+    } catch (error) {
+      console.warn("[CAFE OS] PWA install prompt failed", error);
+    }
+  }
 
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
   const isArabic = language === "ar";
@@ -124,7 +155,7 @@ function AppLayout() {
         hasModule(
           { role: membership.role as TenantRole, modules: membership.modules },
           i.module
-        ) && (supportSession || accessState?.features?.[i.module] !== false)
+        ) && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || accessState?.features?.[i.module] !== false)
       )
     : NAV_ITEMS;
 
@@ -174,6 +205,11 @@ function AppLayout() {
         )}
         <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b bg-background px-3">
           <SidebarTrigger />
+          {installPrompt && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void installPwa()}>
+              تثبيت التطبيق
+            </Button>
+          )}
 
           <span className="truncate font-semibold">
             {currentTitle}
