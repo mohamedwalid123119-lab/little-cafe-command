@@ -50,6 +50,12 @@ type Subscription = {
   tenant: { name: string } | null;
   plan: { id: string; name_ar: string; price_egp: number; price_monthly_egp: number } | null;
 };
+type SubscriptionHistoryEntry = {
+  id: string; subscription_id: string | null; event: string;
+  from_status: string | null; to_status: string | null; plan_id: string | null;
+  note: string | null; created_by: string | null; created_at: string;
+  plan: { name_ar: string } | null;
+};
 type PlatformFeature = { id: string; feature_key: string; label_ar: string; is_active: boolean; sort_order: number };
 type Plan = {
   id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
@@ -180,6 +186,8 @@ function PlatformAdminPage() {
   const [directoryPage, setDirectoryPage] = useState(1);
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [subscriptionHistory, setSubscriptionHistory] = useState<SubscriptionHistoryEntry[]>([]);
+  const [subscriptionHistoryLoading, setSubscriptionHistoryLoading] = useState(false);
   const [subscriptionPage, setSubscriptionPage] = useState(1);
   const [subscriptionTotal, setSubscriptionTotal] = useState(0);
   const [subscriptionSearch, setSubscriptionSearch] = useState("");
@@ -310,6 +318,14 @@ function PlatformAdminPage() {
       return;
     }
     void loadTenantMembers(selectedTenant.id);
+  }, [selectedTenant?.id]);
+
+  useEffect(() => {
+    if (!selectedTenant?.id) {
+      setSubscriptionHistory([]);
+      return;
+    }
+    void loadTenantSubscriptionHistory(selectedTenant.id);
   }, [selectedTenant?.id]);
 
   useEffect(() => {
@@ -478,6 +494,23 @@ function PlatformAdminPage() {
     setActivity(result.items ?? []);
     setAuditTotal(result.total_count ?? 0);
     setAuditPage(result.page ?? page);
+  }
+
+  async function loadTenantSubscriptionHistory(tenantId: string) {
+    setSubscriptionHistoryLoading(true);
+    const { data, error } = await supabase
+      .from("subscription_history")
+      .select("id,subscription_id,event,from_status,to_status,plan_id,note,created_by,created_at,plan:subscription_plans(name_ar)")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) {
+      setSubscriptionHistory([]);
+      setErrorMessage(error.message);
+    } else {
+      setSubscriptionHistory((data ?? []) as unknown as SubscriptionHistoryEntry[]);
+    }
+    setSubscriptionHistoryLoading(false);
   }
 
   async function loadTenantProfile(tenantId: string) {
@@ -893,6 +926,32 @@ function PlatformAdminPage() {
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(selectedTenant.latest_subscription?.current_period_start ?? latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
                   <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(selectedTenant.latest_subscription?.current_period_end ?? selectedTenant.latest_subscription?.trial_ends_at ?? latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
                   {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
+                </CardContent>
+                <CardContent className="border-t space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">{tr("السجل الزمني للاشتراك", "Subscription timeline")}</div>
+                      <p className="text-xs text-muted-foreground">{tr("آخر 100 تغيير مسجل على اشتراكات هذا الكافيه.", "The latest 100 recorded subscription events for this cafe.")}</p>
+                    </div>
+                    <Badge variant="outline">{subscriptionHistory.length}</Badge>
+                  </div>
+                  {subscriptionHistoryLoading ? <LoadingLine text={tr("جارٍ تحميل سجل الاشتراك...", "Loading subscription history...")} /> : subscriptionHistory.length === 0 ? <Empty text={tr("لا يوجد سجل اشتراكات مسجل حتى الآن.", "No subscription history has been recorded yet.")} /> : (
+                    <div className="space-y-2">
+                      {subscriptionHistory.map((entry) => (
+                        <div key={entry.id} className="rounded-lg border p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium">{entry.event === "platform_admin_update" ? tr("تعديل إداري للاشتراك", "Platform admin subscription update") : entry.event}</span>
+                            <time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.created_at))}</time>
+                          </div>
+                          <div className="mt-1 text-sm text-muted-foreground">
+                            {tr("الحالة:", "Status:")} {entry.from_status ? statusText(entry.from_status, ar) : "—"} ← {entry.to_status ? statusText(entry.to_status, ar) : "—"}
+                            {entry.plan?.name_ar ? " · " + tr("الباقة:", "Plan:") + " " + entry.plan.name_ar : ""}
+                          </div>
+                          {entry.note && <p className="mt-2 text-xs">{tr("السبب:", "Reason:")} {entry.note}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </CardContent>
                 <CardContent className="border-t space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
