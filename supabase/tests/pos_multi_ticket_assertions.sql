@@ -154,6 +154,11 @@ begin
     raise exception 'The table settlement RPC grants are incorrect';
   end if;
 
+  if has_function_privilege('anon', 'public.create_draft_order(uuid,uuid,jsonb,text,text,numeric,text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.create_draft_order(uuid,uuid,jsonb,text,text,numeric,text)', 'execute') then
+    raise exception 'The draft-order RPC grants changed unexpectedly';
+  end if;
+
   if has_function_privilege('anon', 'public.seed_catalog_after_tenant_insert()', 'execute')
      or has_function_privilege('authenticated', 'public.seed_catalog_after_tenant_insert()', 'execute')
      or has_function_privilege('service_role', 'public.seed_catalog_after_tenant_insert()', 'execute') then
