@@ -173,6 +173,7 @@ declare
   v_order jsonb;
   v_order_id uuid;
   v_error text;
+  v_rate_iteration integer;
 begin
   insert into public.tenants (id, name, currency, status, prices_include_vat, vat_percent)
   values (v_tenant, 'QR Fixture Cafe', 'EGP', 'active', false, 14);
@@ -284,6 +285,46 @@ begin
       raise;
     end if;
   end;
+
+
+  -- Exercise the rolling one-minute counter independently of the existing
+  -- ten-second duplicate cooldown.
+  alter table public.public_menu_tokens disable trigger trg_public_menu_token_cooldown;
+
+  for v_rate_iteration in 1..9 loop
+    update public.public_menu_tokens
+    set last_order_at = now() - interval '3 seconds'
+    where token = v_token_id;
+
+    perform public.submit_public_menu_order(
+      v_token_id,
+      jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'quantity', 1)),
+      null
+    );
+  end loop;
+
+  update public.public_menu_tokens
+  set last_order_at = now() - interval '3 seconds'
+  where token = v_token_id;
+
+  begin
+    perform public.submit_public_menu_order(
+      v_token_id,
+      jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'quantity', 1)),
+      null
+    );
+    raise exception 'TEST_EXPECTED_QR_BURST_LIMIT';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_QR_BURST_LIMIT' then
+      raise exception 'QR token accepted more than ten orders in one minute';
+    end if;
+    if position('الحد المسموح للطلبات' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  alter table public.public_menu_tokens enable trigger trg_public_menu_token_cooldown;
 
   update public.orders set barista_status = 'accepted' where id = v_order_id;
   if (select barista_preparation_status from public.orders where id = v_order_id) <> 'preparing' then
@@ -619,3 +660,70 @@ begin
   end if;
 end
 $performance_lint_cleanup$;
+
+do $extended_public_api_grants$
+begin
+  if exists (
+    select 1
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and (
+        has_table_privilege('anon', c.oid, 'SELECT')
+        or has_table_privilege('anon', c.oid, 'INSERT')
+        or has_table_privilege('anon', c.oid, 'UPDATE')
+        or has_table_privilege('anon', c.oid, 'DELETE')
+        or has_table_privilege('anon', c.oid, 'TRUNCATE')
+      )
+  ) then
+    raise exception 'anon still has direct table privileges in public';
+  end if;
+
+  if exists (
+    select 1
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'S'
+      and (
+        has_sequence_privilege('anon', c.oid, 'USAGE')
+        or has_sequence_privilege('anon', c.oid, 'SELECT')
+        or has_sequence_privilege('anon', c.oid, 'UPDATE')
+      )
+  ) then
+    raise exception 'anon still has direct sequence privileges in public';
+  end if;
+
+  if has_function_privilege('anon', 'public.base_unit_for(public.unit_dimension)', 'execute')
+     or has_function_privilege('anon', 'public.role_default_modules(public.tenant_role)', 'execute')
+     or has_function_privilege('anon', 'public.unit_dim(text)', 'execute') then
+    raise exception 'Internal utility functions are still exposed to anon';
+  end if;
+
+  if has_function_privilege('anon', 'public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)', 'execute') then
+    raise exception 'Legacy create_sale RPC is still executable by API roles';
+  end if;
+
+  if not has_function_privilege('anon', 'public.get_public_menu(uuid)', 'execute')
+     or not has_function_privilege('anon', 'public.submit_public_menu_order(uuid,jsonb,text)', 'execute') then
+    raise exception 'The intended anonymous QR RPCs are not executable';
+  end if;
+
+  if exists (
+    select 1
+    from pg_default_acl d
+    cross join lateral aclexplode(d.defaclacl) a
+    where d.defaclrole = (select oid from pg_roles where rolname = 'postgres')
+      and d.defaclnamespace = 'public'::regnamespace
+      and a.grantee in (
+        0,
+        (select oid from pg_roles where rolname = 'anon')
+      )
+  ) then
+    raise exception 'postgres default privileges still expose future public objects';
+  end if;
+end
+$extended_public_api_grants$;
+
