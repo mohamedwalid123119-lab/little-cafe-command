@@ -9,6 +9,7 @@ import {
   addToCart, changeDue, computeTotals, itemCount, removeLine,
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentMethod,
 } from "@/lib/pos";
+import { groupOpenTableOrders } from "@/lib/table-orders";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
@@ -38,6 +39,8 @@ type OrderEventRow = {
 
 type OrderRow = {
   id: string;
+  tenant_id: string;
+  branch_id: string;
   order_number: number | null;
   order_type: string;
   status: string;
@@ -114,6 +117,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [tablePaymentMethod, setTablePaymentMethod] = useState<PaymentMethod>("cash");
   const [orderType, setOrderType] = useState<OrderType>("dine_in");
   const [tableLabel, setTableLabel] = useState("");
   const [notes, setNotes] = useState("");
@@ -159,8 +163,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       const { data, error } = await (supabase as any)
         .from("orders")
         .select(`
-          id, order_number, order_type, status, payment_status,
-          subtotal, discount, tax, total, payment_method, created_at,
+          id, tenant_id, branch_id, order_number, order_type, status, payment_status,
+          subtotal, discount, tax, total, payment_method, created_at, table_label,
+          deleted_at, notes,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
@@ -414,6 +419,22 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إتمام الدفع."),
   });
 
+  const payTableMutation = useMutation({
+    mutationFn: async ({ tableLabel, orderIds }: { tableLabel: string; orderIds: string[] }) => {
+      const { data, error } = await (supabase as any).rpc("pay_table_orders", {
+        _tenant: tenantId, _branch: branchId, _table_label: tableLabel,
+        _order_ids: orderIds, _payment_method: tablePaymentMethod,
+      });
+      if (error) throw error;
+      return Number(data ?? 0);
+    },
+    onSuccess: async (count) => {
+      setMessage("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
+      await refreshData();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تحصيل الطاولة بالكامل."),
+  });
+
   async function refreshData() {
     await Promise.all([
       refetchOrders(),
@@ -481,6 +502,15 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       return true;
     });
   }, [orders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
+
+  const openTableGroups = useMemo(() => groupOpenTableOrders(
+    filteredOrders.filter((order) => !order.deleted_at && order.order_type === "dine_in")
+  ), [filteredOrders]);
+  const groupedOpenOrderIds = useMemo(
+    () => new Set(openTableGroups.flatMap((group) => group.orders.map((order) => order.id))),
+    [openTableGroups],
+  );
+  const visibleOrders = filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
 
   const paidOrders = orders.filter((o) => o.status === "completed");
   const salesTotal = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
@@ -666,11 +696,47 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطاولة أو اسم المنتج..." className="h-12 w-full rounded-xl border bg-background px-4" />
 
           <div className="space-y-3">
-            {filteredOrders.length === 0 ? (
+            {openTableGroups.map((group) => {
+              const groupOrders = group.orders.map((item) => orders.find((order) => order.id === item.id)).filter((order): order is OrderRow => Boolean(order));
+              const waitingForBarista = groupOrders.some((order) => !["accepted", "not_sent"].includes(order.barista_status ?? "not_sent"));
+              return (
+                <section key={group.key} className="rounded-2xl border-2 border-primary/30 bg-card p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h4 className="text-lg font-black">طاولة {group.tableLabel}</h4>
+                      <p className="mt-1 text-xs text-muted-foreground">{group.orders.length} إضافات · إجمالي الطاولة</p>
+                    </div>
+                    <p className="text-xl font-black text-primary">{money(group.total, tenant.currency)}</p>
+                  </div>
+                  <div className="mt-3 space-y-2 border-t pt-3">
+                    {groupOrders.map((order) => (
+                      <button key={order.id} onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
+                        <span className="text-sm font-semibold">إضافة #{group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
+                        <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
+                        <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
+                    <label className="min-w-36 flex-1 text-xs font-semibold">طريقة الدفع
+                      <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
+                        {Object.entries(paymentLabel).filter(([key]) => ["cash", "card", "wallet", "other"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                      </select>
+                    </label>
+                    <button disabled={payTableMutation.isPending || waitingForBarista || groupOrders.length !== group.orders.length}
+                      onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
+                      className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
+                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : waitingForBarista ? "بانتظار قبول الباريستا لكل الإضافات" : "تحصيل الفاتورة المجمعة"}
+                    </button>
+                  </div>
+                </section>
+              );
+            })}
+            {visibleOrders.length === 0 && openTableGroups.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
                 لا توجد عمليات مطابقة للفلاتر الحالية.
               </div>
-            ) : filteredOrders.map((order) => (
+            ) : visibleOrders.map((order) => (
               <button key={order.id} onClick={() => setSelectedOrder(order)} className="block w-full rounded-2xl border bg-card p-4 text-right transition hover:border-primary hover:shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
