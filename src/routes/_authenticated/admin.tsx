@@ -50,6 +50,20 @@ type Subscription = {
   tenant: { name: string } | null;
   plan: { id: string; name_ar: string; price_egp: number; price_monthly_egp: number } | null;
 };
+type SubscriptionHistoryEntry = {
+  id: string; subscription_id: string | null; event: string;
+  from_status: string | null; to_status: string | null; plan_id: string | null;
+  note: string | null; created_by: string | null; created_at: string;
+  plan: { name_ar: string } | null;
+};
+type SubscriptionPeriodAudit = {
+  id: string; summary: string | null; created_at: string;
+  details: {
+    reason?: string;
+    before?: { subscription?: { current_period_start?: string | null; current_period_end?: string | null; status?: string | null } | null };
+    after?: { subscription_status?: string | null; period_start?: string | null; period_end?: string | null; trial_ends_at?: string | null };
+  };
+};
 type PlatformFeature = { id: string; feature_key: string; label_ar: string; is_active: boolean; sort_order: number };
 type Plan = {
   id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
@@ -180,6 +194,9 @@ function PlatformAdminPage() {
   const [directoryPage, setDirectoryPage] = useState(1);
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [subscriptionHistory, setSubscriptionHistory] = useState<SubscriptionHistoryEntry[]>([]);
+  const [subscriptionHistoryLoading, setSubscriptionHistoryLoading] = useState(false);
+  const [subscriptionPeriodAudit, setSubscriptionPeriodAudit] = useState<SubscriptionPeriodAudit[]>([]);
   const [subscriptionPage, setSubscriptionPage] = useState(1);
   const [subscriptionTotal, setSubscriptionTotal] = useState(0);
   const [subscriptionSearch, setSubscriptionSearch] = useState("");
@@ -300,16 +317,34 @@ function PlatformAdminPage() {
       setProfileEditing(false);
       return;
     }
+    setProfileDraft(null);
+    setProfileEditing(false);
     void loadTenantProfile(selectedTenant.id);
   }, [selectedTenant?.id]);
 
   useEffect(() => {
     if (!selectedTenant?.id) {
       setTenantMembers([]);
+      setTenantBranches([]);
       setMemberDraft(null);
       return;
     }
+    setTenantMembers([]);
+    setTenantBranches([]);
+    setMemberDraft(null);
+    setMemberCreateDraft(null);
+    setMemberResetDraft(null);
     void loadTenantMembers(selectedTenant.id);
+    void loadTenantBranches(selectedTenant.id);
+  }, [selectedTenant?.id]);
+
+  useEffect(() => {
+    if (!selectedTenant?.id) {
+      setSubscriptionHistory([]);
+      setSubscriptionPeriodAudit([]);
+      return;
+    }
+    void loadTenantSubscriptionHistory(selectedTenant.id);
   }, [selectedTenant?.id]);
 
   useEffect(() => {
@@ -478,6 +513,39 @@ function PlatformAdminPage() {
     setActivity(result.items ?? []);
     setAuditTotal(result.total_count ?? 0);
     setAuditPage(result.page ?? page);
+  }
+
+  async function loadTenantSubscriptionHistory(tenantId: string) {
+    setSubscriptionHistory([]);
+    setSubscriptionPeriodAudit([]);
+    setSubscriptionHistoryLoading(true);
+    const [historyResult, auditResult] = await Promise.all([
+      supabase
+        .from("subscription_history")
+        .select("id,subscription_id,event,from_status,to_status,plan_id,note,created_by,created_at,plan:subscription_plans(name_ar)")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+      supabase
+        .from("audit_logs")
+        .select("id,summary,details,created_at")
+        .eq("entity_type", "tenant")
+        .eq("entity_id", tenantId)
+        .eq("action", "tenant.subscription_updated")
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    if (historyResult.error) {
+      setErrorMessage(historyResult.error.message);
+    } else {
+      setSubscriptionHistory((historyResult.data ?? []) as unknown as SubscriptionHistoryEntry[]);
+    }
+    if (auditResult.error) {
+      setErrorMessage(auditResult.error.message);
+    } else {
+      setSubscriptionPeriodAudit((auditResult.data ?? []) as unknown as SubscriptionPeriodAudit[]);
+    }
+    setSubscriptionHistoryLoading(false);
   }
 
   async function loadTenantProfile(tenantId: string) {
@@ -888,11 +956,69 @@ function PlatformAdminPage() {
                   <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
                   <Detail label={tr("تاريخ التسجيل", "Registered")} value={dateLabel(selectedTenant.created_at, locale)} />
                   <Detail label={tr("الحالة", "Status")} value={statusText(selectedTenant.status, ar)} />
+                  <Detail label={tr("عدد الفروع", "Branches")} value={numberLabel(tenantBranches.length, locale) + " · " + numberLabel(tenantBranches.filter((branch) => branch.is_active).length, locale) + " " + tr("نشط", "active")} />
+                  <Detail label={tr("عدد المستخدمين", "Staff accounts")} value={numberLabel(tenantMembers.length, locale)} />
+                  <Detail label={tr("الباقة الحالية", "Current plan")} value={selectedTenant.latest_subscription?.plan_name ?? latestByTenant.get(selectedTenant.id)?.plan?.name_ar ?? "—"} />
+                  <Detail label={tr("حالة الاشتراك", "Subscription status")} value={statusText(selectedTenant.latest_subscription?.status ?? latestByTenant.get(selectedTenant.id)?.status ?? "—", ar)} />
                   <Detail label={tr("أول سجل اشتراك", "First subscription record")} value={dateLabel(selectedTenant.first_subscription_at ?? [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at, locale)} />
                   <Detail label={tr("المدة منذ أول سجل", "Time since first record")} value={(() => { const firstAt = selectedTenant.first_subscription_at ?? [...subscriptions].filter(s => s.tenant_id === selectedTenant.id).sort((a,b) => a.created_at.localeCompare(b.created_at))[0]?.created_at; const days = firstAt ? daysBetween(firstAt) : null; return days === null ? "—" : tr(`${days} يوم`, `${days} days`); })()} />
                   <Detail label={tr("تاريخ بداية الفترة الحالية", "Current period start")} value={dateLabel(selectedTenant.latest_subscription?.current_period_start ?? latestByTenant.get(selectedTenant.id)?.current_period_start, locale)} />
                   <Detail label={tr("تاريخ نهاية الفترة الحالية", "Current period end")} value={dateLabel(selectedTenant.latest_subscription?.current_period_end ?? selectedTenant.latest_subscription?.trial_ends_at ?? latestByTenant.get(selectedTenant.id)?.current_period_end ?? latestByTenant.get(selectedTenant.id)?.trial_ends_at, locale)} />
                   {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
+                </CardContent>
+                <CardContent className="border-t space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">{tr("السجل الزمني للاشتراك", "Subscription timeline")}</div>
+                      <p className="text-xs text-muted-foreground">{tr("آخر 100 تغيير مسجل على اشتراكات هذا الكافيه.", "The latest 100 recorded subscription events for this cafe.")}</p>
+                    </div>
+                    <Badge variant="outline">{subscriptionHistory.length}</Badge>
+                  </div>
+                  {subscriptionHistoryLoading ? <LoadingLine text={tr("جارٍ تحميل سجل الاشتراك...", "Loading subscription history...")} /> : subscriptionHistory.length === 0 ? <Empty text={tr("لا يوجد سجل اشتراكات مسجل حتى الآن.", "No subscription history has been recorded yet.")} /> : (
+                    <div className="space-y-2">
+                      {subscriptionHistory.map((entry) => (
+                        <div key={entry.id} className="rounded-lg border p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium">{entry.event === "platform_admin_update" ? tr("تعديل إداري للاشتراك", "Platform admin subscription update") : entry.event}</span>
+                            <time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.created_at))}</time>
+                          </div>
+                          <div className="mt-1 text-sm text-muted-foreground">
+                            {tr("الحالة:", "Status:")} {entry.from_status ? statusText(entry.from_status, ar) : "—"} ← {entry.to_status ? statusText(entry.to_status, ar) : "—"}
+                            {entry.plan?.name_ar ? " · " + tr("الباقة:", "Plan:") + " " + entry.plan.name_ar : ""}
+                          </div>
+                          {entry.note && <p className="mt-2 text-xs">{tr("السبب:", "Reason:")} {entry.note}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {subscriptionPeriodAudit.length > 0 && (
+                    <div className="space-y-2 border-t pt-3">
+                      <div className="font-medium">{tr("تاريخ الفترات قبل وبعد التعديل", "Subscription periods before and after each change")}</div>
+                      {subscriptionPeriodAudit.map((entry) => {
+                        const before = entry.details?.before?.subscription;
+                        const after = entry.details?.after;
+                        return (
+                          <div key={entry.id} className="rounded-lg border p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-medium">{entry.summary || tr("تعديل فترة الاشتراك", "Subscription period update")}</span>
+                              <time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.created_at))}</time>
+                            </div>
+                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                              <div className="rounded-md bg-muted/50 p-2 text-xs">
+                                <div className="mb-1 text-muted-foreground">{tr("قبل التعديل", "Before")}</div>
+                                {dateLabel(before?.current_period_start, locale)} — {dateLabel(before?.current_period_end, locale)}
+                              </div>
+                              <div className="rounded-md bg-muted/50 p-2 text-xs">
+                                <div className="mb-1 text-muted-foreground">{tr("بعد التعديل", "After")}</div>
+                                {dateLabel(after?.period_start, locale)} — {dateLabel(after?.period_end ?? after?.trial_ends_at, locale)}
+                              </div>
+                            </div>
+                            {entry.details?.reason && <p className="mt-2 text-xs">{tr("السبب:", "Reason:")} {entry.details.reason}</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </CardContent>
                 <CardContent className="border-t space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1225,10 +1351,11 @@ function PlatformAdminPage() {
             {analyticsLoading && <div className="py-8 text-center text-sm text-muted-foreground">{tr("جارٍ تجميع بيانات المنصة...", "Aggregating platform data...")}</div>}
             {analyticsData && !analyticsLoading && (
               <>
-                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                   <Metric title={tr("الكافيهات في المقارنة", "Cafes compared")} value={numberLabel(analyticsData.totals.cafes,locale)} hint={tr("باستبعاد الحسابات التجريبية والملغاة", "Demo and cancelled accounts excluded")} icon={<Building2 />} />
                   <Metric title={tr("الطلبات المكتملة", "Completed orders")} value={numberLabel(analyticsData.totals.completed_orders,locale)} hint={tr("خلال الفترة المحددة", "Within selected period")} icon={<CheckCircle2 />} />
                   <Metric title={tr("قيمة الطلبات المكتملة", "Completed order value")} value={moneyLabel(Number(analyticsData.totals.completed_order_value),locale)} hint={tr("إجمالي قيمة الطلبات المكتملة", "Total value of completed orders")} icon={<Wallet />} accent />
+                  <Metric title={tr("متوسط قيمة الطلب", "Average order value")} value={moneyLabel(analyticsData.totals.completed_orders ? Number(analyticsData.totals.completed_order_value) / analyticsData.totals.completed_orders : 0,locale)} hint={tr("قيمة الطلبات المكتملة ÷ عددها", "Completed order value divided by count")} icon={<CreditCard />} />
                   <Metric title={tr("إجمالي النشاط", "Total order activity")} value={numberLabel(analyticsData.totals.order_activity,locale)} hint={tr("يشمل كل حالات الطلبات", "Includes all order statuses")} icon={<Activity />} />
                 </section>
                 <div className="grid gap-3 xl:grid-cols-2">
@@ -1301,7 +1428,7 @@ function RankingCard({ title, rows, metric, locale, empty }: {
       <CardContent className="space-y-2">
         {rows.map((row,index)=><div key={row.tenant_id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
           <div className="min-w-0"><p className="truncate text-sm font-semibold">{index+1}. {row.name}</p><p className="mt-1 text-xs text-muted-foreground">{row.tenant_status} · {row.last_activity ? dateLabel(row.last_activity,locale) : "—"}</p></div>
-          <div className="shrink-0 text-end"><p className="text-sm font-bold tabular-nums">{metric === "sales" ? moneyLabel(Number(row.completed_order_value),locale) : numberLabel(Number(row.activity_count),locale)}</p><p className="text-xs text-muted-foreground">{metric === "sales" ? numberLabel(Number(row.completed_orders),locale)+" "+(locale==="ar-EG"?"طلب مكتمل":"completed") : "orders"}</p></div>
+          <div className="shrink-0 text-end"><p className="text-sm font-bold tabular-nums">{metric === "sales" ? moneyLabel(Number(row.completed_order_value),locale) : numberLabel(Number(row.activity_count),locale)}</p><p className="text-xs text-muted-foreground">{metric === "sales" ? numberLabel(Number(row.completed_orders),locale)+" "+(locale==="ar-EG"?"طلب مكتمل":"completed")+" · "+(locale==="ar-EG"?"متوسط ":"AOV ")+moneyLabel(row.completed_orders ? Number(row.completed_order_value)/Number(row.completed_orders) : 0,locale) : "orders"}</p></div>
         </div>)}
         {!rows.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{empty}</p>}
       </CardContent>

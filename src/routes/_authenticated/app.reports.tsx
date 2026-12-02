@@ -161,7 +161,9 @@ function Reports({
         ["تكلفة الخامات FIFO", money(data.costs.fifo_cogs)],
         ["مجمل الربح", money(data.profit.gross_profit)],
         ["إجمالي المصروفات", money(data.expenses.total)],
-        ["صافي الربح", money(data.profit.net_profit)],
+        ["صافي الربح قبل الهالك", money(data.profit.net_profit)],
+        ["تكلفة الهالك التقديرية", money(data.costs.waste_cost_estimate)],
+        ["صافي الربح بعد خصم الهالك التقديري", money(data.profit.net_profit === null ? null : data.profit.net_profit - data.costs.waste_cost_estimate)],
         ["عدد الطلبات", num(data.sales.orders_count)],
         ["الخصومات", money(data.sales.discounts)],
         ["الضرائب", money(data.sales.taxes)],
@@ -285,6 +287,9 @@ function Reports({
               </span>
               <span className="rounded-lg bg-muted px-3 py-2">
                 طلبات بلا حركة مخزون: {num(data.costs.uncovered_orders)}
+              </span>
+              <span className="rounded-lg bg-muted px-3 py-2">
+                حركات الهالك: {num(data.costs.waste_movements)}
               </span>
             </div>
 
