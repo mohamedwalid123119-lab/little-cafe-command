@@ -56,6 +56,14 @@ type SubscriptionHistoryEntry = {
   note: string | null; created_by: string | null; created_at: string;
   plan: { name_ar: string } | null;
 };
+type SubscriptionPeriodAudit = {
+  id: string; summary: string | null; created_at: string;
+  details: {
+    reason?: string;
+    before?: { subscription?: { current_period_start?: string | null; current_period_end?: string | null; status?: string | null } | null };
+    after?: { subscription_status?: string | null; period_start?: string | null; period_end?: string | null; trial_ends_at?: string | null };
+  };
+};
 type PlatformFeature = { id: string; feature_key: string; label_ar: string; is_active: boolean; sort_order: number };
 type Plan = {
   id: string; code: string; name_ar: string; price_egp: number; billing_period_days: number;
@@ -188,6 +196,7 @@ function PlatformAdminPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [subscriptionHistory, setSubscriptionHistory] = useState<SubscriptionHistoryEntry[]>([]);
   const [subscriptionHistoryLoading, setSubscriptionHistoryLoading] = useState(false);
+  const [subscriptionPeriodAudit, setSubscriptionPeriodAudit] = useState<SubscriptionPeriodAudit[]>([]);
   const [subscriptionPage, setSubscriptionPage] = useState(1);
   const [subscriptionTotal, setSubscriptionTotal] = useState(0);
   const [subscriptionSearch, setSubscriptionSearch] = useState("");
@@ -507,18 +516,33 @@ function PlatformAdminPage() {
 
   async function loadTenantSubscriptionHistory(tenantId: string) {
     setSubscriptionHistory([]);
+    setSubscriptionPeriodAudit([]);
     setSubscriptionHistoryLoading(true);
-    const { data, error } = await supabase
-      .from("subscription_history")
-      .select("id,subscription_id,event,from_status,to_status,plan_id,note,created_by,created_at,plan:subscription_plans(name_ar)")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false })
-      .limit(100);
-    if (error) {
-      setSubscriptionHistory([]);
-      setErrorMessage(error.message);
+    const [historyResult, auditResult] = await Promise.all([
+      supabase
+        .from("subscription_history")
+        .select("id,subscription_id,event,from_status,to_status,plan_id,note,created_by,created_at,plan:subscription_plans(name_ar)")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+      supabase
+        .from("audit_logs")
+        .select("id,summary,details,created_at")
+        .eq("entity_type", "tenant")
+        .eq("entity_id", tenantId)
+        .eq("action", "tenant.subscription_updated")
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    if (historyResult.error) {
+      setErrorMessage(historyResult.error.message);
     } else {
-      setSubscriptionHistory((data ?? []) as unknown as SubscriptionHistoryEntry[]);
+      setSubscriptionHistory((historyResult.data ?? []) as unknown as SubscriptionHistoryEntry[]);
+    }
+    if (auditResult.error) {
+      setErrorMessage(auditResult.error.message);
+    } else {
+      setSubscriptionPeriodAudit((auditResult.data ?? []) as unknown as SubscriptionPeriodAudit[]);
     }
     setSubscriptionHistoryLoading(false);
   }
@@ -964,6 +988,34 @@ function PlatformAdminPage() {
                           {entry.note && <p className="mt-2 text-xs">{tr("السبب:", "Reason:")} {entry.note}</p>}
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {subscriptionPeriodAudit.length > 0 && (
+                    <div className="space-y-2 border-t pt-3">
+                      <div className="font-medium">{tr("تاريخ الفترات قبل وبعد التعديل", "Subscription periods before and after each change")}</div>
+                      {subscriptionPeriodAudit.map((entry) => {
+                        const before = entry.details?.before?.subscription;
+                        const after = entry.details?.after;
+                        return (
+                          <div key={entry.id} className="rounded-lg border p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-medium">{entry.summary || tr("تعديل فترة الاشتراك", "Subscription period update")}</span>
+                              <time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.created_at))}</time>
+                            </div>
+                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                              <div className="rounded-md bg-muted/50 p-2 text-xs">
+                                <div className="mb-1 text-muted-foreground">{tr("قبل التعديل", "Before")}</div>
+                                {dateLabel(before?.current_period_start, locale)} — {dateLabel(before?.current_period_end, locale)}
+                              </div>
+                              <div className="rounded-md bg-muted/50 p-2 text-xs">
+                                <div className="mb-1 text-muted-foreground">{tr("بعد التعديل", "After")}</div>
+                                {dateLabel(after?.period_start, locale)} — {dateLabel(after?.period_end ?? after?.trial_ends_at, locale)}
+                              </div>
+                            </div>
+                            {entry.details?.reason && <p className="mt-2 text-xs">{tr("السبب:", "Reason:")} {entry.details.reason}</p>}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </CardContent>
