@@ -288,6 +288,8 @@ begin
 
 
   -- Ten successful orders are allowed per QR token in a rolling minute.
+  -- Bypass the independent 10-second cooldown only while exercising the 1-minute counter.
+  alter table public.public_menu_tokens disable trigger trg_public_menu_token_cooldown;
   -- Move last_order_at backwards to isolate this counter from the 2-second
   -- duplicate-click guard.
   for v_rate_iteration in 1..9 loop
@@ -322,6 +324,8 @@ begin
       raise;
     end if;
   end;
+
+  alter table public.public_menu_tokens enable trigger trg_public_menu_token_cooldown;
 
   update public.orders set barista_status = 'accepted' where id = v_order_id;
   if (select barista_preparation_status from public.orders where id = v_order_id) <> 'preparing' then
