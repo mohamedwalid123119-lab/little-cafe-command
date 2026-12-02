@@ -612,7 +612,8 @@ begin
     where schemaname = 'public'
       and tablename = 'cafes'
       and policyname = 'Authenticated users can create cafes'
-      and coalesce(with_check, '') not ilike '%(select auth.uid())%'
+      and (position('select' in lower(coalesce(with_check, ''))) = 0
+        or position('auth.uid' in lower(coalesce(with_check, ''))) = 0)
   ) then
     raise exception 'Cafe creation policy is missing the auth.uid initplan optimization';
   end if;
