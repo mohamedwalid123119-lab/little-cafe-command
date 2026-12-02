@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
+import { useAppPreferences } from "@/components/preferences/AppPreferencesContext";
 
 const authRoute = getRouteApi("/_authenticated");
 
@@ -36,12 +37,15 @@ type BaristaOrder = {
 type Branch = { id: string; name: string; is_main: boolean };
 
 export const Route = createFileRoute("/_authenticated/app/barista")({
-  head: () => ({ meta: [{ title: "محطة الباريستا — CAFE OS" }] }),
+  head: () => ({ meta: [{ title: "Barista Station — CAFE OS" }] }),
   component: Page,
 });
 
 function Page() {
   const { user } = authRoute.useRouteContext();
+  const { language } = useAppPreferences();
+  const ar = language === "ar";
+  const tr = (arText: string, enText: string) => ar ? arText : enText;
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
   const membership = memberships[0];
   const queryClient = useQueryClient();
@@ -146,16 +150,16 @@ function Page() {
     try {
       const AudioContextClass = window.AudioContext;
       if (!AudioContextClass) {
-        toast.error("المتصفح لا يدعم التنبيه الصوتي.");
+        toast.error(tr("المتصفح لا يدعم التنبيه الصوتي.", "This browser does not support audio alerts."));
         return;
       }
       if (!audioContext.current) audioContext.current = new AudioContextClass();
       await audioContext.current.resume();
       setSoundEnabled(true);
-      toast.success("تم تفعيل التنبيه الصوتي.");
+      toast.success(tr("تم تفعيل التنبيه الصوتي.", "Audio alerts enabled."));
       playAlert();
     } catch {
-      toast.error("تعذر تفعيل الصوت. تحقق من إعدادات المتصفح.");
+      toast.error(tr("تعذر تفعيل الصوت. تحقق من إعدادات المتصفح.", "Could not enable audio. Check your browser settings."));
     }
   }
 
@@ -173,7 +177,7 @@ function Page() {
       if (error) throw error;
     },
     onSuccess: async (_data, variables) => {
-      toast.success(variables.decision === "accepted" ? "تم قبول الطلب وبدأ التحضير." : "تم رفض الطلب وإبلاغ الكاشير.");
+      toast.success(variables.decision === "accepted" ? tr("تم قبول الطلب وبدأ التحضير.", "Order accepted. Preparation started.") : tr("تم رفض الطلب وإبلاغ الكاشير.", "Order rejected. Cashier notified."));
       setRejectingOrderId(null);
       setRejectionReason("");
       await Promise.all([
@@ -181,7 +185,7 @@ function Page() {
         queryClient.invalidateQueries({ queryKey: ["pos-orders-workflow", tenantId] }),
       ]);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تحديث حالة الطلب."),
+    onError: (error) => toast.error(error instanceof Error ? error.message : tr("تعذر تحديث حالة الطلب.", "Could not update order status.")),
   });
 
   const readyMutation = useMutation({
@@ -193,48 +197,48 @@ function Page() {
       if (error) throw error;
     },
     onSuccess: async () => {
-      toast.success("تم إنهاء التحضير وإبلاغ الكاشير.");
+      toast.success(tr("تم إنهاء التحضير وإبلاغ الكاشير.", "Preparation completed. Cashier notified."));
       await queryClient.invalidateQueries({ queryKey: ["barista-station-orders", tenantId] });
       await queryClient.invalidateQueries({ queryKey: ["pos-orders-workflow", tenantId] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر إنهاء التحضير."),
+    onError: (error) => toast.error(error instanceof Error ? error.message : tr("تعذر إنهاء التحضير.", "Could not complete preparation.")),
   });
 
   if (!membership) {
-    return <div className="p-6 text-center text-muted-foreground">لا يوجد كافيه مرتبط بحسابك.</div>;
+    return <div dir={ar ? "rtl" : "ltr"} className="p-6 text-center text-muted-foreground">{tr("لا يوجد كافيه مرتبط بحسابك.", "No cafe is linked to your account.")}</div>;
   }
 
   if (!canUseStation) {
     return (
-      <div dir="rtl" className="mx-auto max-w-xl p-6">
+      <div dir={ar ? "rtl" : "ltr"} className="mx-auto max-w-xl p-6">
         <div className="rounded-2xl border bg-card p-6 text-center">
           <ChefHat className="mx-auto size-10 text-primary" />
-          <h1 className="mt-3 text-xl font-black">محطة الباريستا</h1>
-          <p className="mt-2 text-sm text-muted-foreground">هذه الشاشة مخصصة للباريستا أو إدارة الكافيه. اطلب من مالك الكافيه مراجعة دور حسابك.</p>
+          <h1 className="mt-3 text-xl font-black">{tr("محطة الباريستا", "Barista station")}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{tr("هذه الشاشة مخصصة للباريستا أو إدارة الكافيه. اطلب من مالك الكافيه مراجعة دور حسابك.", "This screen is for baristas or cafe management. Ask the cafe owner to review your account role.")}</p>
         </div>
       </div>
     );
   }
 
   if (branchesQuery.isLoading) {
-    return <div className="p-6 text-center text-muted-foreground">جارٍ تحميل الفروع...</div>;
+    return <div dir={ar ? "rtl" : "ltr"} className="p-6 text-center text-muted-foreground">{tr("جارٍ تحميل الفروع...", "Loading branches...")}</div>;
   }
 
   if (branchesQuery.isError) {
-    return <div className="p-6 text-center text-destructive">تعذر تحميل الفروع: {branchesQuery.error.message}</div>;
+    return <div dir={ar ? "rtl" : "ltr"} className="p-6 text-center text-destructive">{tr("تعذر تحميل الفروع:", "Could not load branches:")} {branchesQuery.error.message}</div>;
   }
 
   if (!branches.length) {
-    return <div className="p-6 text-center text-muted-foreground">لا يوجد فرع نشط لاستقبال الطلبات.</div>;
+    return <div dir={ar ? "rtl" : "ltr"} className="p-6 text-center text-muted-foreground">{tr("لا يوجد فرع نشط لاستقبال الطلبات.", "No active branch is available to receive orders.")}</div>;
   }
 
   const orderTypeLabel = (order: BaristaOrder) =>
-    order.order_type === "takeaway" ? "تيك أواي" :
-    order.order_type === "delivery" ? "دليفري" :
-    order.table_label ? `ترابيزة ${order.table_label}` : "صالة";
+    order.order_type === "takeaway" ? tr("تيك أواي", "Takeaway") :
+    order.order_type === "delivery" ? tr("دليفري", "Delivery") :
+    order.table_label ? (ar ? `ترابيزة ${order.table_label}` : `Table ${order.table_label}`) : tr("صالة", "Dine-in");
 
   const timeLabel = (value: string) =>
-    new Date(value).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+    new Date(value).toLocaleTimeString(ar ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit" });
 
   function OrderCard({ order, accepted, ready }: { order: BaristaOrder; accepted: boolean; ready: boolean }) {
     const isRejecting = rejectingOrderId === order.id;
@@ -243,13 +247,13 @@ function Page() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-lg font-black">طلب #{order.order_number}</span>
+              <span className="text-lg font-black">{tr("طلب", "Order")} #{order.order_number}</span>
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold">{orderTypeLabel(order)}</span>
               {ready
-                ? <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">جاهز للتحصيل</span>
+                ? <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("جاهز للتحصيل", "Ready for collection")}</span>
                 : accepted
-                  ? <span className="rounded-full bg-sky-500/10 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">قيد التحضير</span>
-                  : <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">طلب جديد</span>}
+                  ? <span className="rounded-full bg-sky-500/10 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">{tr("قيد التحضير", "Preparing")}</span>
+                  : <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tr("طلب جديد", "New order")}</span>}
             </div>
             <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
               <Clock3 className="size-3.5" /> {timeLabel(order.sent_to_barista_at ?? order.created_at)}
@@ -272,7 +276,7 @@ function Page() {
 
         {order.notes && (
           <div className="mt-3 rounded-xl bg-amber-500/10 p-3 text-sm">
-            <span className="font-bold">ملاحظات الطلب: </span>{order.notes}
+            <span className="font-bold">{tr("ملاحظات الطلب:", "Order notes:")} </span>{order.notes}
           </div>
         )}
 
@@ -284,7 +288,7 @@ function Page() {
               onClick={() => respondMutation.mutate({ orderId: order.id, decision: "accepted" })}
               className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
             >
-              <Check className="size-4" /> قبول الطلب
+              <Check className="size-4" /> {tr("قبول الطلب", "Accept order")}
             </button>
             <button
               type="button"
@@ -292,7 +296,7 @@ function Page() {
               onClick={() => { setRejectingOrderId(isRejecting ? null : order.id); setRejectionReason(""); }}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-destructive/40 px-4 font-bold text-destructive hover:bg-destructive/5 disabled:opacity-50"
             >
-              <X className="size-4" /> رفض
+              <X className="size-4" /> {tr("رفض", "Reject")}
             </button>
           </div>
         )}
@@ -304,31 +308,31 @@ function Page() {
             onClick={() => readyMutation.mutate(order.id)}
             className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
-            <Check className="size-4" /> {readyMutation.isPending ? "جارٍ تحديث الحالة..." : "إنهاء التحضير · جاهز للتحصيل"}
+            <Check className="size-4" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("إنهاء التحضير · جاهز للتحصيل", "Finish preparation · Ready for collection")}
           </button>
         )}
 
         {isRejecting && (
           <div className="mt-3 space-y-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
-            <label className="block text-sm font-bold" htmlFor={`reject-${order.id}`}>سبب رفض الطلب</label>
+            <label className="block text-sm font-bold" htmlFor={`reject-${order.id}`}>{tr("سبب رفض الطلب", "Rejection reason")}</label>
             <textarea
               id={`reject-${order.id}`}
               value={rejectionReason}
               onChange={(event) => setRejectionReason(event.target.value)}
               maxLength={500}
               rows={3}
-              placeholder="اكتب سببًا واضحًا للكاشير..."
+              placeholder={tr("اكتب سببًا واضحًا للكاشير...", "Enter a clear reason for the cashier...")}
               className="w-full rounded-lg border bg-background p-3 text-sm"
             />
-            <div className="flex justify-between text-xs text-muted-foreground"><span>السبب مطلوب لإبلاغ الكاشير</span><span>{rejectionReason.length}/500</span></div>
+            <div className="flex justify-between text-xs text-muted-foreground"><span>{tr("السبب مطلوب لإبلاغ الكاشير", "A reason is required to notify the cashier")}</span><span>{rejectionReason.length}/500</span></div>
             <div className="flex gap-2">
               <button
                 type="button"
                 disabled={respondMutation.isPending || rejectionReason.trim().length < 3}
                 onClick={() => respondMutation.mutate({ orderId: order.id, decision: "rejected", reason: rejectionReason.trim() })}
                 className="min-h-10 rounded-lg bg-destructive px-4 font-bold text-destructive-foreground disabled:opacity-50"
-              >تأكيد الرفض</button>
-              <button type="button" onClick={() => { setRejectingOrderId(null); setRejectionReason(""); }} className="min-h-10 rounded-lg border px-4 font-bold">إلغاء</button>
+              >{tr("تأكيد الرفض", "Confirm rejection")}</button>
+              <button type="button" onClick={() => { setRejectingOrderId(null); setRejectionReason(""); }} className="min-h-10 rounded-lg border px-4 font-bold">{tr("إلغاء", "Cancel")}</button>
             </div>
           </div>
         )}
@@ -337,11 +341,11 @@ function Page() {
   }
 
   return (
-    <div dir="rtl" className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
+    <div dir={ar ? "rtl" : "ltr"} className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
         <div>
-          <div className="flex items-center gap-2"><ChefHat className="size-6 text-primary" /><h1 className="text-2xl font-black">محطة الباريستا</h1></div>
-          <p className="mt-1 text-sm text-muted-foreground">استقبال الطلبات والرد عليها لحظيًا من فرعك.</p>
+          <div className="flex items-center gap-2"><ChefHat className="size-6 text-primary" /><h1 className="text-2xl font-black">{tr("محطة الباريستا", "Barista station")}</h1></div>
+          <p className="mt-1 text-sm text-muted-foreground">{tr("استقبال الطلبات والرد عليها لحظيًا من فرعك.", "Receive and respond to orders in real time at your branch.")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!membership.branch_id && branches.length > 1 && (
@@ -350,53 +354,53 @@ function Page() {
             </select>
           )}
           <button type="button" onClick={() => void ordersQuery.refetch()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
-            <RefreshCw className={`size-4 ${ordersQuery.isFetching ? "animate-spin" : ""}`} /> تحديث
+            <RefreshCw className={`size-4 ${ordersQuery.isFetching ? "animate-spin" : ""}`} /> {tr("تحديث", "Refresh")}
           </button>
           <button type="button" onClick={() => soundEnabled ? setSoundEnabled(false) : void enableSound()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
             {soundEnabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-            {soundEnabled ? "الصوت مفعّل" : "تفعيل الصوت"}
+            {soundEnabled ? tr("الصوت مفعّل", "Sound on") : tr("تفعيل الصوت", "Enable sound")}
           </button>
         </div>
       </header>
 
       <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">طلبات جديدة</p><p className="mt-1 text-3xl font-black tabular-nums">{newOrders.length}</p></div>
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">قيد التحضير</p><p className="mt-1 text-3xl font-black tabular-nums text-sky-600">{preparingOrders.length}</p></div>
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">جاهز للتحصيل</p><p className="mt-1 text-3xl font-black tabular-nums text-emerald-600">{readyOrders.length}</p></div>
+        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("طلبات جديدة", "New orders")}</p><p className="mt-1 text-3xl font-black tabular-nums">{newOrders.length}</p></div>
+        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("قيد التحضير", "Preparing")}</p><p className="mt-1 text-3xl font-black tabular-nums text-sky-600">{preparingOrders.length}</p></div>
+        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جاهز للتحصيل", "Ready for collection")}</p><p className="mt-1 text-3xl font-black tabular-nums text-emerald-600">{readyOrders.length}</p></div>
       </div>
 
-      {ordersQuery.isError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">تعذر تحميل الطلبات: {ordersQuery.error.message}</div>}
+      {ordersQuery.isError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{tr("تعذر تحميل الطلبات:", "Could not load orders:")} {ordersQuery.error.message}</div>}
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-black">طلبات جديدة</h2><span className="text-xs text-muted-foreground">تحديث تلقائي كل 4 ثوانٍ</span></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-black">{tr("طلبات جديدة", "New orders")}</h2><span className="text-xs text-muted-foreground">{tr("تحديث تلقائي كل 4 ثوانٍ", "Auto-refresh every 4 seconds")}</span></div>
         {ordersQuery.isLoading ? (
-          <div className="rounded-xl border bg-card p-8 text-center text-muted-foreground">جارٍ تحميل الطلبات...</div>
+          <div className="rounded-xl border bg-card p-8 text-center text-muted-foreground">{tr("جارٍ تحميل الطلبات...", "Loading orders...")}</div>
         ) : newOrders.length ? (
           <div className="grid gap-3 lg:grid-cols-2">{newOrders.map((order) => <OrderCard key={order.id} order={order} accepted={false} ready={false} />)}</div>
         ) : (
           <div className="rounded-xl border border-dashed bg-card p-8 text-center">
             <ChefHat className="mx-auto size-9 text-muted-foreground" />
-            <p className="mt-2 font-bold">لا توجد طلبات جديدة</p>
-            <p className="mt-1 text-sm text-muted-foreground">أي طلب يرسله الكاشير سيظهر هنا تلقائيًا.</p>
+            <p className="mt-2 font-bold">{tr("لا توجد طلبات جديدة", "No new orders")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{tr("أي طلب يرسله الكاشير سيظهر هنا تلقائيًا.", "Orders sent by the cashier will appear here automatically.")}</p>
           </div>
         )}
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-black">طلبات قيد التحضير</h2>
+        <h2 className="text-lg font-black">{tr("طلبات قيد التحضير", "Orders being prepared")}</h2>
         {preparingOrders.length ? (
           <div className="grid gap-3 lg:grid-cols-2">{preparingOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready={false} />)}</div>
         ) : (
-          <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا توجد طلبات قيد التحضير.</p>
+          <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات قيد التحضير.", "No orders are being prepared.")}</p>
         )}
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-black">طلبات جاهزة للتحصيل</h2>
+        <h2 className="text-lg font-black">{tr("طلبات جاهزة للتحصيل", "Orders ready for collection")}</h2>
         {readyOrders.length ? (
           <div className="grid gap-3 lg:grid-cols-2">{readyOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready />)}</div>
         ) : (
-          <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا توجد طلبات جاهزة للتحصيل.</p>
+          <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات جاهزة للتحصيل.", "No orders are ready for collection.")}</p>
         )}
       </section>
     </div>
