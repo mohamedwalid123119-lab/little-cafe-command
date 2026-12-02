@@ -356,7 +356,18 @@ begin
     and o.payment_status = 'unpaid'
     and o.deleted_at is null;
 
-  if v_expected <> array_length(_order_ids, 1) then
+  if v_expected <> array_length(_order_ids, 1)
+     or v_expected <> (
+       select count(*)
+       from public.orders o
+       where o.tenant_id = _tenant
+         and o.branch_id = _branch
+         and o.order_type = 'dine_in'
+         and lower(trim(o.table_label)) = lower(trim(_table_label))
+         and o.status = 'pending'
+         and o.payment_status = 'unpaid'
+         and o.deleted_at is null
+     ) then
     raise exception 'تغيرت حالة أحد طلبات الطاولة. حدّث القائمة وحاول مرة أخرى';
   end if;
 
