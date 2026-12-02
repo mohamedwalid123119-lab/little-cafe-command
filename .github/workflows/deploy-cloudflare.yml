@@ -1,4 +1,5 @@
 name: Deploy Little Cafe Command to Cloudflare
+# Release deployment after the CAFE OS completion merge.
 
 on:
   push:
