@@ -520,3 +520,72 @@ end
 $readiness_indexes$;
 
 select 'POS multi-ticket database migration tests passed' as result;
+
+do $public_api_grants$
+declare
+  v_anon_oid oid := (select oid from pg_roles where rolname = 'anon');
+begin
+  if exists (
+    select 1
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and (
+        has_table_privilege('anon', c.oid, 'SELECT')
+        or has_table_privilege('anon', c.oid, 'INSERT')
+        or has_table_privilege('anon', c.oid, 'UPDATE')
+        or has_table_privilege('anon', c.oid, 'DELETE')
+        or has_table_privilege('anon', c.oid, 'TRUNCATE')
+        or has_table_privilege('anon', c.oid, 'REFERENCES')
+        or has_table_privilege('anon', c.oid, 'TRIGGER')
+      )
+  ) then
+    raise exception 'anon still has direct table privileges in public';
+  end if;
+
+  if exists (
+    select 1
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'S'
+      and (
+        has_sequence_privilege('anon', c.oid, 'USAGE')
+        or has_sequence_privilege('anon', c.oid, 'SELECT')
+        or has_sequence_privilege('anon', c.oid, 'UPDATE')
+      )
+  ) then
+    raise exception 'anon still has direct sequence privileges in public';
+  end if;
+
+  if has_function_privilege('anon', 'public.base_unit_for(public.unit_dimension)', 'execute')
+     or has_function_privilege('anon', 'public.role_default_modules(public.tenant_role)', 'execute')
+     or has_function_privilege('anon', 'public.unit_dim(text)', 'execute')
+     or has_function_privilege('anon', 'public.set_updated_at()', 'execute') then
+    raise exception 'Internal helper functions are still exposed to anon';
+  end if;
+
+  if has_function_privilege('anon', 'public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.create_sale(uuid,uuid,jsonb,text,text,numeric,text)', 'execute') then
+    raise exception 'Legacy instant-sale RPC is still executable by API roles';
+  end if;
+
+  if not has_function_privilege('anon', 'public.get_public_menu(uuid)', 'execute')
+     or not has_function_privilege('anon', 'public.submit_public_menu_order(uuid,jsonb,text)', 'execute') then
+    raise exception 'The two intended anonymous QR RPCs are not executable';
+  end if;
+
+  if exists (
+    select 1
+    from pg_default_acl d
+    cross join lateral aclexplode(d.defaclacl) a
+    where d.defaclrole = (select oid from pg_roles where rolname = 'postgres')
+      and d.defaclnamespace = 'public'::regnamespace
+      and a.grantee = v_anon_oid
+  ) then
+    raise exception 'postgres default privileges still grant anon access in public';
+  end if;
+end
+$public_api_grants$;
+
