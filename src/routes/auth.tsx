@@ -149,6 +149,113 @@ const faqs = [
   },
 ];
 
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
+
+function PwaInstallButton() {
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
+
+  useEffect(() => {
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setInstalled(isStandalone);
+
+    const onBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setInstalled(true);
+      setInstallPrompt(null);
+      setShowInstructions(false);
+    };
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
+
+  async function installApp() {
+    if (!installPrompt) {
+      setShowInstructions(true);
+      return;
+    }
+
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    setInstallPrompt(null);
+    if (choice.outcome === "accepted") setInstalled(true);
+  }
+
+  if (installed) return null;
+
+  return (
+    <>
+      <div className="fixed inset-x-0 bottom-4 z-[100] flex justify-center px-4">
+        <Button
+          type="button"
+          onClick={installApp}
+          className="h-12 gap-2 rounded-full border border-[#e4c47d]/40 bg-[#c6a15b] px-6 text-sm font-bold text-black shadow-[0_8px_30px_rgba(0,0,0,0.28)] hover:bg-[#d9b86d]"
+        >
+          <Smartphone className="size-5" />
+          ثبّت تطبيق CAFE OS
+        </Button>
+      </div>
+
+      {showInstructions && (
+        <div
+          className="fixed inset-0 z-[110] flex items-end justify-center bg-black/60 p-4 sm:items-center"
+          role="presentation"
+          onClick={() => setShowInstructions(false)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="install-help-title"
+            dir="rtl"
+            className="w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="install-help-title" className="text-lg font-bold">
+                تثبيت CAFE OS على جهازك
+              </h2>
+              <button
+                type="button"
+                aria-label="إغلاق"
+                onClick={() => setShowInstructions(false)}
+                className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <p className="mt-4 text-sm leading-7 text-muted-foreground">
+              {/iPhone|iPad|iPod/i.test(navigator.userAgent)
+                ? "اضغط على زر المشاركة في Safari، ثم اختر «إضافة إلى الشاشة الرئيسية»، وبعدها اضغط «إضافة»."
+                : "افتح قائمة المتصفح (⋮)، ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية» حسب المتصفح."}
+            </p>
+            <Button
+              type="button"
+              className="mt-5 w-full"
+              onClick={() => setShowInstructions(false)}
+            >
+              فهمت
+            </Button>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
@@ -278,7 +385,7 @@ function AuthPage() {
       dir="rtl"
       className="min-h-screen overflow-hidden bg-background text-foreground"
     >
-      {/* HEADER */}
+      <PwaInstallButton />\n      {/* HEADER */}
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-4 md:px-8">
           <Link
