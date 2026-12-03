@@ -111,7 +111,7 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     });
     setSaving(false);
     if (err) setError(err.message);
-    else { setPromotionDraft({id:"",code:"",name:"",description:"",discount_type:"percent",discount_value:"10",starts_at:"",ends_at:"",max_redemptions:"",plan_id:"",is_active:true}); setSuccess(tr("تم حفظ العرض. ملاحظة: تعريف العرض لا يعني تفعيل تطبيقه في الدفع بعد.","Promotion saved. Note: defining a promotion does not yet apply it during checkout.")); await load(); }
+    else { setPromotionDraft({id:"",code:"",name:"",description:"",discount_type:"percent",discount_value:"10",starts_at:"",ends_at:"",max_redemptions:"",plan_id:"",is_active:true}); setSuccess(tr("تم حفظ العرض. يمكن تطبيق الكوبون عند إصدار فاتورة جديدة من قسم الفواتير والتحصيل؛ لا يوجد دفع ذاتي من داخل حساب الكافيه حاليًا.","Promotion saved. The code can be applied when issuing a new invoice in Invoices & Collections; self-service cafe checkout is not enabled.")); await load(); }
   }
   async function saveExpense() {
     clearMessages();
@@ -187,7 +187,7 @@ export function CommercialControlCenter({ ar, locale, money, tenants, plans, onF
     </>}
 
     {section==="promotions" && <>
-      <Card><CardHeader><CardTitle>{promotionDraft.id?tr("تعديل العرض","Edit promotion"):tr("إنشاء عرض أو كوبون","Create promotion or coupon")}</CardTitle><CardDescription>{tr("إدارة تعريف العرض ومدته وحدود استخدامه. ربطه بعملية الدفع يحتاج مرحلة تكامل لاحقة.","Manage promotion terms and usage limits. Applying it automatically in customer checkout requires a later integration phase.")}</CardDescription></CardHeader>
+      <Card><CardHeader><CardTitle>{promotionDraft.id?tr("تعديل العرض","Edit promotion"):tr("إنشاء عرض أو كوبون","Create promotion or coupon")}</CardTitle><CardDescription>{tr("إدارة تعريف العرض ومدته وحدود استخدامه. يمكن تطبيق الكوبون عند إصدار فاتورة جديدة من قسم الفواتير والتحصيل.","Manage promotion terms and usage limits. Apply a code when issuing a new invoice in Invoices & Collections; self-service cafe checkout is not enabled.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1 text-sm">{tr("كود العرض","Promotion code")}<Input value={promotionDraft.code} onChange={e=>setPromotionDraft({...promotionDraft,code:e.target.value.toUpperCase()})} placeholder="WELCOME20"/></label>
           <label className="space-y-1 text-sm">{tr("اسم العرض","Promotion name")}<Input value={promotionDraft.name} onChange={e=>setPromotionDraft({...promotionDraft,name:e.target.value})}/></label>
