@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
   CheckCircle2, ChevronLeft, CreditCard, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
@@ -124,6 +124,9 @@ type AuditEntry = {
 type OverviewSummary = { total: number; active: number; trial: number; attention: number; new_this_month: number; active_plans: number };
 type PlatformStaff = { user_id: string; email: string | null; role: "platform_admin" | "platform_support"; created_at: string };
 
+const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
+const CAFE_APP_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
+
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
     // The parent authenticated route has already validated this Supabase user.
@@ -135,9 +138,12 @@ export const Route = createFileRoute("/_authenticated/admin")({
       : { data: [], error: new Error("Authenticated route did not provide a user") };
     const roles = roleResult.data ?? [];
     const roleError = roleResult.error?.message ?? null;
+    const isPlatformAdmin = !roleError && roles.some((item) => item.role === "platform_admin");
+    const isPlatformSupport = !roleError && roles.some((item) => item.role === "platform_support");
+    if (!isPlatformAdmin && !isPlatformSupport) throw redirect({ to: "/auth", replace: true });
     return {
-      isPlatformAdmin: !roleError && roles.some((item) => item.role === "platform_admin"),
-      isPlatformSupport: !roleError && roles.some((item) => item.role === "platform_support"),
+      isPlatformAdmin,
+      isPlatformSupport,
       platformRoleDebug: {
         activeEmail: activeUser?.email ?? null,
         activeUserIdSuffix: activeUser?.id?.slice(-8) ?? null,
@@ -844,6 +850,12 @@ function PlatformAdminPage() {
     setSaving(false);
     if (error) {
       setErrorMessage(error.message);
+      return;
+    }
+    if (IS_CONTROL_APP) {
+      const supportUrl = new URL("/support", CAFE_APP_ORIGIN);
+      supportUrl.searchParams.set("session", String(data));
+      window.location.assign(supportUrl.toString());
       return;
     }
     navigate({ to: "/support", search: { session: String(data) } });

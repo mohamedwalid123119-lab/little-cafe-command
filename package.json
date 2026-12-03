@@ -14,7 +14,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:control": "CLOUDFLARE_ENV=control VITE_APP_MODE=control vite build",
+    "deploy:control": "CLOUDFLARE_ENV=control VITE_APP_MODE=control vite build && CLOUDFLARE_ENV=control wrangler deploy --env control"
   },
   "overrides": {
     "rolldown": "1.2.1"

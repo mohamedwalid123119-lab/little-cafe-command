@@ -32,9 +32,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService } from "@/lib/auth/service";
+import { supabase } from "@/integrations/supabase/client";
 import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 
+const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
 const STAFF_LOGIN_DOMAIN = "login.cafeos.invalid";
 function normalizeEgyptianPhoneForLogin(value: string) {
   let digits = value.replace(/\D/g, "");
@@ -50,7 +52,7 @@ function staffLoginEmail(value: string) {
 }
 
 // Production callback target: never send deployed authentication flows to localhost.
-const APP_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
+const APP_ORIGIN = IS_CONTROL_APP ? "https://cafe-os-control.cafeos.workers.dev" : "https://little-cafe-command.cafeos.workers.dev";
 
 
 export const Route = createFileRoute("/auth")({
@@ -64,7 +66,7 @@ export const Route = createFileRoute("/auth")({
   }),
   head: () => ({
     meta: [
-      { title: "Little Cafe Command | إدارة كافيهك بذكاء" },
+      { title: IS_CONTROL_APP ? "CAFE OS Control | مركز التحكم" : "Little Cafe Command | إدارة كافيهك بذكاء" },
       {
         name: "description",
         content:
@@ -154,7 +156,7 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 };
 
-function PwaInstallButton() {
+function PwaInstallButton({ label = "ثبّت تطبيق CAFE OS" }: { label?: string }) {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
@@ -207,7 +209,7 @@ function PwaInstallButton() {
         >
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 install-cta-shimmer" />
           <Smartphone className="relative z-10 size-5" />
-          <span className="relative z-10">ثبّت تطبيق CAFE OS</span>
+          <span className="relative z-10">{label}</span>
           <ArrowLeft className="relative z-10 size-4" />
         </Button>
         <style>{`
@@ -286,7 +288,7 @@ function AuthPage() {
   const search = Route.useSearch();
 
   // Protected-route redirects should open the login form, not account registration.
-  const [isRegister, setIsRegister] = useState(!search.redirect);
+  const [isRegister, setIsRegister] = useState(!search.redirect && !IS_CONTROL_APP);
   const [isEmployeeLogin, setIsEmployeeLogin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -296,7 +298,7 @@ function AuthPage() {
   useEffect(() => {
     // If a protected route redirects into an already-mounted auth page,
     // always switch the form from registration to sign-in.
-    if (search.redirect) setIsRegister(false);
+    if (search.redirect || IS_CONTROL_APP) setIsRegister(false);
   }, [search.redirect]);
 
   useEffect(() => {
@@ -321,7 +323,7 @@ function AuthPage() {
         provider: "google",
         options: {
           redirectTo: new URL(
-            search.redirect ?? "/app",
+            search.redirect ?? (IS_CONTROL_APP ? "/admin" : "/app"),
             APP_ORIGIN,
           ).toString(),
         },
@@ -397,12 +399,18 @@ function AuthPage() {
 
       if (error) throw error;
 
-      toast.success("تم تسجيل الدخول بنجاح");
+      if (IS_CONTROL_APP) {
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError || !userData.user) throw userError ?? new Error("تعذر التحقق من هوية الحساب.");
+        const { data: roles, error: roleError } = await supabase.from("user_roles").select("role").eq("user_id", userData.user.id);
+        if (roleError || !roles?.some((item) => item.role === "platform_admin" || item.role === "platform_support")) {
+          await authService.signOut();
+          throw new Error("هذا الحساب غير مصرح له بدخول مركز التحكم.");
+        }
+      }
 
-      navigate({
-        to: search.redirect ?? "/app",
-        replace: true,
-      });
+      toast.success("تم تسجيل الدخول بنجاح");
+      navigate({ to: search.redirect ?? (IS_CONTROL_APP ? "/admin" : "/app"), replace: true });
     } catch (error) {
       toast.error(
         friendlyError(error as Parameters<typeof friendlyError>[0]),
@@ -411,6 +419,8 @@ function AuthPage() {
       setBusy(false);
     }
   }
+
+  if (IS_CONTROL_APP) return <ControlLoginPage busy={busy} onSubmit={submitEmail} />;
 
   return (
     <main
@@ -1417,6 +1427,28 @@ function AuthPage() {
           </p>
         </div>
       </footer>
+    </main>
+  );
+}
+
+
+function ControlLoginPage({ busy, onSubmit }: { busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+  return (
+    <main dir="rtl" className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 py-10 text-white">
+      <PwaInstallButton label="ثبّت تطبيق مركز التحكم" />
+      <section className="w-full max-w-md rounded-3xl border border-amber-500/20 bg-[#111114] p-6 shadow-2xl sm:p-8">
+        <div className="mb-7 flex items-center gap-3">
+          <div className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-400"><ShieldCheck className="size-6" /></div>
+          <div><p className="text-xs font-semibold tracking-[0.2em] text-amber-400">CAFE OS</p><h1 className="text-xl font-bold">مركز التحكم المركزي</h1></div>
+        </div>
+        <p className="mb-6 text-sm leading-6 text-zinc-400">تسجيل دخول مخصص لإدارة المنصة. حسابات الكافيهات لا تملك صلاحية الوصول إلى هذا التطبيق.</p>
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div className="space-y-2"><Label htmlFor="control-email" className="text-zinc-200">البريد الإلكتروني</Label><Input id="control-email" name="email" type="email" autoComplete="username" required placeholder="admin@example.com" className="border-white/10 bg-black/30 text-white" /></div>
+          <div className="space-y-2"><Label htmlFor="control-password" className="text-zinc-200">كلمة المرور</Label><Input id="control-password" name="password" type="password" autoComplete="current-password" required placeholder="••••••••" className="border-white/10 bg-black/30 text-white" /></div>
+          <Button type="submit" disabled={busy} className="h-11 w-full bg-amber-500 font-bold text-black hover:bg-amber-400">{busy ? <Loader2 className="me-2 size-4 animate-spin" /> : <ShieldCheck className="me-2 size-4" />}تسجيل الدخول</Button>
+        </form>
+        <p className="mt-6 border-t border-white/10 pt-4 text-center text-xs text-zinc-500">منظومة إدارية منفصلة عن تطبيق تشغيل الكافيهات</p>
+      </section>
     </main>
   );
 }

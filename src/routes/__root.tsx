@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
+  redirect,
   createRootRouteWithContext,
   useRouter,
   HeadContent,
@@ -17,6 +18,8 @@ import { authService } from "@/lib/auth/service";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+
+const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
 
 function NotFoundComponent() {
   return (
@@ -86,12 +89,20 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
 }>()({
+  beforeLoad: ({ location }) => {
+    const path = location.pathname;
+    if (IS_CONTROL_APP) {
+      if (path === "/auth" || path === "/admin") return;
+      throw redirect({ to: "/auth", search: { redirect: "/admin" } });
+    }
+    if (path === "/admin") throw redirect({ to: "/app", replace: true });
+  },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#0b0b0d" },
-      { title: "CAFE OS — نظام إدارة الكافيهات" },
+      { name: "theme-color", content: IS_CONTROL_APP ? "#09090b" : "#0b0b0d" },
+      { title: IS_CONTROL_APP ? "CAFE OS Control — مركز التحكم" : "CAFE OS — نظام إدارة الكافيهات" },
       {
         name: "description",
         content:
@@ -108,9 +119,9 @@ export const Route = createRootRouteWithContext<{
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/icons/cafe-os.svg", type: "image/svg+xml" },
-      { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/icons/cafe-os.svg" },
+      { rel: "icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg", type: "image/svg+xml" },
+      { rel: "manifest", href: IS_CONTROL_APP ? "/manifest.control.webmanifest" : "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       {
         rel: "preconnect",
@@ -149,7 +160,7 @@ function RootComponent() {
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
-    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((error) => {
+    void navigator.serviceWorker.register(IS_CONTROL_APP ? "/control-sw.js" : "/sw.js", { scope: "/" }).catch((error) => {
       console.warn("[CAFE OS] Service worker registration failed", error);
     });
   }, []);
