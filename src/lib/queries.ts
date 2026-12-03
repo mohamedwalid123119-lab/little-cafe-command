@@ -29,11 +29,12 @@ export const q = {
 
         if (support) {
           const [tenantResult, branchResult] = await Promise.all([
-            supabase.from("tenants").select("id, name").eq("id", support.tenant_id).single(),
+            supabase.from("tenants").select("id, name, is_archived").eq("id", support.tenant_id).single(),
             supabase.from("branches").select("id").eq("tenant_id", support.tenant_id)
               .eq("is_active", true).order("is_main", { ascending: false }).limit(1).maybeSingle(),
           ]);
           if (tenantResult.error) throw tenantResult.error;
+          if (tenantResult.data?.is_archived) throw new Error("هذا الكافيه مؤرشف. استعده من السوبر أدمن قبل بدء جلسة الدعم.");
           if (branchResult.error) throw branchResult.error;
           return [{
             id: support.id,
@@ -49,7 +50,7 @@ export const q = {
         const memberships = await run(
           supabase
             .from("memberships")
-            .select("id, tenant_id, role, modules, branch_id, tenant:tenants(name)")
+            .select("id, tenant_id, role, modules, branch_id, tenant:tenants(name, is_archived)")
             .eq("user_id", userId)
             .eq("is_active", true)
             .order("created_at"),
@@ -57,8 +58,12 @@ export const q = {
         const selectedTenantId = typeof window !== "undefined"
           ? window.localStorage.getItem("cafeos-active-tenant")
           : null;
-        if (!selectedTenantId) return memberships;
-        return [...memberships].sort((a, b) =>
+        const availableMemberships = memberships.filter((membership) => !membership.tenant?.is_archived);
+        if (memberships.length > 0 && availableMemberships.length === 0) {
+          throw new Error("كل الكافيهات المرتبطة بحسابك مؤرشفة. تواصل مع إدارة المنصة لاستعادة الوصول.");
+        }
+        if (!selectedTenantId) return availableMemberships;
+        return [...availableMemberships].sort((a, b) =>
           Number(b.tenant_id === selectedTenantId) - Number(a.tenant_id === selectedTenantId)
         );
       },
