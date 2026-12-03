@@ -8,5 +8,11 @@
     "traces": {
       "enabled": true
     }
+  },
+  "env": {
+    "control": {
+      "name": "cafe-os-control",
+      "workers_dev": true
+    }
   }
 }
