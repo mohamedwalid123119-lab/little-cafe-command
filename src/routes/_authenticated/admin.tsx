@@ -3,7 +3,7 @@ import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-ro
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
   CheckCircle2, ChevronLeft, CreditCard, Filter, Globe2, LayoutDashboard, Languages, Moon, RefreshCw,
-  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet, Plus, Pencil, Save, X,
+  Search, ShieldCheck, ShieldAlert, Store, Sun, Wallet, Plus, Pencil, Save, X, LogOut,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -972,6 +972,10 @@ function PlatformAdminPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => void loadDashboard()} disabled={loading} className="gap-2">
               <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
               <span className="hidden sm:inline">{tr("تحديث", "Refresh")}</span>
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void switchPlatformAccount()} className="gap-2">
+              <LogOut className="size-4" />
+              <span>{tr("تسجيل الخروج", "Sign out")}</span>
             </Button>
           </div>
         </header>
