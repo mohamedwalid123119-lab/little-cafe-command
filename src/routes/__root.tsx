@@ -101,7 +101,7 @@ export const Route = createRootRouteWithContext<{
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#0b0b0d" },
+      { name: "theme-color", content: IS_CONTROL_APP ? "#09090b" : "#0b0b0d" },
       { title: IS_CONTROL_APP ? "CAFE OS Control — مركز التحكم" : "CAFE OS — نظام إدارة الكافيهات" },
       {
         name: "description",
@@ -119,9 +119,9 @@ export const Route = createRootRouteWithContext<{
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/icons/cafe-os.svg", type: "image/svg+xml" },
+      { rel: "icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg", type: "image/svg+xml" },
       { rel: "manifest", href: IS_CONTROL_APP ? "/manifest.control.webmanifest" : "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/icons/cafe-os.svg" },
+      { rel: "apple-touch-icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       {
         rel: "preconnect",
