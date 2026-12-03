@@ -1,16 +1,6 @@
 name: Deploy CAFE OS Control to Cloudflare
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "src/**"
-      - "public/**"
-      - "wrangler.jsonc"
-      - "package.json"
-      - "bun.lock"
-      - ".github/workflows/deploy-control-cloudflare.yml"
   workflow_dispatch:
 
 permissions:
