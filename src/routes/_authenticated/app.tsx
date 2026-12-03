@@ -103,7 +103,7 @@ function AppLayout() {
   useEffect(() => {
     if (supportSessionFetched && !supportSessionError && !supportSession && (membership as { support_session_id?: string } | undefined)?.support_session_id) {
       void queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
-      navigate({ to: "/admin", replace: true });
+      window.location.assign(`${CONTROL_APP_URL}/admin`);
     }
   }, [supportSessionFetched, supportSessionError, supportSession, membership, queryClient, user.id, navigate]);
 
