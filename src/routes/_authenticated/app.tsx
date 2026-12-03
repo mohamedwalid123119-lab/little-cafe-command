@@ -14,6 +14,8 @@ import { activeNavItem, NAV_ITEMS } from "@/lib/nav";
 import { hasModule, isFeatureEnabled, type TenantRole } from "@/lib/permissions";
 import { q } from "@/lib/queries";
 
+const CONTROL_APP_URL = "https://cafe-os-control.cafeos.workers.dev";
+
 export const Route = createFileRoute("/_authenticated/app")({
   beforeLoad: async ({ context }) => {
     const memberships = await context.queryClient.ensureQueryData(q.myMemberships(context.user.id));
@@ -93,7 +95,7 @@ function AppLayout() {
     }
     await queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
     await queryClient.invalidateQueries({ queryKey: ["active-support-session", user.id] });
-    navigate({ to: "/admin", replace: true });
+    window.location.assign(`${CONTROL_APP_URL}/admin`);
   }
 
   const membership = memberships[0];
