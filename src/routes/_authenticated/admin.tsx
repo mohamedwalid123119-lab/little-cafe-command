@@ -23,6 +23,7 @@ import { authService } from "@/lib/auth/service";
 type Tenant = {
   id: string; name: string; phone: string | null; city: string | null;
   status: string; created_at: string; admin_suspension_reason?: string | null;
+  is_archived?: boolean; archived_at?: string | null; archive_reason?: string | null;
   first_subscription_at?: string | null;
   latest_subscription?: { id: string; status: string; current_period_start: string | null; current_period_end: string | null; trial_ends_at: string | null; created_at: string; plan_name: string | null } | null;
 };
@@ -193,7 +194,7 @@ function statusText(status: string, ar: boolean) {
   const labels: Record<string, [string, string]> = {
     trial: ["تجريبي", "Trial"], active: ["نشط", "Active"],
     suspended: ["موقوف", "Suspended"], cancelled: ["ملغي", "Cancelled"],
-    trialing: ["فترة تجريبية", "Trial"], past_due: ["متأخر", "Past due"],
+    archived: ["مؤرشف", "Archived"], trialing: ["فترة تجريبية", "Trial"], past_due: ["متأخر", "Past due"],
     paused: ["متوقف مؤقتًا", "Paused"], expired: ["منتهي", "Expired"],
   };
   return labels[status]?.[ar ? 0 : 1] ?? status;
@@ -255,6 +256,7 @@ function PlatformAdminPage() {
   const [successMessage, setSuccessMessage] = useState("");
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState("20");
+  const [archiveReason, setArchiveReason] = useState("");
   const [analyticsData, setAnalyticsData] = useState<PlatformAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState("");
@@ -839,6 +841,28 @@ function PlatformAdminPage() {
     await loadTenantMembers(selectedTenant.id);
   }
 
+  async function archiveTenant(archive: boolean) {
+    if (!selectedTenant || !isPlatformAdmin) return;
+    if (archiveReason.trim().length < 5) {
+      setErrorMessage(tr("اكتب سبب الأرشفة أو الاستعادة (5 أحرف على الأقل).", "Enter an archive/restore reason (at least 5 characters)."));
+      return;
+    }
+    const confirmed = window.confirm(archive
+      ? tr("سيتم إخفاء الكافيه من التشغيل العادي مع الاحتفاظ بكل بياناته. هل تريد المتابعة؟", "This cafe will be hidden from normal operations while all data is retained. Continue?")
+      : tr("سيتم استعادة الكافيه من الأرشيف. هل تريد المتابعة؟", "Restore this cafe from the archive?"));
+    if (!confirmed) return;
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { error } = await supabase.rpc("platform_admin_archive_tenant", {
+      _tenant_id: selectedTenant.id, _archive: archive, _reason: archiveReason.trim(),
+    });
+    setSaving(false);
+    if (error) { setErrorMessage(error.message); return; }
+    setSelectedTenant({ ...selectedTenant, is_archived: archive, archived_at: archive ? new Date().toISOString() : null, archive_reason: archive ? archiveReason.trim() : null });
+    setArchiveReason("");
+    setSuccessMessage(archive ? tr("تمت أرشفة الكافيه دون حذف بياناته.", "Cafe archived; no data was deleted.") : tr("تمت استعادة الكافيه.", "Cafe restored."));
+    await Promise.all([loadTenantDirectory(directoryPage), loadDashboard()]);
+  }
+
   async function startSupportSession(destination: "app" | "settings" = "app") {
     if (!selectedTenant || supportReason.trim().length < 5) return;
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
@@ -1093,7 +1117,7 @@ function PlatformAdminPage() {
               <CardContent className="p-4">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <div className="relative min-w-0 flex-1"><Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr("ابحث بالاسم أو الهاتف أو المدينة...", "Search name, phone or city...")} className="ps-9" /></div>
-                  <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="all">{tr("كل الحالات", "All statuses")}</option><option value="active">{statusText("active", ar)}</option><option value="trial">{statusText("trial", ar)}</option><option value="suspended">{statusText("suspended", ar)}</option><option value="cancelled">{statusText("cancelled", ar)}</option></select></div>
+                  <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="all">{tr("كل الحالات", "All statuses")}</option><option value="active">{statusText("active", ar)}</option><option value="trial">{statusText("trial", ar)}</option><option value="suspended">{statusText("suspended", ar)}</option><option value="cancelled">{statusText("cancelled", ar)}</option>{isPlatformAdmin && <option value="archived">{statusText("archived", ar)}</option>}</select></div>
                 </div>
               </CardContent>
             </Card>
@@ -1103,6 +1127,20 @@ function PlatformAdminPage() {
                   <div><CardTitle>{selectedTenant.name}</CardTitle><CardDescription>{tr("ملف الكافيه", "Cafe profile")} · {selectedTenant.id}</CardDescription></div>
                   <Button variant="ghost" size="sm" onClick={() => setSelectedTenant(null)}>{tr("إغلاق", "Close")}</Button>
                 </CardHeader>
+                {isPlatformAdmin && <CardContent className="border-t space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={selectedTenant.is_archived ? "secondary" : "default"}>{selectedTenant.is_archived ? tr("مؤرشف", "Archived") : tr("نشط في الدليل", "Visible in directory")}</Badge>
+                    {selectedTenant.is_archived && selectedTenant.archived_at && <span className="text-xs text-muted-foreground">{tr("تاريخ الأرشفة:", "Archived:")} {dateLabel(selectedTenant.archived_at, locale)}</span>}
+                    {selectedTenant.is_archived && selectedTenant.archive_reason && <span className="text-xs text-muted-foreground">{tr("السبب:", "Reason:")} {selectedTenant.archive_reason}</span>}
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input value={archiveReason} onChange={e=>setArchiveReason(e.target.value)} placeholder={tr("سبب الأرشفة أو الاستعادة (إلزامي)", "Archive or restore reason (required)")} />
+                    {selectedTenant.is_archived
+                      ? <Button type="button" variant="outline" onClick={()=>void archiveTenant(false)} disabled={saving || archiveReason.trim().length<5}>{tr("استعادة الكافيه", "Restore cafe")}</Button>
+                      : <Button type="button" variant="destructive" onClick={()=>void archiveTenant(true)} disabled={saving || archiveReason.trim().length<5}>{tr("أرشفة الكافيه", "Archive cafe")}</Button>}
+                  </div>
+                  <p className="text-xs text-muted-foreground">{tr("الأرشفة لا تحذف بيانات المبيعات أو المخزون أو الفواتير؛ ويمكن استعادة الكافيه لاحقًا. كل إجراء يُسجل في سجل الإدارة.", "Archiving does not delete sales, inventory or billing data. The cafe can be restored later. Every action is recorded in the admin audit log.")}</p>
+                </CardContent>}
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Detail label={tr("الهاتف", "Phone")} value={selectedTenant.phone || "—"} />
                   <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
