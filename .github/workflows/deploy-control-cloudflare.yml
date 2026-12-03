@@ -53,5 +53,5 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 3a958aa7cde9040fa3bf99b57616aa6a
           VITE_SUPABASE_URL: https://xswzbuddfoawsabbhbqu.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_Yv1HhFtR3Zqevwn95ucznw_6G9Ytxt0
         run: bun run deploy:control
