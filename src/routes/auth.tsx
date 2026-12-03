@@ -66,7 +66,7 @@ export const Route = createFileRoute("/auth")({
   }),
   head: () => ({
     meta: [
-      { title: "Little Cafe Command | إدارة كافيهك بذكاء" },
+      { title: IS_CONTROL_APP ? "CAFE OS Control | مركز التحكم" : "Little Cafe Command | إدارة كافيهك بذكاء" },
       {
         name: "description",
         content:
