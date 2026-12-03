@@ -6,6 +6,8 @@ import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 
+const CONTROL_APP_URL = "https://cafe-os-control.cafeos.workers.dev";
+
 export const Route = createFileRoute("/_authenticated/support")({
   validateSearch: (search: Record<string, unknown>) => ({
     session: typeof search.session === "string" ? search.session : "",
@@ -63,7 +65,7 @@ function SupportEntry() {
         <h1 className="text-xl font-bold">دخول تشغيلي إداري</h1>
         <p className="mt-2 text-sm text-muted-foreground">{error || message}</p>
         {error && (
-          <Button className="mt-5" variant="outline" onClick={() => navigate({ to: "/admin" })}>
+          <Button className="mt-5" variant="outline" onClick={() => window.location.assign(`${CONTROL_APP_URL}/admin`)}>
             <ArrowLeft className="me-2 size-4" />العودة إلى السوبر أدمن
           </Button>
         )}
