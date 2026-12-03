@@ -156,7 +156,7 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 };
 
-function PwaInstallButton() {
+function PwaInstallButton({ label = "ثبّت تطبيق CAFE OS" }: { label?: string }) {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
@@ -209,7 +209,7 @@ function PwaInstallButton() {
         >
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 install-cta-shimmer" />
           <Smartphone className="relative z-10 size-5" />
-          <span className="relative z-10">ثبّت تطبيق CAFE OS</span>
+          <span className="relative z-10">{label}</span>
           <ArrowLeft className="relative z-10 size-4" />
         </Button>
         <style>{`
@@ -1435,7 +1435,7 @@ function AuthPage() {
 function ControlLoginPage({ busy, onSubmit }: { busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
   return (
     <main dir="rtl" className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 py-10 text-white">
-      <PwaInstallButton />
+      <PwaInstallButton label="ثبّت تطبيق مركز التحكم" />
       <section className="w-full max-w-md rounded-3xl border border-amber-500/20 bg-[#111114] p-6 shadow-2xl sm:p-8">
         <div className="mb-7 flex items-center gap-3">
           <div className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-400"><ShieldCheck className="size-6" /></div>
