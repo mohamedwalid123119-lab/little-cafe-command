@@ -84,7 +84,7 @@ type SubscriptionDraft = {
   periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
   customPrice: string; reason: string;
 };
-type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "activity" | "team";
+type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "monitoring" | "activity" | "team";
 const PLAN_FEATURES = [
   ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
   ["recipes", "الريسبيات"], ["cost", "التكلفة والأرباح"], ["inventory", "المخزون"],
@@ -429,7 +429,7 @@ function PlatformAdminPage() {
   }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, auditSearch]);
 
   useEffect(() => {
-    if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
+    if (isPlatformAdmin && (tab === "analytics" || tab === "monitoring")) void loadAnalytics();
   }, [isPlatformAdmin, tab, analyticsDays]);
 
   useEffect(() => {
@@ -839,7 +839,7 @@ function PlatformAdminPage() {
     await loadTenantMembers(selectedTenant.id);
   }
 
-  async function startSupportSession() {
+  async function startSupportSession(destination: "app" | "settings" = "app") {
     if (!selectedTenant || supportReason.trim().length < 5) return;
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
     const { data, error } = await supabase.rpc("platform_admin_start_support_session", {
@@ -852,13 +852,10 @@ function PlatformAdminPage() {
       setErrorMessage(error.message);
       return;
     }
-    if (IS_CONTROL_APP) {
-      const supportUrl = new URL("/support", CAFE_APP_ORIGIN);
-      supportUrl.searchParams.set("session", String(data));
-      window.location.assign(supportUrl.toString());
-      return;
-    }
-    navigate({ to: "/support", search: { session: String(data) } });
+    const supportUrl = new URL("/support", IS_CONTROL_APP ? CAFE_APP_ORIGIN : window.location.origin);
+    supportUrl.searchParams.set("session", String(data));
+    supportUrl.searchParams.set("destination", destination);
+    window.location.assign(supportUrl.toString());
   }
 
   async function savePlan() {
@@ -941,6 +938,7 @@ function PlatformAdminPage() {
     { id: "plans", label: "الباقات والأسعار", en: "Plans & pricing", icon: Wallet },
     { id: "commercial", label: "المركز التجاري", en: "Commercial center", icon: CreditCard },
     { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
+    { id: "monitoring", label: "مراقبة التشغيل", en: "Operations monitor", icon: Activity },
     { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
     { id: "team", label: "فريق المنصة", en: "Platform team", icon: ShieldCheck },
   ];
@@ -1211,6 +1209,7 @@ function PlatformAdminPage() {
                     <Input value={supportReason} onChange={e=>setSupportReason(e.target.value)} placeholder={tr("سبب الدخول للدعم (5 أحرف على الأقل)", "Support reason (at least 5 characters)")} className="min-w-0 flex-1" />
                     <select value={supportDuration} onChange={e=>setSupportDuration(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="15">15 {tr("دقيقة", "minutes")}</option><option value="20">20 {tr("دقيقة", "minutes")}</option><option value="30">30 {tr("دقيقة", "minutes")}</option><option value="45">45 {tr("دقيقة", "minutes")}</option><option value="60">60 {tr("دقيقة", "minutes")}</option></select>
                     <Button onClick={()=>void startSupportSession()} disabled={saving || supportReason.trim().length < 5}>{tr("فتح نظام الكافيه", "Open cafe system")}</Button>
+                    {isPlatformAdmin && <Button type="button" variant="outline" onClick={()=>void startSupportSession("settings")} disabled={saving || supportReason.trim().length < 5}>{tr("إدارة الفروع", "Manage branches")}</Button>}
                   </div>
                 </CardContent>
                 {isPlatformAdmin && (
@@ -1536,6 +1535,88 @@ function PlatformAdminPage() {
               </>
             )}
             {!analyticsData && !analyticsLoading && !analyticsError && <Empty text={tr("لا توجد بيانات تحليلات بعد.", "No analytics data yet.")} />}
+          </div>
+        )}
+
+
+        {tab === "monitoring" && isPlatformAdmin && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold">{tr("مراقبة تشغيل المنصة", "Platform operations monitor")}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{tr("فحص اتصال قاعدة البيانات وواجهات الإدارة ومتابعة نشاط الكافيهات.", "Check database/admin API availability and monitor cafe activity.")}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select value={analyticsDays} onChange={e=>setAnalyticsDays(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+                  <option value="7">{tr("آخر 7 أيام", "Last 7 days")}</option>
+                  <option value="30">{tr("آخر 30 يومًا", "Last 30 days")}</option>
+                  <option value="90">{tr("آخر 90 يومًا", "Last 90 days")}</option>
+                  <option value="365">{tr("آخر سنة", "Last year")}</option>
+                </select>
+                <Button variant="outline" size="icon" onClick={()=>void loadAnalytics()} disabled={analyticsLoading} aria-label={tr("إعادة الفحص", "Run health check")}>
+                  <RefreshCw className={analyticsLoading ? "size-4 animate-spin" : "size-4"} />
+                </Button>
+              </div>
+            </div>
+            {analyticsError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{tr("تعذر إكمال فحص قاعدة البيانات وواجهات الإدارة:", "Database/admin API health check failed:")} {analyticsError}</div>}
+            {analyticsLoading && <LoadingLine text={tr("جارٍ فحص الاتصال وتجميع النشاط...", "Checking connectivity and collecting activity...")} />}
+            {analyticsData && !analyticsLoading && (
+              <>
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <Metric
+                    title={tr("اتصال قاعدة البيانات وواجهات الإدارة", "Database & admin API")}
+                    value={analyticsError ? tr("يحتاج فحصًا", "Needs attention") : tr("متصل", "Connected")}
+                    hint={tr("تم تنفيذ طلب تحليلات إداري بنجاح", "Admin analytics request completed successfully")}
+                    icon={<ShieldCheck />}
+                    accent={!analyticsError}
+                    warning={!!analyticsError}
+                  />
+                  <Metric
+                    title={tr("كافيهات بلا طلبات في الفترة", "Cafes with no orders in period")}
+                    value={numberLabel(analyticsData.least_active.filter(row => row.activity_count === 0).length, locale)}
+                    hint={tr("ضمن قائمة أقل الكافيهات نشاطًا", "Within the least-active cafe group")}
+                    icon={<Store />}
+                    warning={analyticsData.least_active.some(row => row.activity_count === 0)}
+                  />
+                  <Metric
+                    title={tr("كافيهات لم تسجل نشاطًا حديثًا", "Cafes without recent activity")}
+                    value={numberLabel(analyticsData.least_active.filter(row => !row.last_activity || Date.now() - new Date(row.last_activity).getTime() > 7 * 86400000).length, locale)}
+                    hint={tr("آخر نشاط أقدم من 7 أيام أو غير مسجل", "Last activity is older than 7 days or unavailable")}
+                    icon={<Activity />}
+                  />
+                  <Metric
+                    title={tr("اشتراكات تحتاج متابعة", "Subscriptions needing attention")}
+                    value={numberLabel(metrics.attention, locale)}
+                    hint={tr("حسب ملخص الاشتراكات في قاعدة البيانات", "Based on database subscription aggregates")}
+                    icon={<CreditCard />}
+                    warning={metrics.attention > 0}
+                  />
+                </section>
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <RankingCard
+                    title={tr("أقل الكافيهات نشاطًا", "Least active cafes")}
+                    rows={analyticsData.least_active}
+                    metric="orders"
+                    locale={locale}
+                    empty={tr("لا توجد بيانات نشاط للفترة.", "No activity data for this period.")}
+                  />
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>{tr("توزيع حالات الطلبات", "Order status breakdown")}</CardTitle>
+                      <CardDescription>{tr("مؤشر تشغيلي للطلبات خلال الفترة المحددة.", "Operational order status indicator for the selected period.")}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-wrap gap-2">
+                      {Object.entries(analyticsData.status_breakdown).map(([status,count])=><Badge key={status} variant="secondary">{status}: {numberLabel(Number(count),locale)}</Badge>)}
+                      {!Object.keys(analyticsData.status_breakdown).length && <Empty text={tr("لا توجد طلبات في الفترة.", "No orders in this period.")} />}
+                    </CardContent>
+                  </Card>
+                </div>
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs text-muted-foreground">
+                  {tr("نطاق الفحص الحالي: اتصال قاعدة البيانات وRPC التحليلات ونشاط الكافيهات وحالات الاشتراك. مراقبة أخطاء تشغيل Worker وسجلات Cloudflare التفصيلية غير موصولة بهذه الشاشة بعد، لذلك لا نعرضها كأنها مفحوصة.", "Current scope: database connectivity, analytics RPC, cafe activity and subscription states. Cloudflare Worker runtime errors and detailed edge logs are not connected to this screen yet, so they are not represented as checked.")}
+                </div>
+              </>
+            )}
+            {!analyticsData && !analyticsLoading && !analyticsError && <Empty text={tr("لا توجد نتيجة فحص بعد. اضغط تحديث لإعادة المحاولة.", "No health-check result yet. Refresh to retry.")} />}
           </div>
         )}
 

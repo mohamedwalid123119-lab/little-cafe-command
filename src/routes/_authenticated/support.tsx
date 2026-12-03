@@ -11,13 +11,14 @@ const CONTROL_APP_URL = "https://cafe-os-control.cafeos.workers.dev";
 export const Route = createFileRoute("/_authenticated/support")({
   validateSearch: (search: Record<string, unknown>) => ({
     session: typeof search.session === "string" ? search.session : "",
+    destination: search.destination === "settings" ? "settings" : "app",
   }),
   component: SupportEntry,
 });
 
 function SupportEntry() {
   const { user } = Route.useRouteContext();
-  const { session } = Route.useSearch();
+  const { session, destination } = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [message, setMessage] = useState("جارٍ التحقق من جلسة التشغيل...");
@@ -51,12 +52,13 @@ function SupportEntry() {
       await queryClient.invalidateQueries({ queryKey: ["my-memberships", user.id] });
       if (!cancelled) {
         setMessage("تم التحقق. جارٍ فتح نظام الكافيه...");
-        navigate({ to: "/app", replace: true });
+        if (destination === "settings") navigate({ to: "/app/settings", replace: true });
+        else navigate({ to: "/app", replace: true });
       }
     }
     void enter();
     return () => { cancelled = true; };
-  }, [session, user.id, queryClient, navigate]);
+  }, [session, destination, user.id, queryClient, navigate]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
