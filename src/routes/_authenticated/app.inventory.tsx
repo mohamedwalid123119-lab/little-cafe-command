@@ -298,6 +298,22 @@ function Inventory({
     },
   });
 
+  const { data: adjustmentRequests = [] } = useQuery({
+    queryKey: ["inventory-adjustment-requests", tenantId, branchId],
+    enabled: Boolean(tenantId && branchId),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("inventory_adjustment_requests")
+        .select("*, ingredient:ingredients(name, base_unit)")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
   const [search, setSearch] = useState("");
   const [selectedIngredient, setSelectedIngredient] = useState("");
   const [amount, setAmount] = useState("");
@@ -485,6 +501,23 @@ function Inventory({
     onError: (error: Error) => {
       setMessage(error.message || t.movementFailed);
     },
+  });
+
+  const reviewAdjustmentMutation = useMutation({
+    mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
+      if (!isApprover) throw new Error(isArabic ? "الاعتماد متاح للمالك أو المدير فقط." : "Only the owner or manager can review requests.");
+      const { error } = await (supabase as any).rpc("review_inventory_adjustment_request", {
+        _request: id,
+        _approve: approve,
+        _review_notes: null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(isArabic ? "تمت مراجعة طلب المخزون." : "Inventory request reviewed.");
+      await invalidateInventory();
+    },
+    onError: (error: Error) => setMessage(error.message),
   });
 
   function openNewIngredient() {
@@ -824,6 +857,36 @@ function Inventory({
               >
                 {movementMutation.isPending ? t.saving : t.recordMovement}
               </button>
+            </section>
+
+            <section className="rounded-xl border bg-card p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold">{isArabic ? "طلبات الهالك والتالف" : "Waste & Damage Requests"}</h2>
+                <span className="text-xs text-muted-foreground">{isArabic ? "لا يتم الخصم قبل الاعتماد" : "No stock deduction before approval"}</span>
+              </div>
+              {adjustmentRequests.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{isArabic ? "لا توجد طلبات مخزون." : "No inventory requests."}</p>
+              ) : (
+                <div className="space-y-2">
+                  {adjustmentRequests.map((request: any) => (
+                    <div key={request.id} className="rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong>{request.ingredient?.name ?? (isArabic ? "صنف" : "Ingredient")}</strong>
+                        <span className="text-xs text-muted-foreground">
+                          {request.status === "pending" ? (isArabic ? "قيد الموافقة" : "Pending") : request.status === "approved" ? (isArabic ? "تمت الموافقة" : "Approved") : (isArabic ? "مرفوض" : "Rejected")}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm">{Number(request.quantity).toLocaleString(locale)} {unitName(request.ingredient?.base_unit ?? "")} · {request.reason}</p>
+                      {request.status === "pending" && isApprover && (
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" disabled={reviewAdjustmentMutation.isPending} onClick={() => reviewAdjustmentMutation.mutate({ id: request.id, approve: true })} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{isArabic ? "موافقة وخصم" : "Approve & Deduct"}</button>
+                          <button type="button" disabled={reviewAdjustmentMutation.isPending} onClick={() => reviewAdjustmentMutation.mutate({ id: request.id, approve: false })} className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50">{isArabic ? "رفض" : "Reject"}</button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="overflow-hidden rounded-xl border bg-card">
