@@ -2,6 +2,10 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS storage;
 
+DO $ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+DO $ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+DO $ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+
 DO $$ BEGIN
   CREATE TYPE public.tenant_role AS ENUM ('owner','manager','cashier','barista','captain','inventory_manager');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
