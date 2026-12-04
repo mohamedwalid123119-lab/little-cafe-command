@@ -170,7 +170,7 @@ BEGIN
         AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 8 THEN
     RAISE EXCEPTION 'Approved stocktake variance was not posted';
   END IF;
-END $;
+END $assert$;
 
 INSERT INTO public.inventory_adjustment_requests (
   tenant_id, branch_id, ingredient_id, request_type, quantity, unit_cost, reason, created_by
@@ -195,7 +195,7 @@ BEGIN
         AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 8 THEN
     RAISE EXCEPTION 'Pending waste request deducted stock before approval';
   END IF;
-END $;
+END $assert$;
 
 SELECT public.review_inventory_adjustment_request(:'adjustment_request_id', true, 'Approved damage');
 
@@ -207,6 +207,6 @@ BEGIN
         AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 7 THEN
     RAISE EXCEPTION 'Approved waste request did not deduct stock';
   END IF;
-END $;
+END $assert$;
 
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;
