@@ -27,6 +27,12 @@ function csvDownload(filename: string, rows: Array<Array<string | number>>) {
   URL.revokeObjectURL(url);
 }
 
+function localDateInput() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset();
+  return new Date(now.getTime() - offset * 60_000).toISOString().slice(0, 10);
+}
+
 function Page() {
   const { user } = Route.useRouteContext();
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
@@ -47,8 +53,8 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const { data: branches = [] } = useQuery({ ...q.branches(tenantId), enabled: Boolean(tenantId) });
   const [tab, setTab] = useState<Tab>("movements");
   const [branch, setBranch] = useState(preferredBranch ?? "all");
-  const [from, setFrom] = useState(() => new Date().toLocaleDateString("en-CA"));
-  const [to, setTo] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [from, setFrom] = useState(() => localDateInput());
+  const [to, setTo] = useState(() => localDateInput());
   const [search, setSearch] = useState("");
   const currency = tenant.currency || "EGP";
   const locale = "ar-EG";
