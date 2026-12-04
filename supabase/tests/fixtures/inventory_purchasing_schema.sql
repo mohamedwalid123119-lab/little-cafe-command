@@ -161,6 +161,12 @@ CREATE TRIGGER trg_create_inventory_cost_layer
 AFTER INSERT ON public.inventory_movements
 FOR EACH ROW EXECUTE FUNCTION public.create_inventory_cost_layer();
 
+CREATE OR REPLACE FUNCTION public.purchase_item_total()
+RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NULL; END $;
+CREATE TRIGGER trg_purchase_item_total
+AFTER INSERT OR UPDATE OR DELETE ON public.purchase_items
+FOR EACH ROW EXECUTE FUNCTION public.purchase_item_total();
+
 CREATE TABLE public.expenses (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id),
