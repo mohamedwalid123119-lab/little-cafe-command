@@ -760,6 +760,61 @@ export function PurchaseInvoicesPanel() {
                   ))}
                 </div>
 
+                {selectedPurchase.status === "received" && (
+                  <div className="mt-5 space-y-3 rounded-lg border p-3">
+                    <h3 className="font-semibold">{t("مرتجع أو استبدال من المورد", "Supplier Return or Exchange")}</h3>
+                    <select value={returnType} onChange={(e) => setReturnType(e.target.value)} className="w-full rounded-lg border bg-background p-3">
+                      <option value="return">{t("مرتجع للمورد", "Return to supplier")}</option>
+                      <option value="exchange">{t("استبدال بصنف آخر", "Exchange for another item")}</option>
+                    </select>
+                    <select value={returnIngredientId} onChange={(e) => setReturnIngredientId(e.target.value)} className="w-full rounded-lg border bg-background p-3">
+                      <option value="">{t("اختار الصنف المرتجع من الفاتورة", "Select returned invoice item")}</option>
+                      {purchaseItems.map((item: any) => <option key={item.id} value={item.ingredient_id}>{item.ingredient?.name ?? item.ingredient_id}</option>)}
+                    </select>
+                    <input type="number" min="0.001" step="0.001" value={returnQuantity} onChange={(e) => setReturnQuantity(e.target.value)} placeholder={t("كمية المرتجع", "Returned quantity")} className="w-full rounded-lg border bg-background p-3" />
+                    {returnType === "exchange" && (
+                      <>
+                        <select value={replacementIngredientId} onChange={(e) => {
+                          const id = e.target.value;
+                          setReplacementIngredientId(id);
+                          const item = ingredients.find((ingredient: any) => ingredient.id === id);
+                          setReplacementUnitCost(String(item?.cost_per_base_unit ?? 0));
+                        }} className="w-full rounded-lg border bg-background p-3">
+                          <option value="">{t("اختار الصنف البديل", "Select replacement item")}</option>
+                          {ingredients.filter((item: any) => item.is_active).map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                        <input type="number" min="0.001" step="0.001" value={replacementQuantity} onChange={(e) => setReplacementQuantity(e.target.value)} placeholder={t("كمية الصنف البديل", "Replacement quantity")} className="w-full rounded-lg border bg-background p-3" />
+                        <input type="number" min="0" step="0.0001" value={replacementUnitCost} onChange={(e) => setReplacementUnitCost(e.target.value)} placeholder={t("تكلفة وحدة الصنف البديل", "Replacement unit cost")} className="w-full rounded-lg border bg-background p-3" />
+                      </>
+                    )}
+                    <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder={t("سبب المرتجع أو الاستبدال", "Return or exchange reason")} className="w-full rounded-lg border bg-background p-3" />
+                    <button type="button" disabled={!isApprover || createSupplierReturnMutation.isPending} onClick={() => createSupplierReturnMutation.mutate()} className="w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
+                      {createSupplierReturnMutation.isPending ? t("جارٍ تسجيل العملية...", "Saving return...") : t("تسجيل المرتجع كمسودة", "Create Return Draft")}
+                    </button>
+                    {supplierReturns.map((entry: any) => (
+                      <div key={entry.id} className="rounded-lg border p-3">
+                        <div className="flex flex-wrap justify-between gap-2 text-sm">
+                          <strong>{entry.operation_type === "exchange" ? t("استبدال", "Exchange") : t("مرتجع", "Return")}</strong>
+                          <span>{entry.status === "draft" ? t("مسودة بانتظار الاعتماد", "Pending approval") : entry.status === "approved" ? t("معتمد", "Approved") : t("مرفوض", "Rejected")}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">{entry.reason}</p>
+                        {entry.status === "approved" && (
+                          <p className="mt-2 text-sm">
+                            {t("رصيد دائن:", "Supplier credit:")} {Number(entry.supplier_credit_amount).toLocaleString(numberLocale)} ·
+                            {t("مستحق للمورد:", "Due to supplier:")} {Number(entry.amount_due_to_supplier).toLocaleString(numberLocale)} {t("ج.م", "EGP")}
+                          </p>
+                        )}
+                        {entry.status === "draft" && isApprover && (
+                          <div className="mt-3 flex gap-2">
+                            <button type="button" disabled={reviewSupplierReturnMutation.isPending} onClick={() => reviewSupplierReturnMutation.mutate({ id: entry.id, approve: true })} className="flex-1 rounded-lg bg-primary p-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{t("اعتماد", "Approve")}</button>
+                            <button type="button" disabled={reviewSupplierReturnMutation.isPending} onClick={() => reviewSupplierReturnMutation.mutate({ id: entry.id, approve: false })} className="flex-1 rounded-lg border p-2 text-sm font-semibold disabled:opacity-50">{t("رفض", "Reject")}</button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {selectedPurchase.status !== "cancelled" && isApprover && (
                   <div className="mt-5 space-y-2 rounded-lg border border-destructive/40 p-3">
                     <h3 className="font-semibold">{t("إلغاء الفاتورة بحركة عكسية", "Cancel Invoice with Reversal")}</h3>
