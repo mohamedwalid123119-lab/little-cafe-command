@@ -1007,3 +1007,311 @@ FOR EACH ROW EXECUTE FUNCTION public.audit_row();
 CREATE TRIGGER trg_audit_inventory_stocktakes
 AFTER INSERT ON public.inventory_stocktakes
 FOR EACH ROW EXECUTE FUNCTION public.audit_row();
+
+
+-- Supplier return and exchange operations retain their own audit records.
+ALTER TABLE public.inventory_movements
+  DROP CONSTRAINT IF EXISTS inventory_movements_movement_type_check;
+ALTER TABLE public.inventory_movements
+  ADD CONSTRAINT inventory_movements_movement_type_check
+  CHECK (
+    movement_type IN ('purchase','sale','waste','adjustment','transfer_in','transfer_out','supplier_return','supplier_exchange')
+    AND (
+      (movement_type IN ('purchase','transfer_in','supplier_exchange') AND quantity > 0)
+      OR (movement_type IN ('sale','waste','transfer_out','supplier_return') AND quantity < 0)
+      OR movement_type = 'adjustment'
+    )
+  );
+
+CREATE TABLE public.supplier_returns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL,
+  supplier_id uuid NOT NULL,
+  purchase_id uuid,
+  operation_type text NOT NULL CHECK (operation_type IN ('return','exchange')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','rejected')),
+  reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 3 AND 500),
+  supplier_reference text,
+  total_return_amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (total_return_amount >= 0),
+  total_replacement_amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (total_replacement_amount >= 0),
+  supplier_credit_amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (supplier_credit_amount >= 0),
+  amount_due_to_supplier numeric(14,2) NOT NULL DEFAULT 0 CHECK (amount_due_to_supplier >= 0),
+  created_by uuid NOT NULL DEFAULT auth.uid(),
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (branch_id, tenant_id) REFERENCES public.branches(id, tenant_id),
+  FOREIGN KEY (supplier_id, tenant_id) REFERENCES public.suppliers(id, tenant_id),
+  FOREIGN KEY (purchase_id, tenant_id) REFERENCES public.purchases(id, tenant_id) ON DELETE RESTRICT,
+  UNIQUE (id, tenant_id)
+);
+CREATE INDEX supplier_returns_tenant_branch_date_idx
+  ON public.supplier_returns(tenant_id, branch_id, created_at DESC);
+
+CREATE TABLE public.supplier_return_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  return_id uuid NOT NULL,
+  ingredient_id uuid NOT NULL,
+  item_type text NOT NULL CHECK (item_type IN ('returned','replacement')),
+  quantity numeric(14,3) NOT NULL CHECK (quantity > 0),
+  unit_cost numeric(14,4) NOT NULL CHECK (unit_cost >= 0),
+  line_total numeric(14,2) GENERATED ALWAYS AS (round(quantity * unit_cost, 2)) STORED,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (return_id, tenant_id) REFERENCES public.supplier_returns(id, tenant_id) ON DELETE RESTRICT,
+  FOREIGN KEY (ingredient_id, tenant_id) REFERENCES public.ingredients(id, tenant_id)
+);
+
+CREATE INDEX supplier_return_items_parent_idx
+  ON public.supplier_return_items(return_id, item_type);
+
+ALTER TABLE public.supplier_returns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.supplier_return_items ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.supplier_returns, public.supplier_return_items FROM PUBLIC, anon;
+GRANT SELECT, INSERT, UPDATE ON public.supplier_returns TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.supplier_return_items TO authenticated;
+GRANT ALL ON public.supplier_returns, public.supplier_return_items TO service_role;
+
+CREATE POLICY supplier_returns_read_inventory
+  ON public.supplier_returns FOR SELECT TO authenticated
+  USING (
+    public.has_module(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.memberships m
+      WHERE m.tenant_id = supplier_returns.tenant_id
+        AND m.user_id = auth.uid()
+        AND m.is_active
+        AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = supplier_returns.branch_id)
+    )
+  );
+CREATE POLICY supplier_returns_insert_inventory
+  ON public.supplier_returns FOR INSERT TO authenticated
+  WITH CHECK (
+    public.can_write(tenant_id, 'inventory')
+    AND created_by = auth.uid()
+    AND status = 'draft'
+    AND EXISTS (
+      SELECT 1 FROM public.memberships m
+      WHERE m.tenant_id = supplier_returns.tenant_id
+        AND m.user_id = auth.uid()
+        AND m.is_active
+        AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = supplier_returns.branch_id)
+    )
+  );
+CREATE POLICY supplier_returns_update_draft
+  ON public.supplier_returns FOR UPDATE TO authenticated
+  USING (
+    public.can_write(tenant_id, 'inventory')
+    AND status = 'draft'
+    AND created_by = auth.uid()
+  )
+  WITH CHECK (
+    public.can_write(tenant_id, 'inventory')
+    AND status = 'draft'
+    AND created_by = auth.uid()
+  );
+
+CREATE POLICY supplier_return_items_read_inventory
+  ON public.supplier_return_items FOR SELECT TO authenticated
+  USING (public.has_module(tenant_id, 'inventory'));
+CREATE POLICY supplier_return_items_insert_draft
+  ON public.supplier_return_items FOR INSERT TO authenticated
+  WITH CHECK (
+    public.can_write(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.supplier_returns r
+      WHERE r.id = supplier_return_items.return_id
+        AND r.tenant_id = supplier_return_items.tenant_id
+        AND r.status = 'draft'
+        AND r.created_by = auth.uid()
+    )
+  );
+CREATE POLICY supplier_return_items_update_draft
+  ON public.supplier_return_items FOR UPDATE TO authenticated
+  USING (
+    public.can_write(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.supplier_returns r
+      WHERE r.id = supplier_return_items.return_id
+        AND r.tenant_id = supplier_return_items.tenant_id
+        AND r.status = 'draft'
+        AND r.created_by = auth.uid()
+    )
+  )
+  WITH CHECK (
+    public.can_write(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.supplier_returns r
+      WHERE r.id = supplier_return_items.return_id
+        AND r.tenant_id = supplier_return_items.tenant_id
+        AND r.status = 'draft'
+        AND r.created_by = auth.uid()
+    )
+  );
+CREATE POLICY supplier_return_items_delete_draft
+  ON public.supplier_return_items FOR DELETE TO authenticated
+  USING (
+    public.can_write(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.supplier_returns r
+      WHERE r.id = supplier_return_items.return_id
+        AND r.tenant_id = supplier_return_items.tenant_id
+        AND r.status = 'draft'
+        AND r.created_by = auth.uid()
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public.review_supplier_return(
+  _return uuid,
+  _approve boolean,
+  _review_notes text DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_return public.supplier_returns%ROWTYPE;
+  v_role text;
+  v_return_total numeric(14,2);
+  v_replacement_total numeric(14,2);
+  v_item record;
+  v_available numeric(14,3);
+BEGIN
+  SELECT * INTO v_return
+  FROM public.supplier_returns
+  WHERE id = _return
+  FOR UPDATE;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'عملية المرتجع غير موجودة'; END IF;
+
+  SELECT m.role INTO v_role
+  FROM public.memberships m
+  WHERE m.tenant_id = v_return.tenant_id
+    AND m.user_id = auth.uid()
+    AND m.is_active
+    AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = v_return.branch_id)
+  LIMIT 1;
+
+  IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
+    RAISE EXCEPTION 'اعتماد مرتجعات المورد متاح للمالك أو المدير فقط';
+  END IF;
+  IF v_return.status <> 'draft' THEN
+    RAISE EXCEPTION 'تمت مراجعة العملية بالفعل';
+  END IF;
+
+  IF NOT _approve THEN
+    UPDATE public.supplier_returns
+    SET status = 'rejected', reviewed_by = auth.uid(),
+        reviewed_at = now(), review_notes = NULLIF(btrim(_review_notes), '')
+    WHERE id = _return;
+    RETURN;
+  END IF;
+
+  SELECT
+    COALESCE(sum(line_total) FILTER (WHERE item_type = 'returned'), 0),
+    COALESCE(sum(line_total) FILTER (WHERE item_type = 'replacement'), 0)
+  INTO v_return_total, v_replacement_total
+  FROM public.supplier_return_items
+  WHERE return_id = _return AND tenant_id = v_return.tenant_id;
+
+  IF v_return_total <= 0 THEN RAISE EXCEPTION 'أضف صنفًا مرتجعًا واحدًا على الأقل'; END IF;
+  IF v_return.operation_type = 'exchange' AND v_replacement_total <= 0 THEN
+    RAISE EXCEPTION 'أضف الصنف البديل للاستبدال';
+  END IF;
+  IF v_return.operation_type = 'return' AND v_replacement_total > 0 THEN
+    RAISE EXCEPTION 'لا يمكن إضافة أصناف بديلة إلى عملية مرتجع نقدي';
+  END IF;
+
+  FOR v_item IN
+    SELECT ingredient_id, quantity, unit_cost
+    FROM public.supplier_return_items
+    WHERE return_id = _return
+      AND tenant_id = v_return.tenant_id
+      AND item_type = 'returned'
+  LOOP
+    SELECT COALESCE(s.quantity, 0) INTO v_available
+    FROM public.v_ingredient_stock s
+    WHERE s.tenant_id = v_return.tenant_id
+      AND s.branch_id = v_return.branch_id
+      AND s.ingredient_id = v_item.ingredient_id;
+
+    IF COALESCE(v_available, 0) < v_item.quantity THEN
+      RAISE EXCEPTION 'الرصيد لا يكفي لإرجاع الصنف % للمورد', v_item.ingredient_id;
+    END IF;
+
+    INSERT INTO public.inventory_movements (
+      tenant_id, branch_id, ingredient_id, movement_type,
+      quantity, unit_cost, reference_id, notes, created_by
+    )
+    VALUES (
+      v_return.tenant_id, v_return.branch_id, v_item.ingredient_id, 'supplier_return',
+      -v_item.quantity, v_item.unit_cost, v_return.id,
+      'مرتجع مورد: ' || v_return.reason, auth.uid()
+    );
+  END LOOP;
+
+  FOR v_item IN
+    SELECT ingredient_id, quantity, unit_cost
+    FROM public.supplier_return_items
+    WHERE return_id = _return
+      AND tenant_id = v_return.tenant_id
+      AND item_type = 'replacement'
+  LOOP
+    INSERT INTO public.inventory_movements (
+      tenant_id, branch_id, ingredient_id, movement_type,
+      quantity, unit_cost, reference_id, notes, created_by
+    )
+    VALUES (
+      v_return.tenant_id, v_return.branch_id, v_item.ingredient_id, 'supplier_exchange',
+      v_item.quantity, v_item.unit_cost, v_return.id,
+      'صنف بديل من المورد: ' || v_return.reason, auth.uid()
+    );
+  END LOOP;
+
+  IF v_return_total > 0 THEN
+    INSERT INTO public.expenses (
+      tenant_id, branch_id, category, description, amount, spent_at, created_by
+    )
+    VALUES (
+      v_return.tenant_id, v_return.branch_id, 'مرتجع مشتريات',
+      'مرتجع للمورد: ' || v_return.reason, -v_return_total,
+      (now() AT TIME ZONE 'Africa/Cairo')::date, auth.uid()
+    );
+  END IF;
+
+  IF v_replacement_total > 0 THEN
+    INSERT INTO public.expenses (
+      tenant_id, branch_id, category, description, amount, spent_at, created_by
+    )
+    VALUES (
+      v_return.tenant_id, v_return.branch_id, 'استبدال مشتريات',
+      'أصناف بديلة من المورد: ' || v_return.reason, v_replacement_total,
+      (now() AT TIME ZONE 'Africa/Cairo')::date, auth.uid()
+    );
+  END IF;
+
+  UPDATE public.supplier_returns
+  SET status = 'approved',
+      total_return_amount = v_return_total,
+      total_replacement_amount = v_replacement_total,
+      supplier_credit_amount = greatest(v_return_total - v_replacement_total, 0),
+      amount_due_to_supplier = greatest(v_replacement_total - v_return_total, 0),
+      reviewed_by = auth.uid(),
+      reviewed_at = now(),
+      review_notes = NULLIF(btrim(_review_notes), '')
+  WHERE id = _return;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.review_supplier_return(uuid, boolean, text)
+FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.review_supplier_return(uuid, boolean, text)
+TO authenticated;
+
+CREATE TRIGGER trg_audit_supplier_returns
+AFTER INSERT ON public.supplier_returns
+FOR EACH ROW EXECUTE FUNCTION public.audit_row();
