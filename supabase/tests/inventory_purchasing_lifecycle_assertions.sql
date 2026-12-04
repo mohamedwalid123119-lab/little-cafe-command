@@ -98,7 +98,7 @@ BEGIN
   IF (SELECT supplier_credit_amount FROM public.purchases WHERE id = '70000000-0000-0000-0000-000000000001') <> 10 THEN
     RAISE EXCEPTION 'Paid amount was not preserved as supplier credit on cancellation';
   END IF;
-  IF (SELECT count(*) FROM public.inventory_movements WHERE reference_id = '70000000-0000-0000-0000-000000000001' AND movement_type = 'adjustment' AND quantity = 10) <> 1 THEN
+  IF (SELECT count(*) FROM public.inventory_movements WHERE reference_id = '70000000-0000-0000-0000-000000000001' AND movement_type = 'adjustment' AND quantity = -10) <> 1 THEN
     RAISE EXCEPTION 'Invoice cancellation did not reverse the received stock';
   END IF;
   IF (SELECT sum(amount) FROM public.expenses WHERE tenant_id = '10000000-0000-0000-0000-000000000001') <> 0 THEN
