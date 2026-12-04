@@ -241,6 +241,7 @@ function Page() {
     <Inventory
       tenantId={membership.tenant_id}
       assignedBranch={membership.branch_id ?? ""}
+      role={membership.role}
       isArabic={isArabic}
     />
   );
@@ -249,14 +250,17 @@ function Page() {
 function Inventory({
   tenantId,
   assignedBranch,
+  role,
   isArabic,
 }: {
   tenantId: string;
   assignedBranch: string;
+  role: string;
   isArabic: boolean;
 }) {
   const t = isArabic ? categories.ar : categories.en;
   const locale = isArabic ? "ar-EG" : "en-US";
+  const isApprover = role === "owner" || role === "manager";
   const queryClient = useQueryClient();
 
   const { data: ingredients = [], isLoading: ingredientsLoading } = useQuery({
@@ -334,6 +338,7 @@ function Inventory({
       queryClient.invalidateQueries({ queryKey: ["inventory-stock", tenantId] }),
       queryClient.invalidateQueries({ queryKey: ["costing", tenantId] }),
       queryClient.invalidateQueries({ queryKey: ["recent-price-changes", tenantId] }),
+      queryClient.invalidateQueries({ queryKey: ["inventory-adjustment-requests", tenantId, branchId] }),
       queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
     ]);
   };
@@ -436,25 +441,43 @@ function Inventory({
         throw new Error(t.insufficient);
       }
 
-      const { data, error } = await supabase
-        .from("inventory_movements")
-        .insert({
-          tenant_id: tenantId,
-          branch_id: branchId,
-          ingredient_id: selected.id,
-          movement_type: "adjustment",
-          quantity: direction === "add" ? value : -value,
-          unit_cost: Number(selected.cost_per_base_unit ?? 0),
-          notes: note.trim() || t.defaultNote,
-        })
-        .select("id")
-        .single();
-
-      if (error) throw error;
-      if (!data) throw new Error(t.movementNotConfirmed);
+      if (direction === "remove") {
+        if (note.trim().length < 3) throw new Error(isArabic ? "اكتب سبب الهالك أو التالف (3 أحرف على الأقل)." : "Enter a waste/damage reason (at least 3 characters).");
+        const { data, error } = await (supabase as any)
+          .from("inventory_adjustment_requests")
+          .insert({
+            tenant_id: tenantId,
+            branch_id: branchId,
+            ingredient_id: selected.id,
+            request_type: "waste",
+            quantity: value,
+            unit_cost: Number(selected.cost_per_base_unit ?? 0),
+            reason: note.trim(),
+          })
+          .select("id")
+          .single();
+        if (error) throw error;
+        if (!data) throw new Error(t.movementNotConfirmed);
+      } else {
+        const { data, error } = await supabase
+          .from("inventory_movements")
+          .insert({
+            tenant_id: tenantId,
+            branch_id: branchId,
+            ingredient_id: selected.id,
+            movement_type: "adjustment",
+            quantity: value,
+            unit_cost: Number(selected.cost_per_base_unit ?? 0),
+            notes: note.trim() || t.defaultNote,
+          })
+          .select("id")
+          .single();
+        if (error) throw error;
+        if (!data) throw new Error(t.movementNotConfirmed);
+      }
     },
     onSuccess: async () => {
-      setMessage(t.movementSaved);
+      setMessage(direction === "remove" ? (isArabic ? "تم إرسال طلب الهالك/التالف للموافقة. لم يتم خصم الكمية بعد." : "Waste/damage request sent for approval. Stock has not been deducted yet.") : t.movementSaved);
       setAmount("");
       setNote("");
       await invalidateInventory();
