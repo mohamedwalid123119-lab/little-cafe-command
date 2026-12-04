@@ -656,12 +656,18 @@ export function PurchaseInvoicesPanel() {
 
                 <div className="mt-4 space-y-3 rounded-lg border p-3">
                   <h3 className="font-semibold">{t("صور ومستندات الفاتورة", "Invoice Photos & Documents")}</h3>
-                  <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setAttachmentFiles(Array.from(e.target.files ?? []))} className="w-full text-sm" />
+                  <label className="block text-sm font-medium">{t("التصوير بالكاميرا", "Take a photo")}</label>
+                  <input type="file" accept="image/*" capture="environment" onChange={(e) => setAttachmentFiles((current) => [...current, ...Array.from(e.target.files ?? [])])} className="w-full text-sm" />
+                  <label className="block text-sm font-medium">{t("رفع من المعرض أو الملفات (متعدد)", "Upload from gallery or files (multiple)")}</label>
+                  <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setAttachmentFiles((current) => [...current, ...Array.from(e.target.files ?? [])])} className="w-full text-sm" />
                   <button type="button" disabled={!attachmentFiles.length || attachmentMutation.isPending} onClick={() => attachmentMutation.mutate()} className="w-full rounded-lg border p-3 font-semibold disabled:opacity-50">
                     {attachmentMutation.isPending ? t("جارٍ رفع الملفات...", "Uploading...") : t("إرفاق الصور والملفات", "Attach photos and files")}
                   </button>
                   {purchaseAttachments.map((file: any) => (
                     <a key={file.id} href={file.signedUrl} target="_blank" rel="noreferrer" className="block rounded-lg bg-muted p-3 text-sm underline">
+                      {file.content_type?.startsWith("image/") ? (
+                        <img src={file.signedUrl} alt={file.file_name} className="mb-2 max-h-48 w-full rounded-lg object-contain" />
+                      ) : null}
                       {file.file_name}
                     </a>
                   ))}
