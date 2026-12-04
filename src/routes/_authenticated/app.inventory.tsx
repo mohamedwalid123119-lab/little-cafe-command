@@ -662,7 +662,23 @@ function Inventory({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="أقسام المخزون">
+          {[
+            ["#inventory-overview", "الرئيسية"],
+            ["#inventory-items", "الأصناف"],
+            ["#inventory-receiving", "الاستلام"],
+            ["#inventory-movements", "الحركات"],
+            ["#inventory-stocktake", "الجرد"],
+            ["#inventory-waste", "الهالك والتالف"],
+            ["/app/inventory-reports", "التقارير"],
+          ].map(([href, label]) => href.startsWith("#") ? (
+            <a key={href} href={href} className="shrink-0 rounded-lg border bg-card px-3 py-2 text-sm font-semibold">{label}</a>
+          ) : (
+            <a key={href} href={href} className="shrink-0 rounded-lg border bg-card px-3 py-2 text-sm font-semibold">{label}</a>
+          ))}
+        </nav>
+
+        <div id="inventory-overview" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border bg-card p-4">
             <p className="text-sm text-muted-foreground">{t.active}</p>
             <p className="mt-2 text-2xl font-bold">{totalIngredients}</p>
@@ -868,7 +884,7 @@ function Inventory({
             )}
 
             <section className="rounded-xl border bg-card p-4">
-              <h2 className="mb-4 text-lg font-bold">{t.movement}</h2>
+              <h2 id="inventory-movements" className="mb-4 scroll-mt-20 text-lg font-bold">{t.movement}</h2>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                   <label className={labelClass}>{t.ingredient}</label>
@@ -949,7 +965,7 @@ function Inventory({
 
             <section className="rounded-xl border bg-card p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-bold">{isArabic ? "الجرد ومراجعة الفروقات" : "Stocktaking & Variances"}</h2>
+                <h2 id="inventory-stocktake" className="scroll-mt-20 text-lg font-bold">{isArabic ? "الجرد ومراجعة الفروقات" : "Stocktaking & Variances"}</h2>
                 <span className="text-xs text-muted-foreground">{isArabic ? "جرد شامل أو لصنف محدد" : "All items or one selected item"}</span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1007,7 +1023,7 @@ function Inventory({
 
             <section className="rounded-xl border bg-card p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-bold">{isArabic ? "طلبات الهالك والتالف" : "Waste & Damage Requests"}</h2>
+                <h2 id="inventory-waste" className="scroll-mt-20 text-lg font-bold">{isArabic ? "طلبات الهالك والتالف" : "Waste & Damage Requests"}</h2>
                 <span className="text-xs text-muted-foreground">{isArabic ? "لا يتم الخصم قبل الاعتماد" : "No stock deduction before approval"}</span>
               </div>
               {adjustmentRequests.length === 0 ? (
@@ -1037,7 +1053,7 @@ function Inventory({
 
             <section className="overflow-hidden rounded-xl border bg-card">
               <div className="border-b p-4">
-                <h2 className="text-lg font-bold">{t.balances}</h2>
+                <h2 id="inventory-items" className="scroll-mt-20 text-lg font-bold">{t.balances}</h2>
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -1134,7 +1150,7 @@ function Inventory({
             </section>
           </>
         )}
-        <details className="overflow-hidden rounded-xl border bg-card">
+        <details id="inventory-receiving" className="scroll-mt-20 overflow-hidden rounded-xl border bg-card">
           <summary className="cursor-pointer px-4 py-3 font-semibold">فواتير الشراء</summary>
           <div className="border-t p-4">
             <PurchaseInvoicesPanel />
