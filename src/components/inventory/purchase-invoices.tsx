@@ -78,6 +78,7 @@ export function PurchaseInvoicesPanel() {
   const [unit, setUnit] = useState("kg");
   const [totalPrice, setTotalPrice] = useState("");
   const [message, setMessage] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
 
   const selectedPurchase = purchases.find((p) => p.id === selectedPurchaseId);
 
@@ -135,6 +136,7 @@ export function PurchaseInvoicesPanel() {
           branch_id: branchId,
           supplier_id: supplierId || null,
           reference_number: reference.trim() || null,
+          invoice_date: invoiceDate,
           notes: notes.trim() || null,
           status: "draft",
         })
@@ -148,6 +150,7 @@ export function PurchaseInvoicesPanel() {
       setSelectedPurchaseId(id);
       setReference("");
       setNotes("");
+      setInvoiceDate(new Date().toISOString().slice(0, 10));
       setMessage(t("تم إنشاء الفاتورة. أضف الخامات إليها.", "Invoice created. Add ingredients to it."));
       await queryClient.invalidateQueries({ queryKey: ["purchases", tenantId] });
     },
@@ -287,6 +290,10 @@ export function PurchaseInvoicesPanel() {
               </select>
             </div>
             <div>
+              <label className="mb-2 block text-sm font-medium">{t("تاريخ الفاتورة", "Invoice Date")}</label>
+              <input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className="w-full rounded-lg border bg-background p-3" />
+            </div>
+            <div>
               <label className="mb-2 block text-sm font-medium">{t("رقم الفاتورة", "Invoice Number")}</label>
               <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t("رقم فاتورة المورد", "Supplier invoice number")} className="w-full rounded-lg border bg-background p-3" />
             </div>
@@ -424,14 +431,14 @@ export function PurchaseInvoicesPanel() {
                 {selectedPurchase.status === "draft" && (
                   <button type="button" disabled={purchaseItems.length === 0 || receiveMutation.isPending} onClick={() => {
                     if (window.confirm(t(
-                      "تأكيد استلام الفاتورة؟ سيتم إضافة الكميات للمخزون ولا يمكن تعديل الفاتورة بعدها.",
-                      "Confirm receiving this invoice? Quantities will be added to inventory and the invoice can no longer be edited.",
+                      "حفظ الفاتورة الآن؟ سيتم إضافة الكميات للمخزون وتسجيل قيمة الفاتورة كاملة في المصروفات. لن يمكن تعديلها بعد الحفظ.",
+                      "Save this invoice now? Stock will increase and the full invoice value will be recorded in Expenses. It cannot be edited afterward.",
                     ))) {
                       setMessage("");
                       receiveMutation.mutate();
                     }
                   }} className="mt-4 w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
-                    {receiveMutation.isPending ? t("جارٍ الاستلام...", "Receiving...") : t("تأكيد استلام الفاتورة", "Confirm Invoice Receipt")}
+                    {receiveMutation.isPending ? t("جارٍ الحفظ...", "Saving...") : t("حفظ الفاتورة وإضافة المخزون", "Save Invoice & Post Stock")}
                   </button>
                 )}
               </>
