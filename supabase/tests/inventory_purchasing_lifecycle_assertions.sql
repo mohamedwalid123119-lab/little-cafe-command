@@ -4,6 +4,8 @@ INSERT INTO public.tenants (id, status)
 VALUES ('10000000-0000-0000-0000-000000000001', 'active');
 INSERT INTO public.branches (id, tenant_id)
 VALUES ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001');
+INSERT INTO public.branches (id, tenant_id)
+VALUES ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001');
 INSERT INTO public.suppliers (id, tenant_id, name)
 VALUES ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Test Supplier');
 INSERT INTO public.memberships (tenant_id, user_id, role, is_active)
@@ -66,6 +68,77 @@ BEGIN
     RAISE EXCEPTION 'Full invoice amount was not recorded in Expenses';
   END IF;
 END $$;
+
+
+-- Shared-warehouse regression: stock received at branch 1 is available to
+-- sales at branch 2, and the negative-stock guard checks the cafe-wide pool.
+INSERT INTO public.inventory_movements (
+  tenant_id, branch_id, ingredient_id, movement_type,
+  quantity, unit_cost, notes, created_by
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000002',
+  'purchase', 10, 0.08, 'Shared warehouse receipt', auth.uid()
+);
+
+DO $shared_stock_guard$
+BEGIN
+  BEGIN
+    INSERT INTO public.inventory_movements (
+      tenant_id, branch_id, ingredient_id, movement_type,
+      quantity, unit_cost, notes, created_by
+    )
+    VALUES (
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000002',
+      '50000000-0000-0000-0000-000000000002',
+      'sale', -11, 0.08, 'Must be blocked across branches', auth.uid()
+    );
+    RAISE EXCEPTION 'Expected cafe-wide negative stock guard to reject sale';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'Expected cafe-wide negative stock guard to reject sale' THEN
+      RAISE;
+    END IF;
+  END;
+END
+$shared_stock_guard$;
+
+INSERT INTO public.inventory_movements (
+  tenant_id, branch_id, ingredient_id, movement_type,
+  quantity, unit_cost, notes, created_by
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002',
+  '50000000-0000-0000-0000-000000000002',
+  'sale', -2, 0.08, 'Cross-branch sale from shared warehouse', auth.uid()
+);
+
+DO $shared_stock_assert$
+BEGIN
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND branch_id = '20000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 8
+     OR
+     (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND branch_id = '20000000-0000-0000-0000-000000000002'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 8 THEN
+    RAISE EXCEPTION 'Both branches must report the same cafe-wide inventory balance';
+  END IF;
+  IF (SELECT COALESCE(SUM(quantity), 0)
+      FROM public.inventory_cost_allocations
+      WHERE movement_id = (
+        SELECT id FROM public.inventory_movements
+        WHERE notes = 'Cross-branch sale from shared warehouse'
+      )) <> 2 THEN
+    RAISE EXCEPTION 'Cross-branch sale did not consume shared FIFO layers';
+  END IF;
+END
+$shared_stock_assert$;
 
 INSERT INTO public.purchase_payments (
   tenant_id, purchase_id, branch_id, amount, source_type, payment_method, cash_session_id
