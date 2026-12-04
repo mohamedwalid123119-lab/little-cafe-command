@@ -427,7 +427,8 @@ function AuthPage() {
       dir="rtl"
       className="min-h-screen overflow-hidden bg-background text-foreground"
     >
-      <PwaInstallButton />\n      {/* HEADER */}
+      <PwaInstallButton />
+      {/* HEADER */}
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-4 md:px-8">
           <Link
