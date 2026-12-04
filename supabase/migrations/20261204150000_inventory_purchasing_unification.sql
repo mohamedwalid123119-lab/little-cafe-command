@@ -345,6 +345,16 @@ BEGIN
       IF char_length(btrim(COALESCE(NEW.cancellation_reason,''))) < 3 THEN
         RAISE EXCEPTION 'اكتب سبب إلغاء الفاتورة';
       END IF;
+      IF OLD.status = 'received' AND EXISTS (
+        SELECT 1
+        FROM public.inventory_movements m
+        JOIN public.inventory_cost_layers l ON l.source_movement_id = m.id
+        WHERE m.reference_id = OLD.id
+          AND m.movement_type = 'purchase'
+          AND l.remaining_quantity < l.original_quantity
+      ) THEN
+        RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة بعد استهلاك جزء من دفعتها؛ استخدم مرتجع المورد لتسوية الكمية المتبقية';
+      END IF;
       IF OLD.status = 'received' AND OLD.paid_amount > 0 THEN
         NEW.supplier_credit_amount := OLD.paid_amount;
       END IF;
@@ -490,17 +500,33 @@ BEGIN
     );
   ELSIF NEW.status = 'cancelled' AND OLD.status = 'received' THEN
     FOR v_item IN
-      SELECT ingredient_id, quantity, unit_cost
-      FROM public.purchase_items
-      WHERE purchase_id = NEW.id AND tenant_id = NEW.tenant_id
+      SELECT
+        pi.ingredient_id,
+        pi.quantity,
+        pi.unit_cost,
+        l.id AS cost_layer_id
+      FROM public.purchase_items pi
+      JOIN public.inventory_movements m
+        ON m.reference_id = NEW.id
+       AND m.ingredient_id = pi.ingredient_id
+       AND m.movement_type = 'purchase'
+      JOIN public.inventory_cost_layers l
+        ON l.source_movement_id = m.id
+      WHERE pi.purchase_id = NEW.id
+        AND pi.tenant_id = NEW.tenant_id
+      FOR UPDATE OF l
     LOOP
+      UPDATE public.inventory_cost_layers
+      SET remaining_quantity = 0
+      WHERE id = v_item.cost_layer_id;
+
       INSERT INTO public.inventory_movements (
         tenant_id, branch_id, ingredient_id, movement_type, quantity,
         unit_cost, reference_id, notes, created_by
       )
       VALUES (
         NEW.tenant_id, NEW.branch_id, v_item.ingredient_id, 'adjustment',
-        v_item.quantity, v_item.unit_cost, NEW.id,
+        -v_item.quantity, v_item.unit_cost, NEW.id,
         'عكس مخزون بسبب إلغاء فاتورة شراء: ' || NEW.cancellation_reason,
         auth.uid()
       );
@@ -532,6 +558,18 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+
+-- Invoice cancellation removes only its own untouched FIFO layer; it must not
+-- consume an older unrelated layer through the generic FIFO trigger.
+DROP TRIGGER IF EXISTS trg_consume_inventory_cost_layers ON public.inventory_movements;
+CREATE TRIGGER trg_consume_inventory_cost_layers
+AFTER INSERT ON public.inventory_movements
+FOR EACH ROW
+WHEN (
+  NEW.quantity < 0
+  AND COALESCE(NEW.notes, '') NOT LIKE 'عكس مخزون بسبب إلغاء فاتورة شراء%'
+)
+EXECUTE FUNCTION public.consume_inventory_cost_layers();
 
 -- Existing trigger name is retained so deployments replace, rather than duplicate, it.
 DROP TRIGGER IF EXISTS trg_purchase_after_receive ON public.purchases;
