@@ -30,8 +30,6 @@ CREATE TABLE public.suppliers (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.tenants(id),
   name text NOT NULL,
-  is_active boolean NOT NULL DEFAULT true,
-  cost_per_base_unit numeric(14,4) NOT NULL DEFAULT 0,
   UNIQUE (id, tenant_id)
 );
 CREATE TABLE public.memberships (
@@ -58,6 +56,8 @@ CREATE TABLE public.ingredients (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.tenants(id),
   name text NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  cost_per_base_unit numeric(14,4) NOT NULL DEFAULT 0,
   UNIQUE (id, tenant_id)
 );
 CREATE TABLE public.cash_sessions (
