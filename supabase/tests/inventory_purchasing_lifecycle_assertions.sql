@@ -130,4 +130,81 @@ BEGIN
   END;
 END $$;
 
+-- A separate ingredient verifies that stocktaking and pending waste approvals
+-- create auditable adjustments without touching the purchase being cancelled.
+INSERT INTO public.inventory_movements (
+  tenant_id, branch_id, ingredient_id, movement_type, quantity, unit_cost, notes, created_by
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000002',
+  'purchase',
+  10,
+  0.08,
+  'Opening stock for stocktake test',
+  auth.uid()
+);
+
+SELECT public.create_inventory_stocktake(
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000002',
+  'Cycle count test'
+) AS stocktake_id \\gset
+
+UPDATE public.inventory_stocktake_items
+SET counted_quantity = 8
+WHERE stocktake_id = :'stocktake_id';
+
+SELECT public.submit_inventory_stocktake(:'stocktake_id');
+SELECT public.review_inventory_stocktake(:'stocktake_id', true, 'Count verified');
+
+DO $
+BEGIN
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND branch_id = '20000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 8 THEN
+    RAISE EXCEPTION 'Approved stocktake variance was not posted';
+  END IF;
+END $;
+
+INSERT INTO public.inventory_adjustment_requests (
+  tenant_id, branch_id, ingredient_id, request_type, quantity, unit_cost, reason, created_by
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000002',
+  'damage',
+  1,
+  0.08,
+  'Damaged packaging test',
+  auth.uid()
+)
+RETURNING id AS adjustment_request_id \\gset
+
+DO $
+BEGIN
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND branch_id = '20000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 8 THEN
+    RAISE EXCEPTION 'Pending waste request deducted stock before approval';
+  END IF;
+END $;
+
+SELECT public.review_inventory_adjustment_request(:'adjustment_request_id', true, 'Approved damage');
+
+DO $
+BEGIN
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND branch_id = '20000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 7 THEN
+    RAISE EXCEPTION 'Approved waste request did not deduct stock';
+  END IF;
+END $;
+
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;
