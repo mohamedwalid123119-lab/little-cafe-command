@@ -176,7 +176,7 @@ CREATE OR REPLACE FUNCTION public.role_default_modules(_role public.tenant_role)
 RETURNS text[]
 LANGUAGE sql
 IMMUTABLE
-AS $
+AS $role_defaults$
   SELECT CASE _role
     WHEN 'owner' THEN ARRAY['dashboard','pos','products','recipes','cost','inventory','suppliers','expenses','reports','employees','settings']
     WHEN 'manager' THEN ARRAY['dashboard','pos','products','recipes','cost','inventory','suppliers','expenses','reports']
@@ -184,7 +184,7 @@ AS $
     WHEN 'barista' THEN ARRAY['pos']
     WHEN 'inventory_manager' THEN ARRAY['dashboard','inventory','suppliers']
   END
-$;
+$role_defaults$;
 
 -- All purchase records are now governed by the Inventory module, not a
 -- separate Purchasing module.
