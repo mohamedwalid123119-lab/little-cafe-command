@@ -202,6 +202,8 @@ export function PurchaseInvoicesPanel() {
       setReference("");
       setNotes("");
       setInvoiceDate(new Date().toISOString().slice(0, 10));
+      setDiscountAmount("0");
+      setTaxAmount("0");
       setMessage(t("تم إنشاء الفاتورة. أضف الخامات إليها.", "Invoice created. Add ingredients to it."));
       await queryClient.invalidateQueries({ queryKey: ["purchases", tenantId] });
     },
@@ -484,6 +486,7 @@ export function PurchaseInvoicesPanel() {
                     <p className="mt-1 text-sm text-muted-foreground">
                       {purchase.supplier?.name || t("بدون مورد", "No supplier")} · {purchase.branch?.name || ""}
                     </p>
+                    {(purchase as any).invoice_date && <p className="mt-1 text-xs text-muted-foreground">{t("تاريخ الفاتورة:", "Invoice date:")} {(purchase as any).invoice_date}</p>}
                     <p className="mt-1 font-semibold">
                       {Number(purchase.total_amount).toLocaleString(numberLocale)} {t("ج.م", "EGP")}
                     </p>
@@ -502,6 +505,7 @@ export function PurchaseInvoicesPanel() {
                   <div>
                     <h2 className="text-xl font-bold">{selectedPurchase.reference_number || t("فاتورة شراء", "Purchase Invoice")}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">{selectedPurchase.supplier?.name || t("بدون مورد", "No supplier")}</p>
+                    {(selectedPurchase as any).invoice_date && <p className="mt-1 text-xs text-muted-foreground">{t("تاريخ الفاتورة:", "Invoice date:")} {(selectedPurchase as any).invoice_date}</p>}
                   </div>
                   <span className="rounded-full bg-muted px-3 py-1 text-sm">{statusName(selectedPurchase.status)}</span>
                 </div>
