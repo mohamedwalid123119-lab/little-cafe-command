@@ -88,6 +88,13 @@ export function PurchaseInvoicesPanel() {
   const [cancellationReason, setCancellationReason] = useState("");
   const [discountAmount, setDiscountAmount] = useState("0");
   const [taxAmount, setTaxAmount] = useState("0");
+  const [returnType, setReturnType] = useState("return");
+  const [returnReason, setReturnReason] = useState("");
+  const [returnIngredientId, setReturnIngredientId] = useState("");
+  const [returnQuantity, setReturnQuantity] = useState("");
+  const [replacementIngredientId, setReplacementIngredientId] = useState("");
+  const [replacementQuantity, setReplacementQuantity] = useState("");
+  const [replacementUnitCost, setReplacementUnitCost] = useState("");
 
   const selectedPurchase = purchases.find((p) => p.id === selectedPurchaseId);
   const selectedPurchaseData = selectedPurchase as (typeof selectedPurchase & { paid_amount?: number; supplier_credit_amount?: number }) | undefined;
@@ -112,6 +119,19 @@ export function PurchaseInvoicesPanel() {
     queryFn: async () => {
       const { data, error } = await (supabase as any).from("purchase_payments")
         .select("*").eq("purchase_id", selectedPurchaseId).order("paid_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const { data: supplierReturns = [] } = useQuery({
+    queryKey: ["supplier-returns", selectedPurchaseId],
+    enabled: Boolean(selectedPurchaseId),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("supplier_returns")
+        .select("*, items:supplier_return_items(*, ingredient:ingredients(name, base_unit))")
+        .eq("purchase_id", selectedPurchaseId)
+        .order("created_at", { ascending: false });
       if (error) throw error;
       return data ?? [];
     },
@@ -381,6 +401,73 @@ export function PurchaseInvoicesPanel() {
       setAttachmentFiles([]);
       setMessage(t("تم إرفاق الملفات بالفاتورة", "Files attached to invoice"));
       await queryClient.invalidateQueries({ queryKey: ["purchase-attachments", selectedPurchaseId] });
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const createSupplierReturnMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedPurchase || selectedPurchase.status !== "received") throw new Error(t("المرتجع متاح للفواتير المحفوظة فقط", "Returns are available for saved invoices only"));
+      if (!isApprover) throw new Error(t("إنشاء المرتجع واعتماده متاح للمالك أو المدير", "Only the owner or manager can create and approve returns"));
+      if (!returnReason.trim() || returnReason.trim().length < 3) throw new Error(t("اكتب سبب المرتجع", "Enter a return reason"));
+      const returnedLine = purchaseItems.find((item: any) => item.ingredient_id === returnIngredientId);
+      const returnedQty = Number(returnQuantity);
+      if (!returnedLine || !Number.isFinite(returnedQty) || returnedQty <= 0) throw new Error(t("اختار صنفًا وكمية مرتجعة صحيحة", "Select a valid returned item and quantity"));
+      if (returnType === "exchange" && (!replacementIngredientId || Number(replacementQuantity) <= 0 || Number(replacementUnitCost) < 0)) throw new Error(t("أكمل بيانات الصنف البديل", "Complete the replacement item details"));
+      const { data: header, error: headerError } = await (supabase as any).from("supplier_returns").insert({
+        tenant_id: tenantId,
+        branch_id: selectedPurchase.branch_id,
+        supplier_id: selectedPurchase.supplier_id,
+        purchase_id: selectedPurchase.id,
+        operation_type: returnType,
+        reason: returnReason.trim(),
+      }).select("id").single();
+      if (headerError) throw headerError;
+      const { error: returnedError } = await (supabase as any).from("supplier_return_items").insert({
+        tenant_id: tenantId,
+        return_id: header.id,
+        ingredient_id: returnIngredientId,
+        item_type: "returned",
+        quantity: returnedQty,
+        unit_cost: Number(returnedLine.unit_cost),
+      });
+      if (returnedError) throw returnedError;
+      if (returnType === "exchange") {
+        const { error: replacementError } = await (supabase as any).from("supplier_return_items").insert({
+          tenant_id: tenantId,
+          return_id: header.id,
+          ingredient_id: replacementIngredientId,
+          item_type: "replacement",
+          quantity: Number(replacementQuantity),
+          unit_cost: Number(replacementUnitCost),
+        });
+        if (replacementError) throw replacementError;
+      }
+      return header.id as string;
+    },
+    onSuccess: async () => {
+      setReturnReason("");
+      setReturnQuantity("");
+      setReplacementQuantity("");
+      setMessage(t("تم تسجيل المرتجع كمسودة. راجعه ثم اعتمده.", "Return draft created. Review and approve it."));
+      await queryClient.invalidateQueries({ queryKey: ["supplier-returns", selectedPurchaseId] });
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const reviewSupplierReturnMutation = useMutation({
+    mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
+      if (!isApprover) throw new Error(t("اعتماد المرتجعات متاح للمالك أو المدير فقط", "Only the owner or manager can review returns"));
+      const { error } = await (supabase as any).rpc("review_supplier_return", {
+        _return: id,
+        _approve: approve,
+        _review_notes: null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(t("تمت مراجعة المرتجع وتحديث المخزون والحسابات", "Return reviewed; stock and accounts updated"));
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ["supplier-returns", selectedPurchaseId] })]);
     },
     onError: (error: Error) => setMessage(error.message),
   });
