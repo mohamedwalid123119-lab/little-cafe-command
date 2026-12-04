@@ -199,6 +199,7 @@ export function PurchaseInvoicesPanel() {
   const createMutation = useMutation({
     mutationFn: async () => {
       if (!branchId) throw new Error(t("اختار الفرع أولاً", "Select a branch first"));
+      if (!supplierId) throw new Error(t("اختار المورد قبل إنشاء الفاتورة", "Select a supplier before creating the invoice"));
 
       const { data, error } = await (supabase as any)
         .from("purchases")
