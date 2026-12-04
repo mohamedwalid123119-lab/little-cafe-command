@@ -471,7 +471,12 @@ export function PurchaseInvoicesPanel() {
             ) : (
               <div className="space-y-2">
                 {purchases.map((purchase) => (
-                  <button key={purchase.id} type="button" onClick={() => { setSelectedPurchaseId(purchase.id); setMessage(""); }} className={`w-full rounded-lg border p-3 text-start ${selectedPurchaseId === purchase.id ? "border-primary bg-primary/5" : "bg-background"}`}>
+                  <button key={purchase.id} type="button" onClick={() => {
+                    setSelectedPurchaseId(purchase.id);
+                    setDiscountAmount(String((purchase as any).discount_amount ?? 0));
+                    setTaxAmount(String((purchase as any).tax_amount ?? 0));
+                    setMessage("");
+                  }} className={`w-full rounded-lg border p-3 text-start ${selectedPurchaseId === purchase.id ? "border-primary bg-primary/5" : "bg-background"}`}>
                     <div className="flex items-center justify-between gap-2">
                       <strong>{purchase.reference_number || t("فاتورة بدون رقم", "Unnumbered invoice")}</strong>
                       <span className="text-xs text-muted-foreground">{statusName(purchase.status)}</span>
