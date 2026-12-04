@@ -70,6 +70,28 @@ BEGIN
 END $$;
 
 
+-- Trigger functions are not directly callable through the Data API.
+DO $trigger_privileges$
+DECLARE
+  v_function text;
+BEGIN
+  FOREACH v_function IN ARRAY ARRAY[
+    'public.purchase_item_total()',
+    'public.purchase_invoice_guard()',
+    'public.purchase_after_receive()',
+    'public.protect_purchase_expense()',
+    'public.prevent_negative_stock_before_sale()',
+    'public.consume_inventory_cost_layers()'
+  ]
+  LOOP
+    IF has_function_privilege('anon', v_function, 'EXECUTE')
+       OR has_function_privilege('authenticated', v_function, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Trigger function remains directly executable: %', v_function;
+    END IF;
+  END LOOP;
+END
+$trigger_privileges$;
+
 -- Shared-warehouse regression: stock received at branch 1 is available to
 -- sales at branch 2, and the negative-stock guard checks the cafe-wide pool.
 INSERT INTO public.inventory_movements (
