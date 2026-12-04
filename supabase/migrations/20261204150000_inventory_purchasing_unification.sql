@@ -245,6 +245,31 @@ CREATE POLICY members_read_inventory_cost_allocations
   ON public.inventory_cost_allocations FOR SELECT TO authenticated
   USING (public.has_module(tenant_id, 'inventory'));
 
+-- Backfill missing FIFO layers for historical purchase movements before allowing
+-- invoice cancellation. Existing allocations are subtracted from remaining stock.
+INSERT INTO public.inventory_cost_layers (
+  tenant_id, branch_id, ingredient_id, source_movement_id,
+  received_at, original_quantity, remaining_quantity, unit_cost
+)
+SELECT
+  m.tenant_id,
+  m.branch_id,
+  m.ingredient_id,
+  m.id,
+  m.created_at,
+  m.quantity,
+  greatest(m.quantity - coalesce(sum(a.quantity), 0), 0),
+  m.unit_cost
+FROM public.inventory_movements m
+LEFT JOIN public.inventory_cost_allocations a ON a.movement_id = m.id
+WHERE m.movement_type = 'purchase'
+  AND m.quantity > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.inventory_cost_layers l
+    WHERE l.source_movement_id = m.id
+  )
+GROUP BY m.id, m.tenant_id, m.branch_id, m.ingredient_id, m.created_at, m.quantity, m.unit_cost;
+
 CREATE POLICY expenses_read_purchase_invoices
   ON public.expenses FOR SELECT TO authenticated
   USING (purchase_id IS NOT NULL AND public.has_module(tenant_id, 'inventory'));
@@ -347,15 +372,34 @@ BEGIN
       IF char_length(btrim(COALESCE(NEW.cancellation_reason,''))) < 3 THEN
         RAISE EXCEPTION 'اكتب سبب إلغاء الفاتورة';
       END IF;
+      IF OLD.status = 'received' AND (
+        (SELECT count(*) FROM public.purchase_items pi WHERE pi.purchase_id = OLD.id AND pi.tenant_id = OLD.tenant_id)
+        <>
+        (SELECT count(*) FROM public.inventory_movements m WHERE m.reference_id = OLD.id AND m.tenant_id = OLD.tenant_id AND m.movement_type = 'purchase')
+      ) THEN
+        RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة: سجل حركات الشراء غير مكتمل';
+      END IF;
       IF OLD.status = 'received' AND EXISTS (
         SELECT 1
         FROM public.inventory_movements m
         JOIN public.inventory_cost_layers l ON l.source_movement_id = m.id
         WHERE m.reference_id = OLD.id
+          AND m.tenant_id = OLD.tenant_id
           AND m.movement_type = 'purchase'
           AND l.remaining_quantity < l.original_quantity
       ) THEN
         RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة بعد استهلاك جزء من دفعتها؛ استخدم مرتجع المورد لتسوية الكمية المتبقية';
+      END IF;
+      IF OLD.status = 'received' AND EXISTS (
+        SELECT 1
+        FROM public.inventory_movements m
+        LEFT JOIN public.inventory_cost_layers l ON l.source_movement_id = m.id
+        WHERE m.reference_id = OLD.id
+          AND m.tenant_id = OLD.tenant_id
+          AND m.movement_type = 'purchase'
+          AND l.id IS NULL
+      ) THEN
+        RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة قبل اكتمال طبقات FIFO';
       END IF;
       IF OLD.status = 'received' AND OLD.paid_amount > 0 THEN
         NEW.supplier_credit_amount := OLD.paid_amount;
@@ -503,19 +547,17 @@ BEGIN
   ELSIF NEW.status = 'cancelled' AND OLD.status = 'received' THEN
     FOR v_item IN
       SELECT
-        pi.ingredient_id,
-        pi.quantity,
-        pi.unit_cost,
+        m.ingredient_id,
+        m.quantity,
+        m.unit_cost,
         l.id AS cost_layer_id
-      FROM public.purchase_items pi
-      JOIN public.inventory_movements m
-        ON m.reference_id = NEW.id
-       AND m.ingredient_id = pi.ingredient_id
-       AND m.movement_type = 'purchase'
+      FROM public.inventory_movements m
       JOIN public.inventory_cost_layers l
         ON l.source_movement_id = m.id
-      WHERE pi.purchase_id = NEW.id
-        AND pi.tenant_id = NEW.tenant_id
+      WHERE m.reference_id = NEW.id
+        AND m.tenant_id = NEW.tenant_id
+        AND m.movement_type = 'purchase'
+      ORDER BY m.created_at, m.id
       FOR UPDATE OF l
     LOOP
       UPDATE public.inventory_cost_layers
