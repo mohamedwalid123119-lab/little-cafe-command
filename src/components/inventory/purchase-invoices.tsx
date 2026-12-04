@@ -297,6 +297,69 @@ export function PurchaseInvoicesPanel() {
     onError: (error: Error) => setMessage(error.message),
   });
 
+  const paymentMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedPurchase || selectedPurchase.status !== "received" || !isApprover) throw new Error(t("سداد الفواتير المحفوظة متاح للمالك أو المدير", "Only the owner or manager can pay saved invoices"));
+      const amount = Number(paymentAmount);
+      const remaining = Number(selectedPurchase.total_amount) - Number(selectedPurchaseData?.paid_amount ?? 0);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > remaining) throw new Error(t("قيمة الدفعة غير صحيحة أو أكبر من المتبقي", "Invalid payment amount or greater than remaining balance"));
+      if (paymentSource === "cash_session" && !cashSessionId) throw new Error(t("اختار الوردية المفتوحة", "Select an open cash shift"));
+      const { error } = await (supabase as any).from("purchase_payments").insert({
+        tenant_id: tenantId,
+        purchase_id: selectedPurchase.id,
+        branch_id: selectedPurchase.branch_id,
+        amount,
+        source_type: paymentSource,
+        payment_method: paymentMethod,
+        cash_session_id: paymentSource === "cash_session" ? cashSessionId : null,
+        notes: paymentNotes.trim() || null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setPaymentAmount("");
+      setPaymentNotes("");
+      setMessage(t("تم تسجيل الدفعة وتحديث المتبقي", "Payment recorded and balance updated"));
+      await Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({ queryKey: ["purchase-payments", selectedPurchaseId] }),
+      ]);
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const attachmentMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedPurchase || !attachmentFiles.length) throw new Error(t("اختار صور أو ملفات أولاً", "Select images or files first"));
+      for (const file of attachmentFiles) {
+        if (file.size <= 0 || file.size > 15 * 1024 * 1024) throw new Error(t("الحد الأقصى لحجم الملف 15 ميجابايت", "Each file must be 15 MB or smaller"));
+        if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) throw new Error(t("نوع الملف غير مدعوم", "Unsupported file type"));
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+        const path = tenantId + "/" + selectedPurchase.id + "/" + crypto.randomUUID() + "-" + safeName;
+        const { error: uploadError } = await supabase.storage.from("purchase-invoices").upload(path, file, { contentType: file.type, upsert: false });
+        if (uploadError) throw uploadError;
+        const { error: rowError } = await (supabase as any).from("purchase_attachments").insert({
+          tenant_id: tenantId,
+          purchase_id: selectedPurchase.id,
+          storage_path: path,
+          file_name: file.name,
+          content_type: file.type,
+          file_size_bytes: file.size,
+        });
+        if (rowError) {
+          await supabase.storage.from("purchase-invoices").remove([path]);
+          throw rowError;
+        }
+      }
+    },
+    onSuccess: async () => {
+      setAttachmentFiles([]);
+      setMessage(t("تم إرفاق الملفات بالفاتورة", "Files attached to invoice"));
+      await queryClient.invalidateQueries({ queryKey: ["purchase-attachments", selectedPurchaseId] });
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
   const draftCount = purchases.filter((p) => p.status === "draft").length;
   const receivedCount = purchases.filter((p) => p.status === "received").length;
 
