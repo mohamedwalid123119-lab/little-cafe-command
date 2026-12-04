@@ -30,6 +30,8 @@ CREATE TABLE public.suppliers (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.tenants(id),
   name text NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  cost_per_base_unit numeric(14,4) NOT NULL DEFAULT 0,
   UNIQUE (id, tenant_id)
 );
 CREATE TABLE public.memberships (
@@ -124,6 +126,11 @@ CREATE TABLE public.inventory_movements (
   FOREIGN KEY (branch_id, tenant_id) REFERENCES public.branches(id, tenant_id),
   FOREIGN KEY (ingredient_id, tenant_id) REFERENCES public.ingredients(id, tenant_id)
 );
+CREATE VIEW public.v_ingredient_stock AS
+SELECT tenant_id, branch_id, ingredient_id, sum(quantity) AS quantity
+FROM public.inventory_movements
+GROUP BY tenant_id, branch_id, ingredient_id;
+
 CREATE TABLE public.inventory_cost_layers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
@@ -135,6 +142,14 @@ CREATE TABLE public.inventory_cost_layers (
   remaining_quantity numeric(14,3) NOT NULL,
   unit_cost numeric(14,4) NOT NULL
 );
+CREATE OR REPLACE FUNCTION public.consume_inventory_cost_layers()
+RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NEW; END $;
+CREATE TRIGGER trg_consume_inventory_cost_layers
+AFTER INSERT ON public.inventory_movements
+FOR EACH ROW
+WHEN (NEW.quantity < 0 AND COALESCE(NEW.notes, '') NOT LIKE 'عكس مخزون بسبب إلغاء فاتورة شراء%')
+EXECUTE FUNCTION public.consume_inventory_cost_layers();
+
 CREATE TABLE public.inventory_cost_allocations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL);
 
 CREATE OR REPLACE FUNCTION public.purchase_item_guard()
