@@ -170,6 +170,22 @@ CREATE POLICY purchase_invoice_objects_insert
     )
   );
 
+-- Remove the obsolete Purchasing module from role defaults. Purchase
+-- invoices are now part of Inventory for every cafe role.
+CREATE OR REPLACE FUNCTION public.role_default_modules(_role public.tenant_role)
+RETURNS text[]
+LANGUAGE sql
+IMMUTABLE
+AS $
+  SELECT CASE _role
+    WHEN 'owner' THEN ARRAY['dashboard','pos','products','recipes','cost','inventory','suppliers','expenses','reports','employees','settings']
+    WHEN 'manager' THEN ARRAY['dashboard','pos','products','recipes','cost','inventory','suppliers','expenses','reports']
+    WHEN 'cashier' THEN ARRAY['pos']
+    WHEN 'barista' THEN ARRAY['pos']
+    WHEN 'inventory_manager' THEN ARRAY['dashboard','inventory','suppliers']
+  END
+$;
+
 -- All purchase records are now governed by the Inventory module, not a
 -- separate Purchasing module.
 DROP POLICY IF EXISTS "purchases read" ON public.purchases;
@@ -307,7 +323,7 @@ BEGIN
       AND m.is_active
     LIMIT 1;
 
-    IF v_role NOT IN ('owner','manager') THEN
+    IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
       RAISE EXCEPTION 'اعتماد أو إلغاء فواتير الشراء متاح للمالك أو المدير فقط';
     END IF;
 
