@@ -210,17 +210,17 @@ BEGIN
 END $assert$;
 
 INSERT INTO public.supplier_returns (
-  tenant_id, branch_id, supplier_id, operation_type, reason, created_by
+  id, tenant_id, branch_id, supplier_id, operation_type, reason, created_by
 )
 VALUES (
+  '80000000-0000-0000-0000-000000000001',
   '10000000-0000-0000-0000-000000000001',
   '20000000-0000-0000-0000-000000000001',
   '30000000-0000-0000-0000-000000000001',
   'exchange',
   'Damaged milk packaging exchange',
   auth.uid()
-)
-RETURNING id AS supplier_return_id \\gset
+);
 
 INSERT INTO public.supplier_return_items (
   tenant_id, return_id, ingredient_id, item_type, quantity, unit_cost
@@ -228,7 +228,7 @@ INSERT INTO public.supplier_return_items (
 VALUES
   (
     '10000000-0000-0000-0000-000000000001',
-    :'supplier_return_id',
+    '80000000-0000-0000-0000-000000000001',
     '50000000-0000-0000-0000-000000000002',
     'returned',
     1,
@@ -236,18 +236,18 @@ VALUES
   ),
   (
     '10000000-0000-0000-0000-000000000001',
-    :'supplier_return_id',
+    '80000000-0000-0000-0000-000000000001',
     '50000000-0000-0000-0000-000000000002',
     'replacement',
     2,
     0.09
   );
 
-SELECT public.review_supplier_return(:'supplier_return_id', true, 'Exchange approved');
+SELECT public.review_supplier_return('80000000-0000-0000-0000-000000000001', true, 'Exchange approved');
 
 DO $assert$
 BEGIN
-  IF (SELECT amount_due_to_supplier FROM public.supplier_returns WHERE id = :'supplier_return_id') <> 0.10 THEN
+  IF (SELECT amount_due_to_supplier FROM public.supplier_returns WHERE id = '80000000-0000-0000-0000-000000000001') <> 0.10 THEN
     RAISE EXCEPTION 'Supplier exchange price difference was not recorded';
   END IF;
   IF (SELECT quantity FROM public.v_ingredient_stock
@@ -257,7 +257,7 @@ BEGIN
     RAISE EXCEPTION 'Supplier exchange did not update stock for return and replacement quantities';
   END IF;
   IF (SELECT count(*) FROM public.inventory_movements
-      WHERE reference_id = :'supplier_return_id'
+      WHERE reference_id = '80000000-0000-0000-0000-000000000001'
         AND movement_type IN ('supplier_return','supplier_exchange')) <> 2 THEN
     RAISE EXCEPTION 'Supplier return and replacement movements are missing';
   END IF;
