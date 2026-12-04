@@ -1097,6 +1097,7 @@ CREATE POLICY supplier_returns_insert_inventory
       WHERE m.tenant_id = supplier_returns.tenant_id
         AND m.user_id = auth.uid()
         AND m.is_active
+        AND m.role IN ('owner','manager')
         AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = supplier_returns.branch_id)
     )
   );
@@ -1202,6 +1203,15 @@ BEGIN
   IF v_return.status <> 'draft' THEN
     RAISE EXCEPTION 'تمت مراجعة العملية بالفعل';
   END IF;
+  IF v_return.purchase_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.purchases p
+    WHERE p.id = v_return.purchase_id
+      AND p.tenant_id = v_return.tenant_id
+      AND p.supplier_id = v_return.supplier_id
+      AND p.status = 'received'
+  ) THEN
+    RAISE EXCEPTION 'الفاتورة الأصلية لا تخص هذا المورد أو ليست محفوظة';
+  END IF;
 
   IF NOT _approve THEN
     UPDATE public.supplier_returns
@@ -1233,6 +1243,16 @@ BEGIN
       AND tenant_id = v_return.tenant_id
       AND item_type = 'returned'
   LOOP
+    IF v_return.purchase_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.purchase_items pi
+      WHERE pi.purchase_id = v_return.purchase_id
+        AND pi.tenant_id = v_return.tenant_id
+        AND pi.ingredient_id = v_item.ingredient_id
+        AND pi.quantity >= v_item.quantity
+    ) THEN
+      RAISE EXCEPTION 'كمية المرتجع تتجاوز الكمية المسجلة في الفاتورة الأصلية';
+    END IF;
+
     SELECT COALESCE(s.quantity, 0) INTO v_available
     FROM public.v_ingredient_stock s
     WHERE s.tenant_id = v_return.tenant_id
