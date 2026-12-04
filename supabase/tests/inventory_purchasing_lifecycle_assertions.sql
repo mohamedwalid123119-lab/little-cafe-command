@@ -13,8 +13,10 @@ VALUES (
   'owner',
   true
 );
-INSERT INTO public.ingredients (id, tenant_id, name)
-VALUES ('50000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Coffee Beans');
+INSERT INTO public.ingredients (id, tenant_id, name, cost_per_base_unit)
+VALUES
+  ('50000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Coffee Beans', 2.50),
+  ('50000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'Milk', 0.08);
 INSERT INTO public.cash_sessions (id, tenant_id, branch_id, status)
 VALUES (
   '60000000-0000-0000-0000-000000000001',
