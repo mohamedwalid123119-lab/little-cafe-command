@@ -8,7 +8,7 @@ SELECT
   i.tenant_id,
   b.id AS branch_id,
   i.id AS ingredient_id,
-  COALESCE(SUM(m.quantity), 0)::numeric(14,3) AS quantity,
+  COALESCE(SUM(m.quantity), 0) AS quantity,
   MAX(m.created_at) AS last_movement_at
 FROM public.ingredients i
 JOIN public.branches b
