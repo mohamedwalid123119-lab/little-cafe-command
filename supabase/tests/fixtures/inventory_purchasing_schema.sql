@@ -2,9 +2,9 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS storage;
 
-DO $ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $;
-DO $ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $;
-DO $ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+DO $role$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $role$;
+DO $role$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $role$;
+DO $role$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $role$;
 
 DO $$ BEGIN
   CREATE TYPE public.tenant_role AS ENUM ('owner','manager','cashier','barista','captain','inventory_manager');
@@ -143,7 +143,7 @@ CREATE TABLE public.inventory_cost_layers (
   unit_cost numeric(14,4) NOT NULL
 );
 CREATE OR REPLACE FUNCTION public.consume_inventory_cost_layers()
-RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NEW; END $;
+RETURNS trigger LANGUAGE plpgsql AS $consume$ BEGIN RETURN NEW; END $consume$;
 CREATE TRIGGER trg_consume_inventory_cost_layers
 AFTER INSERT ON public.inventory_movements
 FOR EACH ROW
