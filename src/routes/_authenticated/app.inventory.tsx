@@ -647,6 +647,12 @@ function Inventory({
             <h1 className="text-2xl font-bold">{t.title}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{t.description}</p>
           </div>
+          <a
+            href="/app/inventory-reports"
+            className="rounded-lg border px-4 py-3 text-sm font-semibold"
+          >
+            تقارير المخزون
+          </a>
           <button
             type="button"
             onClick={openNewIngredient}
