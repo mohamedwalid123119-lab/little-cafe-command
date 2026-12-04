@@ -129,7 +129,7 @@ export function PurchaseInvoicesPanel() {
     mutationFn: async () => {
       if (!branchId) throw new Error(t("اختار الفرع أولاً", "Select a branch first"));
 
-      const { data, error } = await supabase
+      const { data, error } = await (supabase as any)
         .from("purchases")
         .insert({
           tenant_id: tenantId,
