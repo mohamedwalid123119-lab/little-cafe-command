@@ -162,7 +162,7 @@ WHERE stocktake_id = :'stocktake_id';
 SELECT public.submit_inventory_stocktake(:'stocktake_id');
 SELECT public.review_inventory_stocktake(:'stocktake_id', true, 'Count verified');
 
-DO $
+DO $assert$
 BEGIN
   IF (SELECT quantity FROM public.v_ingredient_stock
       WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
@@ -187,7 +187,7 @@ VALUES (
 )
 RETURNING id AS adjustment_request_id \gset
 
-DO $
+DO $assert$
 BEGIN
   IF (SELECT quantity FROM public.v_ingredient_stock
       WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
@@ -199,7 +199,7 @@ END $assert$;
 
 SELECT public.review_inventory_adjustment_request(:'adjustment_request_id', true, 'Approved damage');
 
-DO $
+DO $assert$
 BEGIN
   IF (SELECT quantity FROM public.v_ingredient_stock
       WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
