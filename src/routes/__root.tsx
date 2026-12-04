@@ -17,7 +17,6 @@ import { AppPreferencesProvider } from "@/components/app-preferences";
 import { authService } from "@/lib/auth/service";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
 
 const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
 
@@ -48,12 +47,6 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
-
-  useEffect(() => {
-    reportLovableError(error, {
-      boundary: "tanstack_root_error_component",
-    });
-  }, [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
