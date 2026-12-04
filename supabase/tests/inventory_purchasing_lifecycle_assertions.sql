@@ -153,7 +153,7 @@ SELECT public.create_inventory_stocktake(
   '20000000-0000-0000-0000-000000000001',
   '50000000-0000-0000-0000-000000000002',
   'Cycle count test'
-) AS stocktake_id \\gset
+) AS stocktake_id \gset
 
 UPDATE public.inventory_stocktake_items
 SET counted_quantity = 8
@@ -185,7 +185,7 @@ VALUES (
   'Damaged packaging test',
   auth.uid()
 )
-RETURNING id AS adjustment_request_id \\gset
+RETURNING id AS adjustment_request_id \gset
 
 DO $
 BEGIN
