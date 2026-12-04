@@ -3,7 +3,7 @@
 ## Stage 1 (in progress)
 - [x] Backend: tenants, roles/permissions, products, ingredients, recipes, costing engine
 - [x] Arabic RTL design system + landing page
-- [x] Auth: email/password, Google, Lovable, password reset
+- [x] Auth: email/password, Google, password reset
 - [x] Mobile-friendly app shell: side menu with a page per section, active highlight, back/forward
 - [x] Create-your-first-cafe page (name, phone, address, currency)
 - [ ] Cafe + branch switcher
@@ -18,7 +18,7 @@
 - [ ] Settings (cafe, VAT, target food cost, branches, subscription, team view)
 
 ## Stage 2
-- [ ] Purchases screens (receiving into stock is wired in the database)
+- [ ] Complete purchase invoice lifecycle inside Inventory (stock on save, payments, receipt photos, audit-safe cancellation)
 - [ ] Product add-ons in POS, refunds report, exports
 
 ## Blocked / waiting on user

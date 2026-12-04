@@ -8,7 +8,6 @@ import {
   Coffee,
   LayoutDashboard,
   Settings,
-  ShoppingCart,
   Truck,
   Users,
   Wallet,
@@ -29,7 +28,6 @@ export interface NavItem {
     | "/app/recipes"
     | "/app/cost"
     | "/app/inventory"
-    | "/app/purchasing"
     | "/app/suppliers"
     | "/app/expenses"
     | "/app/reports"
@@ -97,14 +95,6 @@ export const NAV_ITEMS: NavItem[] = [
     titleEn: "Inventory",
     description: "الخامات والكميات المتاحة وتنبيهات النقص.",
     descriptionEn: "Stock quantities, available materials, and low-stock alerts.",
-  },
-  {
-    module: "purchasing",
-    path: "/app/purchasing",
-    icon: ShoppingCart,
-    titleEn: "Purchasing",
-    description: "فواتير الشراء واستلام البضاعة.",
-    descriptionEn: "Purchase invoices and receiving goods.",
   },
   {
     module: "suppliers",

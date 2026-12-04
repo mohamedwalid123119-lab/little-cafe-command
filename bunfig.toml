@@ -2,5 +2,3 @@
 saveTextLockfile = true
 # 24h supply-chain guard: skip package versions published less than a day ago.
 minimumReleaseAge = 86400
-# Keep explicit exceptions only for existing Lovable runtime packages still in use.
-minimumReleaseAgeExcludes = ["@lovable.dev/mcp-js", "@lovable.dev/ai-gateway", "@lovable.dev/email-js", "@lovable.dev/webhooks-js"]
