@@ -182,6 +182,7 @@ AS $role_defaults$
     WHEN 'manager' THEN ARRAY['dashboard','pos','products','recipes','cost','inventory','suppliers','expenses','reports']
     WHEN 'cashier' THEN ARRAY['pos']
     WHEN 'barista' THEN ARRAY['pos']
+    WHEN 'captain' THEN ARRAY['pos']
     WHEN 'inventory_manager' THEN ARRAY['dashboard','inventory','suppliers']
   END
 $role_defaults$;
