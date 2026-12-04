@@ -150,7 +150,12 @@ FOR EACH ROW
 WHEN (NEW.quantity < 0 AND COALESCE(NEW.notes, '') NOT LIKE 'عكس مخزون بسبب إلغاء فاتورة شراء%')
 EXECUTE FUNCTION public.consume_inventory_cost_layers();
 
-CREATE TABLE public.inventory_cost_allocations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL);
+CREATE TABLE public.inventory_cost_allocations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  movement_id uuid NOT NULL,
+  quantity numeric(14,3) NOT NULL
+);
 
 CREATE OR REPLACE FUNCTION public.purchase_item_guard()
 RETURNS trigger LANGUAGE plpgsql AS $$
