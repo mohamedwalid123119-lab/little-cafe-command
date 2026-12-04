@@ -329,7 +329,7 @@ function Inventory({
       return data ?? [];
     },
   });
-  const selectedStocktake = stocktakes.find((item: any) => item.id === selectedStocktakeId);
+  const selectedStocktake = stocktakes.find((item: any) => item.id === selectedStocktakeId) ?? stocktakes[0];
 
   const [search, setSearch] = useState("");
   const [selectedIngredient, setSelectedIngredient] = useState("");
@@ -573,8 +573,8 @@ function Inventory({
 
   const submitStocktakeMutation = useMutation({
     mutationFn: async () => {
-      if (!selectedStocktakeId) throw new Error(isArabic ? "اختار عملية الجرد." : "Select a stocktake.");
-      const { error } = await (supabase as any).rpc("submit_inventory_stocktake", { _stocktake: selectedStocktakeId });
+      if (!selectedStocktake) throw new Error(isArabic ? "اختار عملية الجرد." : "Select a stocktake.");
+      const { error } = await (supabase as any).rpc("submit_inventory_stocktake", { _stocktake: selectedStocktake.id });
       if (error) throw error;
     },
     onSuccess: async () => {
@@ -586,9 +586,9 @@ function Inventory({
 
   const reviewStocktakeMutation = useMutation({
     mutationFn: async (approve: boolean) => {
-      if (!selectedStocktakeId || !isApprover) throw new Error(isArabic ? "اعتماد الجرد متاح للمالك أو المدير فقط." : "Only the owner or manager can review stocktakes.");
+      if (!selectedStocktake || !isApprover) throw new Error(isArabic ? "اعتماد الجرد متاح للمالك أو المدير فقط." : "Only the owner or manager can review stocktakes.");
       const { error } = await (supabase as any).rpc("review_inventory_stocktake", {
-        _stocktake: selectedStocktakeId,
+        _stocktake: selectedStocktake.id,
         _approve: approve,
         _review_notes: null,
       });
@@ -958,7 +958,7 @@ function Inventory({
               {stocktakes.length > 0 && (
                 <div className="mt-3">
                   <label className={labelClass}>{isArabic ? "سجل عمليات الجرد" : "Stocktake History"}</label>
-                  <select value={selectedStocktakeId || stocktakes[0].id} onChange={(event) => setSelectedStocktakeId(event.target.value)} className={inputClass}>
+                  <select value={selectedStocktake?.id ?? ""} onChange={(event) => setSelectedStocktakeId(event.target.value)} className={inputClass}>
                     {stocktakes.map((item: any) => <option key={item.id} value={item.id}>{new Date(item.created_at).toLocaleString(locale)} · {item.status}</option>)}
                   </select>
                 </div>
