@@ -1056,13 +1056,16 @@ ALTER TABLE public.inventory_movements
   DROP CONSTRAINT IF EXISTS inventory_movements_movement_type_check;
 ALTER TABLE public.inventory_movements
   ADD CONSTRAINT inventory_movements_movement_type_check
+  CHECK (movement_type IN ('purchase','sale','waste','adjustment','transfer_in','transfer_out','supplier_return','supplier_exchange'));
+
+ALTER TABLE public.inventory_movements
+  DROP CONSTRAINT IF EXISTS inventory_movements_check;
+ALTER TABLE public.inventory_movements
+  ADD CONSTRAINT inventory_movements_direction_check
   CHECK (
-    movement_type IN ('purchase','sale','waste','adjustment','transfer_in','transfer_out','supplier_return','supplier_exchange')
-    AND (
-      (movement_type IN ('purchase','transfer_in','supplier_exchange') AND quantity > 0)
-      OR (movement_type IN ('sale','waste','transfer_out','supplier_return') AND quantity < 0)
-      OR movement_type = 'adjustment'
-    )
+    (movement_type IN ('purchase','transfer_in','supplier_exchange') AND quantity > 0)
+    OR (movement_type IN ('sale','waste','transfer_out','supplier_return') AND quantity < 0)
+    OR movement_type = 'adjustment'
   );
 
 CREATE TABLE public.supplier_returns (
