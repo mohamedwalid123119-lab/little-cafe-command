@@ -50,11 +50,11 @@ const emptyForm: IngredientForm = {
 const categories = {
   ar: {
     title: "إدارة المخزون",
-    description: "الخامات والأرصدة وتكلفة الشراء وحركات المخزون.",
+    description: "مخزن مركزي واحد لكل فروع الكافيه، مع أرصدة وحركات وتكلفة شراء موحدة.",
     add: "إضافة خامة جديدة",
     active: "الخامات النشطة",
     low: "خامات وصلت لحد التنبيه",
-    branch: "الفرع الحالي",
+    branch: "فرع تسجيل العملية",
     noBranch: "لا يوجد فرع",
     chooseBranch: "اختيار الفرع",
     edit: "تعديل بيانات الخامة",
@@ -135,11 +135,11 @@ const categories = {
   },
   en: {
     title: "Inventory Management",
-    description: "Ingredients, stock balances, purchase costs and stock movements.",
+    description: "One shared warehouse across all cafe branches, with unified balances, costs and movements.",
     add: "Add New Ingredient",
     active: "Active Ingredients",
     low: "Ingredients at Reorder Level",
-    branch: "Current Branch",
+    branch: "Operation Branch",
     noBranch: "No Branch",
     chooseBranch: "Select Branch",
     edit: "Edit Ingredient",
