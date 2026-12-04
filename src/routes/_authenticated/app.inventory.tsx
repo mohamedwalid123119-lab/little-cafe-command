@@ -314,11 +314,30 @@ function Inventory({
     },
   });
 
+  const { data: stocktakes = [] } = useQuery({
+    queryKey: ["inventory-stocktakes", tenantId, branchId],
+    enabled: Boolean(tenantId && branchId),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("inventory_stocktakes")
+        .select("*, items:inventory_stocktake_items(*, ingredient:ingredients(name, base_unit))")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const selectedStocktake = stocktakes.find((item: any) => item.id === selectedStocktakeId);
+
   const [search, setSearch] = useState("");
   const [selectedIngredient, setSelectedIngredient] = useState("");
   const [amount, setAmount] = useState("");
   const [direction, setDirection] = useState<"add" | "remove">("add");
   const [note, setNote] = useState("");
+  const [stocktakeIngredientChoice, setStocktakeIngredientChoice] = useState("all");
+  const [selectedStocktakeId, setSelectedStocktakeId] = useState("");
   const [message, setMessage] = useState("");
 
   const [showIngredientForm, setShowIngredientForm] = useState(false);
@@ -516,6 +535,69 @@ function Inventory({
     onSuccess: async () => {
       setMessage(isArabic ? "تمت مراجعة طلب المخزون." : "Inventory request reviewed.");
       await invalidateInventory();
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const createStocktakeMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await (supabase as any).rpc("create_inventory_stocktake", {
+        _tenant: tenantId,
+        _branch: branchId,
+        _ingredient: stocktakeIngredientChoice === "all" ? null : stocktakeIngredientChoice,
+        _notes: null,
+      });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: async (id: string) => {
+      setSelectedStocktakeId(id);
+      await queryClient.invalidateQueries({ queryKey: ["inventory-stocktakes", tenantId, branchId] });
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const updateStocktakeCountMutation = useMutation({
+    mutationFn: async ({ id, quantity }: { id: string; quantity: number }) => {
+      if (!Number.isFinite(quantity) || quantity < 0) throw new Error(isArabic ? "الكمية الفعلية يجب ألا تكون سالبة." : "Counted quantity cannot be negative.");
+      const { error } = await (supabase as any).from("inventory_stocktake_items")
+        .update({ counted_quantity: quantity })
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["inventory-stocktakes", tenantId, branchId] });
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const submitStocktakeMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedStocktakeId) throw new Error(isArabic ? "اختار عملية الجرد." : "Select a stocktake.");
+      const { error } = await (supabase as any).rpc("submit_inventory_stocktake", { _stocktake: selectedStocktakeId });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(isArabic ? "تم إرسال الجرد للمراجعة والاعتماد." : "Stocktake submitted for review.");
+      await queryClient.invalidateQueries({ queryKey: ["inventory-stocktakes", tenantId, branchId] });
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const reviewStocktakeMutation = useMutation({
+    mutationFn: async (approve: boolean) => {
+      if (!selectedStocktakeId || !isApprover) throw new Error(isArabic ? "اعتماد الجرد متاح للمالك أو المدير فقط." : "Only the owner or manager can review stocktakes.");
+      const { error } = await (supabase as any).rpc("review_inventory_stocktake", {
+        _stocktake: selectedStocktakeId,
+        _approve: approve,
+        _review_notes: null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(isArabic ? "تمت مراجعة الجرد وتحديث المخزون." : "Stocktake reviewed and inventory updated.");
+      await invalidateInventory();
+      await queryClient.invalidateQueries({ queryKey: ["inventory-stocktakes", tenantId, branchId] });
     },
     onError: (error: Error) => setMessage(error.message),
   });
@@ -857,6 +939,64 @@ function Inventory({
               >
                 {movementMutation.isPending ? t.saving : t.recordMovement}
               </button>
+            </section>
+
+            <section className="rounded-xl border bg-card p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold">{isArabic ? "الجرد ومراجعة الفروقات" : "Stocktaking & Variances"}</h2>
+                <span className="text-xs text-muted-foreground">{isArabic ? "جرد شامل أو لصنف محدد" : "All items or one selected item"}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <select value={stocktakeIngredientChoice} onChange={(event) => setStocktakeIngredientChoice(event.target.value)} className="min-w-[180px] flex-1 rounded-lg border bg-background p-3">
+                  <option value="all">{isArabic ? "كل الأصناف" : "All ingredients"}</option>
+                  {activeIngredients.map((ingredient) => <option key={ingredient.id} value={ingredient.id}>{ingredient.name}</option>)}
+                </select>
+                <button type="button" disabled={createStocktakeMutation.isPending || !branchId} onClick={() => createStocktakeMutation.mutate()} className="rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                  {createStocktakeMutation.isPending ? (isArabic ? "جارٍ إنشاء الجرد..." : "Creating...") : (isArabic ? "بدء جرد جديد" : "Start Stocktake")}
+                </button>
+              </div>
+              {stocktakes.length > 0 && (
+                <div className="mt-3">
+                  <label className={labelClass}>{isArabic ? "سجل عمليات الجرد" : "Stocktake History"}</label>
+                  <select value={selectedStocktakeId || stocktakes[0].id} onChange={(event) => setSelectedStocktakeId(event.target.value)} className={inputClass}>
+                    {stocktakes.map((item: any) => <option key={item.id} value={item.id}>{new Date(item.created_at).toLocaleString(locale)} · {item.status}</option>)}
+                  </select>
+                </div>
+              )}
+              {selectedStocktake && (
+                <div className="mt-4 space-y-3">
+                  {selectedStocktake.items.map((item: any) => (
+                    <div key={item.id} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_120px_120px] sm:items-center">
+                      <div>
+                        <strong>{item.ingredient?.name ?? (isArabic ? "صنف" : "Ingredient")}</strong>
+                        <p className="text-xs text-muted-foreground">{isArabic ? "الرصيد الدفتري:" : "System balance:"} {Number(item.expected_quantity).toLocaleString(locale)} {item.ingredient?.base_unit}</p>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-muted-foreground">{isArabic ? "الكمية الفعلية" : "Counted quantity"}</label>
+                        <input type="number" min="0" step="0.001" defaultValue={item.counted_quantity} disabled={selectedStocktake.status !== "draft"} onBlur={(event) => {
+                          const value = Number(event.target.value);
+                          if (value !== Number(item.counted_quantity)) updateStocktakeCountMutation.mutate({ id: item.id, quantity: value });
+                        }} className="w-full rounded-lg border bg-background p-2" />
+                      </div>
+                      <div className="text-sm">
+                        <span className="text-muted-foreground">{isArabic ? "الفرق:" : "Variance:"} </span>
+                        <strong>{Number(item.variance).toLocaleString(locale)}</strong>
+                      </div>
+                    </div>
+                  ))}
+                  {selectedStocktake.status === "draft" && (
+                    <button type="button" disabled={submitStocktakeMutation.isPending} onClick={() => submitStocktakeMutation.mutate()} className="w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
+                      {isArabic ? "إرسال الجرد للاعتماد" : "Submit Stocktake for Approval"}
+                    </button>
+                  )}
+                  {selectedStocktake.status === "submitted" && isApprover && (
+                    <div className="flex gap-2">
+                      <button type="button" disabled={reviewStocktakeMutation.isPending} onClick={() => reviewStocktakeMutation.mutate(true)} className="flex-1 rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">{isArabic ? "اعتماد الفروقات" : "Approve Variances"}</button>
+                      <button type="button" disabled={reviewStocktakeMutation.isPending} onClick={() => reviewStocktakeMutation.mutate(false)} className="flex-1 rounded-lg border p-3 font-semibold disabled:opacity-50">{isArabic ? "رفض الجرد" : "Reject Stocktake"}</button>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className="rounded-xl border bg-card p-4">
