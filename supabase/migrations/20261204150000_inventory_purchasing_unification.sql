@@ -286,9 +286,17 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF NEW.paid_amount IS DISTINCT FROM OLD.paid_amount
-     OR NEW.supplier_credit_amount IS DISTINCT FROM OLD.supplier_credit_amount THEN
-    RAISE EXCEPTION 'يتم تحديث المدفوع ورصيد المورد من سجل الدفعات فقط';
+  IF NEW.paid_amount IS DISTINCT FROM OLD.paid_amount THEN
+    RAISE EXCEPTION 'يتم تحديث المدفوع من سجل الدفعات فقط';
+  END IF;
+
+  IF NEW.supplier_credit_amount IS DISTINCT FROM OLD.supplier_credit_amount
+     AND NOT (
+       NEW.status = 'cancelled'
+       AND OLD.status = 'received'
+       AND NEW.supplier_credit_amount = OLD.paid_amount
+     ) THEN
+    RAISE EXCEPTION 'رصيد المورد يتحدث من خلال إلغاء الفاتورة فقط';
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status THEN
@@ -391,6 +399,16 @@ BEGIN
   PERFORM set_config('cafeos.purchase_payment_write', 'off', true);
 
   IF NEW.source_type = 'cash_session' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.cash_sessions s
+      WHERE s.id = NEW.cash_session_id
+        AND s.tenant_id = NEW.tenant_id
+        AND s.branch_id = NEW.branch_id
+        AND s.status = 'open'
+    ) THEN
+      RAISE EXCEPTION 'لا يمكن السداد من وردية غير مفتوحة أو لا تخص هذا الفرع';
+    END IF;
+
     INSERT INTO public.cash_movements (
       tenant_id, branch_id, cash_session_id, movement_type, amount, reason, created_by
     )
@@ -516,7 +534,10 @@ BEGIN
   IF OLD.purchase_id IS NOT NULL OR OLD.reversal_of IS NOT NULL THEN
     RAISE EXCEPTION 'مصروف فاتورة الشراء لا يحذف أو يعدل؛ ألغِ الفاتورة بحركة عكسية';
   END IF;
-  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
 END;
 $$;
 
