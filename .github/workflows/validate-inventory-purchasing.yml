@@ -63,6 +63,13 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261204170000_shared_cafe_inventory.sql
 
+      - name: Apply inventory trigger privilege hardening
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261204180000_inventory_trigger_function_privileges.sql
+
       - name: Verify invoice, shared stock, expense, payment, and cancellation behavior
         env:
           PGPASSWORD: postgres
