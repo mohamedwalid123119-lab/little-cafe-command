@@ -42,11 +42,11 @@ RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 CREATE OR REPLACE FUNCTION public.can_write(_tenant uuid, _module text)
 RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 CREATE OR REPLACE FUNCTION public.audit_row()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $audit$
 BEGIN
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
-END $;
+END $audit$;
 
 CREATE TABLE public.ingredients (
   id uuid PRIMARY KEY,
@@ -166,7 +166,7 @@ AFTER INSERT ON public.inventory_movements
 FOR EACH ROW EXECUTE FUNCTION public.create_inventory_cost_layer();
 
 CREATE OR REPLACE FUNCTION public.purchase_item_total()
-RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NULL; END $;
+RETURNS trigger LANGUAGE plpgsql AS $noop$ BEGIN RETURN NULL; END $noop$;
 CREATE TRIGGER trg_purchase_item_total
 AFTER INSERT OR UPDATE OR DELETE ON public.purchase_items
 FOR EACH ROW EXECUTE FUNCTION public.purchase_item_total();
