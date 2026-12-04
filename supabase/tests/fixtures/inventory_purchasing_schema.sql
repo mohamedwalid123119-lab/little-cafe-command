@@ -13,7 +13,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION storage.foldername(name text)
 RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
-  SELECT string_to_array(name, '/')[1:array_length(string_to_array(name, '/'), 1)-1]
+  SELECT (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1)-1]
 $$;
 
 CREATE TABLE public.tenants (id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'active');
@@ -42,7 +42,11 @@ RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 CREATE OR REPLACE FUNCTION public.can_write(_tenant uuid, _module text)
 RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 CREATE OR REPLACE FUNCTION public.audit_row()
-RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN COALESCE(NEW, OLD); END $$;
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $;
 
 CREATE TABLE public.ingredients (
   id uuid PRIMARY KEY,
