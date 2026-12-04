@@ -1,0 +1,133 @@
+\set ON_ERROR_STOP on
+
+INSERT INTO public.tenants (id, status)
+VALUES ('10000000-0000-0000-0000-000000000001', 'active');
+INSERT INTO public.branches (id, tenant_id)
+VALUES ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001');
+INSERT INTO public.suppliers (id, tenant_id, name)
+VALUES ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Test Supplier');
+INSERT INTO public.memberships (tenant_id, user_id, role, is_active)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '40000000-0000-0000-0000-000000000001',
+  'owner',
+  true
+);
+INSERT INTO public.ingredients (id, tenant_id, name)
+VALUES ('50000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Coffee Beans');
+INSERT INTO public.cash_sessions (id, tenant_id, branch_id, status)
+VALUES (
+  '60000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  'open'
+);
+
+SELECT set_config('request.jwt.claim.sub', '40000000-0000-0000-0000-000000000001', false);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'INV-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000001',
+  10,
+  2.50
+);
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000001';
+
+DO $$
+BEGIN
+  IF (SELECT total_amount FROM public.purchases WHERE id = '70000000-0000-0000-0000-000000000001') <> 25 THEN
+    RAISE EXCEPTION 'Invoice total was not calculated from purchase items';
+  END IF;
+  IF (SELECT count(*) FROM public.inventory_movements WHERE reference_id = '70000000-0000-0000-0000-000000000001' AND movement_type = 'purchase' AND quantity = 10) <> 1 THEN
+    RAISE EXCEPTION 'Saving the invoice did not post exactly one stock receipt';
+  END IF;
+  IF (SELECT amount FROM public.expenses WHERE purchase_id = '70000000-0000-0000-0000-000000000001') <> 25 THEN
+    RAISE EXCEPTION 'Full invoice amount was not recorded in Expenses';
+  END IF;
+END $$;
+
+INSERT INTO public.purchase_payments (
+  tenant_id, purchase_id, branch_id, amount, source_type, payment_method, cash_session_id
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  10,
+  'cash_session',
+  'cash',
+  '60000000-0000-0000-0000-000000000001'
+);
+
+DO $$
+BEGIN
+  IF (SELECT paid_amount FROM public.purchases WHERE id = '70000000-0000-0000-0000-000000000001') <> 10 THEN
+    RAISE EXCEPTION 'Purchase paid amount was not updated from payment ledger';
+  END IF;
+  IF (SELECT count(*) FROM public.cash_movements WHERE cash_session_id = '60000000-0000-0000-0000-000000000001' AND movement_type = 'withdrawal' AND amount = 10) <> 1 THEN
+    RAISE EXCEPTION 'Cash shift withdrawal was not recorded for cash-session payment';
+  END IF;
+END $$;
+
+UPDATE public.purchases
+SET status = 'cancelled',
+    cancellation_reason = 'Supplier invoice cancelled'
+WHERE id = '70000000-0000-0000-0000-000000000001';
+
+DO $$
+BEGIN
+  IF (SELECT supplier_credit_amount FROM public.purchases WHERE id = '70000000-0000-0000-0000-000000000001') <> 10 THEN
+    RAISE EXCEPTION 'Paid amount was not preserved as supplier credit on cancellation';
+  END IF;
+  IF (SELECT count(*) FROM public.inventory_movements WHERE reference_id = '70000000-0000-0000-0000-000000000001' AND movement_type = 'adjustment' AND quantity = 10) <> 1 THEN
+    RAISE EXCEPTION 'Invoice cancellation did not reverse the received stock';
+  END IF;
+  IF (SELECT sum(amount) FROM public.expenses WHERE tenant_id = '10000000-0000-0000-0000-000000000001') <> 0 THEN
+    RAISE EXCEPTION 'Expense reversal did not offset the original invoice expense';
+  END IF;
+  IF (SELECT count(*) FROM public.expenses WHERE reversal_of IS NOT NULL) <> 1 THEN
+    RAISE EXCEPTION 'Expense reversal audit record is missing';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO public.purchase_items (
+      tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+    )
+    VALUES (
+      '10000000-0000-0000-0000-000000000001',
+      '70000000-0000-0000-0000-000000000001',
+      '50000000-0000-0000-0000-000000000001',
+      1,
+      2.50
+    );
+    RAISE EXCEPTION 'Expected the cancelled invoice to reject item edits';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'Expected the cancelled invoice to reject item edits' THEN
+      RAISE;
+    END IF;
+  END;
+END $$;
+
+SELECT 'inventory purchasing lifecycle assertions passed' AS result;
