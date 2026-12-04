@@ -12,6 +12,7 @@ import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
+import { PurchaseInvoicesPanel } from "@/components/inventory/purchase-invoices";
 
 export const Route = createFileRoute("/_authenticated/app/inventory")({
   head: () => ({
@@ -901,6 +902,12 @@ function Inventory({
             </section>
           </>
         )}
+        <details className="overflow-hidden rounded-xl border bg-card">
+          <summary className="cursor-pointer px-4 py-3 font-semibold">فواتير الشراء</summary>
+          <div className="border-t p-4">
+            <PurchaseInvoicesPanel />
+          </div>
+        </details>
       </div>
     </ModulePage>
   );
