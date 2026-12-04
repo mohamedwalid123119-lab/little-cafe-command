@@ -85,6 +85,7 @@ export function PurchaseInvoicesPanel() {
   const [cashSessionId, setCashSessionId] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
+  const [cancellationReason, setCancellationReason] = useState("");
 
   const selectedPurchase = purchases.find((p) => p.id === selectedPurchaseId);
   const selectedPurchaseData = selectedPurchase as (typeof selectedPurchase & { paid_amount?: number; supplier_credit_amount?: number }) | undefined;
@@ -360,6 +361,24 @@ export function PurchaseInvoicesPanel() {
     onError: (error: Error) => setMessage(error.message),
   });
 
+  const cancelMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedPurchase || !isApprover) throw new Error(t("الإلغاء متاح للمالك أو المدير فقط", "Only the owner or manager can cancel invoices"));
+      if (cancellationReason.trim().length < 3) throw new Error(t("اكتب سبب الإلغاء", "Enter a cancellation reason"));
+      const { error } = await (supabase as any).from("purchases")
+        .update({ status: "cancelled", cancellation_reason: cancellationReason.trim() })
+        .eq("id", selectedPurchase.id).eq("tenant_id", tenantId)
+        .in("status", ["draft", "received"]);
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setCancellationReason("");
+      setMessage(t("تم إلغاء الفاتورة بحركات عكسية مع الاحتفاظ بسجلها", "Invoice cancelled with reversal entries; its history was preserved"));
+      await refresh();
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
   const draftCount = purchases.filter((p) => p.status === "draft").length;
   const receivedCount = purchases.filter((p) => p.status === "received").length;
 
@@ -600,6 +619,21 @@ export function PurchaseInvoicesPanel() {
                     </a>
                   ))}
                 </div>
+
+                {selectedPurchase.status !== "cancelled" && isApprover && (
+                  <div className="mt-5 space-y-2 rounded-lg border border-destructive/40 p-3">
+                    <h3 className="font-semibold">{t("إلغاء الفاتورة بحركة عكسية", "Cancel Invoice with Reversal")}</h3>
+                    <input value={cancellationReason} onChange={(e) => setCancellationReason(e.target.value)} placeholder={t("سبب الإلغاء (إجباري)", "Cancellation reason (required)")} className="w-full rounded-lg border bg-background p-3" />
+                    <button type="button" disabled={cancelMutation.isPending || cancellationReason.trim().length < 3} onClick={() => {
+                      if (window.confirm(t("سيتم عكس المخزون والمصروف مع الاحتفاظ بالفاتورة. هل تؤكد الإلغاء؟", "Stock and expense will be reversed while retaining the invoice. Confirm cancellation?"))) cancelMutation.mutate();
+                    }} className="w-full rounded-lg border border-destructive p-3 font-semibold text-destructive disabled:opacity-50">
+                      {cancelMutation.isPending ? t("جارٍ الإلغاء...", "Cancelling...") : t("إلغاء الفاتورة", "Cancel Invoice")}
+                    </button>
+                    {Number(selectedPurchaseData?.supplier_credit_amount ?? 0) > 0 && (
+                      <p className="text-sm">{t("رصيد دائن لدى المورد:", "Supplier credit:")} {Number(selectedPurchaseData?.supplier_credit_amount).toLocaleString(numberLocale)} {t("ج.م", "EGP")}</p>
+                    )}
+                  </div>
+                )}
 
                 {selectedPurchase.status === "draft" && isApprover && (
                   <button type="button" disabled={purchaseItems.length === 0 || receiveMutation.isPending} onClick={() => {
