@@ -322,6 +322,7 @@ BEGIN
     WHERE m.tenant_id = OLD.tenant_id
       AND m.user_id = auth.uid()
       AND m.is_active
+      AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = OLD.branch_id)
     LIMIT 1;
 
     IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
@@ -644,6 +645,13 @@ CREATE POLICY inventory_adjustment_requests_create
   WITH CHECK (
     public.can_write(tenant_id, 'inventory')
     AND created_by = auth.uid()
+    AND EXISTS (
+      SELECT 1 FROM public.memberships m
+      WHERE m.tenant_id = inventory_adjustment_requests.tenant_id
+        AND m.user_id = auth.uid()
+        AND m.is_active
+        AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = inventory_adjustment_requests.branch_id)
+    )
   );
 
 CREATE OR REPLACE FUNCTION public.review_inventory_adjustment_request(
@@ -673,6 +681,7 @@ BEGIN
   WHERE m.tenant_id = v_request.tenant_id
     AND m.user_id = auth.uid()
     AND m.is_active
+    AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = v_request.branch_id)
   LIMIT 1;
 
   IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
@@ -818,6 +827,13 @@ BEGIN
     SELECT 1 FROM public.branches b
     WHERE b.id = _branch AND b.tenant_id = _tenant
   ) THEN RAISE EXCEPTION 'الفرع غير صحيح'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.memberships m
+    WHERE m.tenant_id = _tenant
+      AND m.user_id = auth.uid()
+      AND m.is_active
+      AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = _branch)
+  ) THEN RAISE EXCEPTION 'لا تملك صلاحية الوصول إلى مخزون هذا الفرع'; END IF;
 
   INSERT INTO public.inventory_stocktakes (tenant_id, branch_id, notes, created_by)
   VALUES (_tenant, _branch, NULLIF(btrim(_notes), ''), auth.uid())
@@ -869,7 +885,14 @@ BEGIN
   FOR UPDATE;
 
   IF NOT FOUND THEN RAISE EXCEPTION 'عملية الجرد غير موجودة'; END IF;
-  IF NOT public.can_write(v_take.tenant_id, 'inventory') THEN
+  IF NOT public.can_write(v_take.tenant_id, 'inventory')
+     OR NOT EXISTS (
+       SELECT 1 FROM public.memberships m
+       WHERE m.tenant_id = v_take.tenant_id
+         AND m.user_id = auth.uid()
+         AND m.is_active
+         AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = v_take.branch_id)
+     ) THEN
     RAISE EXCEPTION 'ليس لديك صلاحية إرسال الجرد للمراجعة';
   END IF;
   IF v_take.status <> 'draft' THEN RAISE EXCEPTION 'حالة الجرد لا تسمح بالإرسال'; END IF;
@@ -911,6 +934,7 @@ BEGIN
   WHERE m.tenant_id = v_take.tenant_id
     AND m.user_id = auth.uid()
     AND m.is_active
+    AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = v_take.branch_id)
   LIMIT 1;
 
   IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
