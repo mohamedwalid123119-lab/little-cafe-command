@@ -153,8 +153,12 @@ EXECUTE FUNCTION public.consume_inventory_cost_layers();
 CREATE TABLE public.inventory_cost_allocations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
+  branch_id uuid NOT NULL,
+  ingredient_id uuid NOT NULL,
   movement_id uuid NOT NULL,
-  quantity numeric(14,3) NOT NULL
+  cost_layer_id uuid NOT NULL,
+  quantity numeric(14,3) NOT NULL,
+  unit_cost numeric(14,4) NOT NULL
 );
 
 CREATE OR REPLACE FUNCTION public.purchase_item_guard()
