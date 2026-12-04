@@ -568,3 +568,379 @@ FOR EACH ROW EXECUTE FUNCTION public.audit_row();
 CREATE TRIGGER trg_audit_purchase_attachments
 AFTER INSERT ON public.purchase_attachments
 FOR EACH ROW EXECUTE FUNCTION public.audit_row();
+
+
+-- Pending waste/damage removals are not deducted until an owner or manager approves.
+CREATE TABLE public.inventory_adjustment_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL,
+  ingredient_id uuid NOT NULL,
+  request_type text NOT NULL CHECK (request_type IN ('waste','damage','other_use')),
+  quantity numeric(14,3) NOT NULL CHECK (quantity > 0),
+  unit_cost numeric(14,4) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 3 AND 500),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  created_by uuid NOT NULL DEFAULT auth.uid(),
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (branch_id, tenant_id) REFERENCES public.branches(id, tenant_id),
+  FOREIGN KEY (ingredient_id, tenant_id) REFERENCES public.ingredients(id, tenant_id)
+);
+CREATE INDEX inventory_adjustment_requests_pending_idx
+  ON public.inventory_adjustment_requests(tenant_id, branch_id, status, created_at DESC);
+
+ALTER TABLE public.inventory_adjustment_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.inventory_adjustment_requests FROM PUBLIC, anon;
+GRANT SELECT, INSERT ON public.inventory_adjustment_requests TO authenticated;
+GRANT ALL ON public.inventory_adjustment_requests TO service_role;
+
+CREATE POLICY inventory_adjustment_requests_read
+  ON public.inventory_adjustment_requests FOR SELECT TO authenticated
+  USING (public.has_module(tenant_id, 'inventory'));
+CREATE POLICY inventory_adjustment_requests_create
+  ON public.inventory_adjustment_requests FOR INSERT TO authenticated
+  WITH CHECK (
+    public.can_write(tenant_id, 'inventory')
+    AND created_by = auth.uid()
+  );
+
+CREATE OR REPLACE FUNCTION public.review_inventory_adjustment_request(
+  _request uuid,
+  _approve boolean,
+  _review_notes text DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_request public.inventory_adjustment_requests%ROWTYPE;
+  v_role text;
+  v_available numeric(14,3);
+BEGIN
+  SELECT * INTO v_request
+  FROM public.inventory_adjustment_requests
+  WHERE id = _request
+  FOR UPDATE;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'طلب الحركة غير موجود'; END IF;
+
+  SELECT m.role INTO v_role
+  FROM public.memberships m
+  WHERE m.tenant_id = v_request.tenant_id
+    AND m.user_id = auth.uid()
+    AND m.is_active
+  LIMIT 1;
+
+  IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
+    RAISE EXCEPTION 'اعتماد الهالك والتالف متاح للمالك أو المدير فقط';
+  END IF;
+  IF v_request.status <> 'pending' THEN
+    RAISE EXCEPTION 'تمت مراجعة هذا الطلب بالفعل';
+  END IF;
+
+  IF _approve THEN
+    SELECT COALESCE(s.quantity, 0) INTO v_available
+    FROM public.v_ingredient_stock s
+    WHERE s.tenant_id = v_request.tenant_id
+      AND s.branch_id = v_request.branch_id
+      AND s.ingredient_id = v_request.ingredient_id;
+
+    IF COALESCE(v_available, 0) < v_request.quantity THEN
+      RAISE EXCEPTION 'الرصيد الحالي لا يكفي لاعتماد الكمية المطلوبة';
+    END IF;
+
+    INSERT INTO public.inventory_movements (
+      tenant_id, branch_id, ingredient_id, movement_type,
+      quantity, unit_cost, reference_id, notes, created_by
+    )
+    VALUES (
+      v_request.tenant_id,
+      v_request.branch_id,
+      v_request.ingredient_id,
+      'waste',
+      -v_request.quantity,
+      v_request.unit_cost,
+      v_request.id,
+      v_request.request_type || ': ' || v_request.reason,
+      auth.uid()
+    );
+
+    UPDATE public.inventory_adjustment_requests
+    SET status = 'approved', reviewed_by = auth.uid(),
+        reviewed_at = now(), review_notes = NULLIF(btrim(_review_notes), '')
+    WHERE id = _request;
+  ELSE
+    UPDATE public.inventory_adjustment_requests
+    SET status = 'rejected', reviewed_by = auth.uid(),
+        reviewed_at = now(), review_notes = NULLIF(btrim(_review_notes), '')
+    WHERE id = _request;
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.review_inventory_adjustment_request(uuid, boolean, text)
+FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.review_inventory_adjustment_request(uuid, boolean, text)
+TO authenticated;
+
+CREATE TABLE public.inventory_stocktakes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','approved','rejected')),
+  notes text,
+  created_by uuid NOT NULL DEFAULT auth.uid(),
+  submitted_at timestamptz,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (branch_id, tenant_id) REFERENCES public.branches(id, tenant_id)
+);
+CREATE INDEX inventory_stocktakes_tenant_date_idx
+  ON public.inventory_stocktakes(tenant_id, branch_id, created_at DESC);
+
+CREATE TABLE public.inventory_stocktake_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  stocktake_id uuid NOT NULL,
+  branch_id uuid NOT NULL,
+  ingredient_id uuid NOT NULL,
+  expected_quantity numeric(14,3) NOT NULL DEFAULT 0,
+  counted_quantity numeric(14,3) NOT NULL CHECK (counted_quantity >= 0),
+  variance numeric(14,3) GENERATED ALWAYS AS (counted_quantity - expected_quantity) STORED,
+  unit_cost numeric(14,4) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (stocktake_id) REFERENCES public.inventory_stocktakes(id) ON DELETE RESTRICT,
+  FOREIGN KEY (branch_id, tenant_id) REFERENCES public.branches(id, tenant_id),
+  FOREIGN KEY (ingredient_id, tenant_id) REFERENCES public.ingredients(id, tenant_id),
+  UNIQUE (stocktake_id, ingredient_id)
+);
+CREATE INDEX inventory_stocktake_items_parent_idx
+  ON public.inventory_stocktake_items(stocktake_id, ingredient_id);
+
+ALTER TABLE public.inventory_stocktakes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inventory_stocktake_items ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.inventory_stocktakes, public.inventory_stocktake_items FROM PUBLIC, anon;
+GRANT SELECT ON public.inventory_stocktakes, public.inventory_stocktake_items TO authenticated;
+GRANT ALL ON public.inventory_stocktakes, public.inventory_stocktake_items TO service_role;
+
+CREATE POLICY inventory_stocktakes_read
+  ON public.inventory_stocktakes FOR SELECT TO authenticated
+  USING (public.has_module(tenant_id, 'inventory'));
+CREATE POLICY inventory_stocktake_items_read
+  ON public.inventory_stocktake_items FOR SELECT TO authenticated
+  USING (public.has_module(tenant_id, 'inventory'));
+CREATE POLICY inventory_stocktake_items_update_draft
+  ON public.inventory_stocktake_items FOR UPDATE TO authenticated
+  USING (
+    public.can_write(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.inventory_stocktakes s
+      WHERE s.id = inventory_stocktake_items.stocktake_id
+        AND s.tenant_id = inventory_stocktake_items.tenant_id
+        AND s.status = 'draft'
+    )
+  )
+  WITH CHECK (
+    public.can_write(tenant_id, 'inventory')
+    AND EXISTS (
+      SELECT 1 FROM public.inventory_stocktakes s
+      WHERE s.id = inventory_stocktake_items.stocktake_id
+        AND s.tenant_id = inventory_stocktake_items.tenant_id
+        AND s.status = 'draft'
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public.create_inventory_stocktake(
+  _tenant uuid,
+  _branch uuid,
+  _ingredient uuid DEFAULT NULL,
+  _notes text DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_stocktake uuid;
+BEGIN
+  IF NOT public.can_write(_tenant, 'inventory') THEN
+    RAISE EXCEPTION 'ليس لديك صلاحية إنشاء جرد';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch AND b.tenant_id = _tenant
+  ) THEN RAISE EXCEPTION 'الفرع غير صحيح'; END IF;
+
+  INSERT INTO public.inventory_stocktakes (tenant_id, branch_id, notes, created_by)
+  VALUES (_tenant, _branch, NULLIF(btrim(_notes), ''), auth.uid())
+  RETURNING id INTO v_stocktake;
+
+  INSERT INTO public.inventory_stocktake_items (
+    tenant_id, stocktake_id, branch_id, ingredient_id,
+    expected_quantity, counted_quantity, unit_cost
+  )
+  SELECT
+    i.tenant_id,
+    v_stocktake,
+    _branch,
+    i.id,
+    COALESCE(s.quantity, 0),
+    COALESCE(s.quantity, 0),
+    COALESCE(i.cost_per_base_unit, 0)
+  FROM public.ingredients i
+  LEFT JOIN public.v_ingredient_stock s
+    ON s.tenant_id = i.tenant_id
+   AND s.branch_id = _branch
+   AND s.ingredient_id = i.id
+  WHERE i.tenant_id = _tenant
+    AND i.is_active
+    AND (_ingredient IS NULL OR i.id = _ingredient);
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.inventory_stocktake_items WHERE stocktake_id = v_stocktake
+  ) THEN
+    RAISE EXCEPTION 'لا توجد خامات متاحة للجرد';
+  END IF;
+
+  RETURN v_stocktake;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_inventory_stocktake(_stocktake uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_take public.inventory_stocktakes%ROWTYPE;
+BEGIN
+  SELECT * INTO v_take
+  FROM public.inventory_stocktakes
+  WHERE id = _stocktake
+  FOR UPDATE;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'عملية الجرد غير موجودة'; END IF;
+  IF NOT public.can_write(v_take.tenant_id, 'inventory') THEN
+    RAISE EXCEPTION 'ليس لديك صلاحية إرسال الجرد للمراجعة';
+  END IF;
+  IF v_take.status <> 'draft' THEN RAISE EXCEPTION 'حالة الجرد لا تسمح بالإرسال'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.inventory_stocktake_items WHERE stocktake_id = _stocktake) THEN
+    RAISE EXCEPTION 'الجرد لا يحتوي على أصناف';
+  END IF;
+
+  UPDATE public.inventory_stocktakes
+  SET status = 'submitted', submitted_at = now()
+  WHERE id = _stocktake;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.review_inventory_stocktake(
+  _stocktake uuid,
+  _approve boolean,
+  _review_notes text DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_take public.inventory_stocktakes%ROWTYPE;
+  v_item record;
+  v_role text;
+  v_available numeric(14,3);
+BEGIN
+  SELECT * INTO v_take
+  FROM public.inventory_stocktakes
+  WHERE id = _stocktake
+  FOR UPDATE;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'عملية الجرد غير موجودة'; END IF;
+
+  SELECT m.role INTO v_role
+  FROM public.memberships m
+  WHERE m.tenant_id = v_take.tenant_id
+    AND m.user_id = auth.uid()
+    AND m.is_active
+  LIMIT 1;
+
+  IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
+    RAISE EXCEPTION 'اعتماد الجرد متاح للمالك أو المدير فقط';
+  END IF;
+  IF v_take.status <> 'submitted' THEN
+    RAISE EXCEPTION 'الجرد ليس في انتظار الاعتماد';
+  END IF;
+
+  IF _approve THEN
+    FOR v_item IN
+      SELECT ingredient_id, variance, unit_cost
+      FROM public.inventory_stocktake_items
+      WHERE stocktake_id = _stocktake
+      ORDER BY ingredient_id
+    LOOP
+      IF v_item.variance < 0 THEN
+        SELECT COALESCE(s.quantity, 0) INTO v_available
+        FROM public.v_ingredient_stock s
+        WHERE s.tenant_id = v_take.tenant_id
+          AND s.branch_id = v_take.branch_id
+          AND s.ingredient_id = v_item.ingredient_id;
+        IF COALESCE(v_available, 0) < abs(v_item.variance) THEN
+          RAISE EXCEPTION 'فرق الجرد يتجاوز الرصيد المتاح للصنف %', v_item.ingredient_id;
+        END IF;
+      END IF;
+
+      IF v_item.variance <> 0 THEN
+        INSERT INTO public.inventory_movements (
+          tenant_id, branch_id, ingredient_id, movement_type,
+          quantity, unit_cost, reference_id, notes, created_by
+        )
+        VALUES (
+          v_take.tenant_id, v_take.branch_id, v_item.ingredient_id, 'adjustment',
+          v_item.variance, v_item.unit_cost, v_take.id,
+          'تسوية فرق جرد معتمد', auth.uid()
+        );
+      END IF;
+    END LOOP;
+
+    UPDATE public.inventory_stocktakes
+    SET status = 'approved', reviewed_by = auth.uid(),
+        reviewed_at = now(), review_notes = NULLIF(btrim(_review_notes), '')
+    WHERE id = _stocktake;
+  ELSE
+    UPDATE public.inventory_stocktakes
+    SET status = 'rejected', reviewed_by = auth.uid(),
+        reviewed_at = now(), review_notes = NULLIF(btrim(_review_notes), '')
+    WHERE id = _stocktake;
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.create_inventory_stocktake(uuid, uuid, uuid, text)
+FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.submit_inventory_stocktake(uuid)
+FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.review_inventory_stocktake(uuid, boolean, text)
+FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_inventory_stocktake(uuid, uuid, uuid, text)
+TO authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_inventory_stocktake(uuid)
+TO authenticated;
+GRANT EXECUTE ON FUNCTION public.review_inventory_stocktake(uuid, boolean, text)
+TO authenticated;
+
+CREATE TRIGGER trg_audit_inventory_adjustment_requests
+AFTER INSERT ON public.inventory_adjustment_requests
+FOR EACH ROW EXECUTE FUNCTION public.audit_row();
+CREATE TRIGGER trg_audit_inventory_stocktakes
+AFTER INSERT ON public.inventory_stocktakes
+FOR EACH ROW EXECUTE FUNCTION public.audit_row();
