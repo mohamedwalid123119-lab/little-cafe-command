@@ -79,8 +79,56 @@ export function PurchaseInvoicesPanel() {
   const [totalPrice, setTotalPrice] = useState("");
   const [message, setMessage] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentSource, setPaymentSource] = useState("cash_session");
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [cashSessionId, setCashSessionId] = useState("");
+  const [paymentNotes, setPaymentNotes] = useState("");
+  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
 
   const selectedPurchase = purchases.find((p) => p.id === selectedPurchaseId);
+  const selectedPurchaseData = selectedPurchase as (typeof selectedPurchase & { paid_amount?: number; supplier_credit_amount?: number }) | undefined;
+  const isApprover = membership?.role === "owner" || membership?.role === "manager";
+
+  const { data: openCashSessions = [] } = useQuery({
+    queryKey: ["purchase-open-cash-sessions", tenantId, branchId],
+    enabled: Boolean(tenantId && branchId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("cash_sessions")
+        .select("id, opened_at")
+        .eq("tenant_id", tenantId).eq("branch_id", branchId).eq("status", "open")
+        .order("opened_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const { data: purchasePayments = [] } = useQuery({
+    queryKey: ["purchase-payments", selectedPurchaseId],
+    enabled: Boolean(selectedPurchaseId),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("purchase_payments")
+        .select("*").eq("purchase_id", selectedPurchaseId).order("paid_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const { data: purchaseAttachments = [] } = useQuery({
+    queryKey: ["purchase-attachments", selectedPurchaseId],
+    enabled: Boolean(selectedPurchaseId),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("purchase_attachments")
+        .select("*").eq("purchase_id", selectedPurchaseId).order("created_at", { ascending: false });
+      if (error) throw error;
+      return Promise.all((data ?? []).map(async (file: any) => {
+        const { data: signed, error: signedError } = await supabase.storage.from("purchase-invoices")
+          .createSignedUrl(file.storage_path, 3600);
+        if (signedError) throw signedError;
+        return { ...file, signedUrl: signed.signedUrl };
+      }));
+    },
+  });
 
   const { data: purchaseItems = [], isLoading: itemsLoading } = useQuery({
     queryKey: ["purchase-items", selectedPurchaseId],
