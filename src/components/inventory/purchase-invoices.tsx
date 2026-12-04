@@ -86,6 +86,8 @@ export function PurchaseInvoicesPanel() {
   const [paymentNotes, setPaymentNotes] = useState("");
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [cancellationReason, setCancellationReason] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("0");
+  const [taxAmount, setTaxAmount] = useState("0");
 
   const selectedPurchase = purchases.find((p) => p.id === selectedPurchaseId);
   const selectedPurchaseData = selectedPurchase as (typeof selectedPurchase & { paid_amount?: number; supplier_credit_amount?: number }) | undefined;
@@ -293,6 +295,26 @@ export function PurchaseInvoicesPanel() {
     },
     onSuccess: async () => {
       setMessage(t("تم استلام الفاتورة وتسجيل الكميات في المخزون", "Invoice received and quantities added to inventory"));
+      await refresh();
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
+
+  const totalsMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedPurchase || selectedPurchase.status !== "draft") throw new Error(t("لا يمكن تعديل فاتورة محفوظة", "Saved invoices cannot be edited"));
+      const discount = Number(discountAmount || 0);
+      const tax = Number(taxAmount || 0);
+      if (!Number.isFinite(discount) || discount < 0 || !Number.isFinite(tax) || tax < 0) throw new Error(t("راجع قيمة الخصم والضريبة", "Check discount and tax values"));
+      const subtotal = Number((selectedPurchase as any).subtotal_amount ?? selectedPurchase.total_amount);
+      if (discount > subtotal) throw new Error(t("الخصم أكبر من إجمالي الأصناف", "Discount exceeds the items subtotal"));
+      const { error } = await (supabase as any).from("purchases")
+        .update({ discount_amount: discount, tax_amount: tax })
+        .eq("id", selectedPurchase.id).eq("tenant_id", tenantId).eq("status", "draft");
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setMessage(t("تم تحديث إجمالي الفاتورة", "Invoice totals updated"));
       await refresh();
     },
     onError: (error: Error) => setMessage(error.message),
@@ -548,6 +570,22 @@ export function PurchaseInvoicesPanel() {
                         </strong>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {selectedPurchase.status === "draft" && (
+                  <div className="my-4 grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-sm font-medium">{t("الخصم بالجنيه", "Discount (EGP)")}</label>
+                      <input type="number" min="0" step="0.01" value={discountAmount} onChange={(e) => setDiscountAmount(e.target.value)} className="w-full rounded-lg border bg-background p-3" />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-sm font-medium">{t("الضريبة بالجنيه", "Tax (EGP)")}</label>
+                      <input type="number" min="0" step="0.01" value={taxAmount} onChange={(e) => setTaxAmount(e.target.value)} className="w-full rounded-lg border bg-background p-3" />
+                    </div>
+                    <button type="button" onClick={() => totalsMutation.mutate()} disabled={totalsMutation.isPending} className="rounded-lg border p-3 font-semibold sm:col-span-2">
+                      {totalsMutation.isPending ? t("جارٍ تحديث الإجمالي...", "Updating totals...") : t("حفظ الخصم والضريبة", "Save discount and tax")}
+                    </button>
                   </div>
                 )}
 
