@@ -356,6 +356,55 @@ BEGIN
         AND movement_type IN ('supplier_return','supplier_exchange')) <> 2 THEN
     RAISE EXCEPTION 'Supplier return and replacement movements are missing';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.inventory_cost_layers l
+    JOIN public.inventory_movements m ON m.id = l.source_movement_id
+    WHERE m.reference_id = '80000000-0000-0000-0000-000000000001'
+      AND m.movement_type = 'supplier_exchange'
+      AND l.original_quantity = 2
+      AND l.remaining_quantity = 2
+      AND l.unit_cost = 0.09
+  ) THEN
+    RAISE EXCEPTION 'Supplier replacement receipt did not create its FIFO cost layer';
+  END IF;
+END $assert$;
+
+-- Consume the entire shared balance: this proves the replacement quantity
+-- is actually available to FIFO, not merely visible in the stock balance.
+INSERT INTO public.inventory_movements (
+  tenant_id, branch_id, ingredient_id, movement_type,
+  quantity, unit_cost, notes, created_by
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '50000000-0000-0000-0000-000000000002',
+  'sale',
+  -8,
+  0,
+  'FIFO sale after supplier exchange',
+  auth.uid()
+);
+
+DO $assert$
+BEGIN
+  IF (SELECT COALESCE(SUM(quantity), 0)
+      FROM public.inventory_cost_allocations
+      WHERE movement_id = (
+        SELECT id FROM public.inventory_movements
+        WHERE notes = 'FIFO sale after supplier exchange'
+        ORDER BY created_at DESC
+        LIMIT 1
+      )) <> 8 THEN
+    RAISE EXCEPTION 'FIFO did not allocate the full sale quantity after supplier exchange';
+  END IF;
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND branch_id = '20000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000002') <> 0 THEN
+    RAISE EXCEPTION 'Stock balance is not zero after consuming the post-exchange balance';
+  END IF;
 END $assert$;
 
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;
