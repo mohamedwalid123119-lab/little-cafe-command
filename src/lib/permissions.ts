@@ -3,7 +3,7 @@ export const MODULES = { dashboard:"لوحة التحكم",pos:"نقطة الب�
 export type ModuleKey = keyof typeof MODULES;
 export const ROLE_LABELS: Record<TenantRole,string> = { owner:"المالك",manager:"مدير",cashier:"كاشير",barista:"باريستا",captain:"كابتن",inventory_manager:"مسؤول مخزون" };
 export function roleDefaultModules(role:TenantRole):ModuleKey[]{switch(role){case "owner":return Object.keys(MODULES) as ModuleKey[];case "manager":return ["dashboard","pos","products","menu","recipes","cost","inventory","suppliers","expenses","reports"];case "cashier":case "barista":case "captain":return ["pos"];case "inventory_manager":return ["dashboard","inventory","suppliers"];}}
-export function hasModule(m:{role:TenantRole;modules:string[]|null},module:ModuleKey){if(m.role==="owner")return true;return(m.modules??roleDefaultModules(m.role)).includes(module);}
+export function hasModule(m:{role:TenantRole;modules:string[]|null},module:ModuleKey){if(m.role==="owner")return true;const allowed=m.modules??roleDefaultModules(m.role);if(module==="menu"&&allowed.includes("products"))return true;return allowed.includes(module);}
 
 
 export type PlanFeatureSet = Record<string, boolean> | string[] | null | undefined;
