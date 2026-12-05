@@ -208,12 +208,12 @@ function PublicMenuPage() {
       {menu.ordering_enabled !== false && cart.length > 0 && (
         <section className={"fixed inset-x-0 bottom-0 z-30 border-t p-4 shadow-2xl backdrop-blur " + theme.cart}>
           <div className="mx-auto max-w-5xl space-y-3">
-            <div className="flex items-center justify-between"><h2 className="flex items-center gap-2 font-black"><ShoppingBag className={"size-5 " + theme.eyebrow} /> {tr("سلتك", "Your cart")} ({cartCount})</h2><strong className="text-[#d8b56c]">{money(cartTotal, menu.currency, language)} {tr("قبل الضريبة", "before tax")}</strong></div>
+            <div className="flex items-center justify-between"><h2 className="flex items-center gap-2 font-black"><ShoppingBag className={"size-5 " + theme.eyebrow} /> {tr("سلتك", "Your cart")} ({cartCount})</h2><strong className={theme.eyebrow}>{money(cartTotal, menu.currency, language)} {tr("قبل الضريبة", "before tax")}</strong></div>
             <div className="max-h-36 space-y-2 overflow-y-auto">
               {cart.map((item) => (
                 <div key={item.variant_id} className="flex items-center justify-between gap-3 rounded-xl border border-current/10 bg-current/5 px-3 py-2">
                   <span className="min-w-0 truncate text-sm">{item.name}</span>
-                  <div className="flex shrink-0 items-center gap-3"><button type="button" onClick={() => changeQuantity(item.variant_id, -1)} className="grid size-8 place-items-center rounded-lg border border-current/20"><Minus className="size-3.5" /></button><b>{item.quantity}</b><button type="button" onClick={() => changeQuantity(item.variant_id, 1)} className="grid size-8 place-items-center rounded-lg border border-white/15"><Plus className="size-3.5" /></button></div>
+                  <div className="flex shrink-0 items-center gap-3"><button type="button" onClick={() => changeQuantity(item.variant_id, -1)} className="grid size-8 place-items-center rounded-lg border border-current/20"><Minus className="size-3.5" /></button><b>{item.quantity}</b><button type="button" onClick={() => changeQuantity(item.variant_id, 1)} className="grid size-8 place-items-center rounded-lg border border-current/20"><Plus className="size-3.5" /></button></div>
                 </div>
               ))}
             </div>
