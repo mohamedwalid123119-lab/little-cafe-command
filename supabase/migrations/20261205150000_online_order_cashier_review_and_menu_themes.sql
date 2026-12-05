@@ -137,12 +137,14 @@ begin
     raise exception 'ليس لديك صلاحية مراجعة طلبات هذا الفرع';
   end if;
 
-  if v_order.cash_session_id is null or not exists (
-    select 1 from public.cash_sessions cs
-    where cs.id = v_order.cash_session_id
-      and cs.tenant_id = v_order.tenant_id
-      and cs.branch_id = v_order.branch_id
-      and cs.status = 'open'
+  if _decision in ('accept','send') and (
+    v_order.cash_session_id is null or not exists (
+      select 1 from public.cash_sessions cs
+      where cs.id = v_order.cash_session_id
+        and cs.tenant_id = v_order.tenant_id
+        and cs.branch_id = v_order.branch_id
+        and cs.status = 'open'
+    )
   ) then
     raise exception 'وردية الطلب مغلقة؛ لا يمكن قبول الطلب أو إرساله للباريستا';
   end if;
