@@ -256,7 +256,21 @@ create table public.inventory_movements (
   unit_cost numeric,
   reference_id uuid,
   notes text,
-  created_by uuid
+  created_by uuid,
+  created_at timestamptz not null default now()
+);
+
+create table public.inventory_cost_layers (
+  id uuid primary key default gen_random_uuid(),
+  remaining_quantity numeric not null default 0,
+  original_quantity numeric not null default 0
+);
+
+create table public.inventory_cost_allocations (
+  id uuid primary key default gen_random_uuid(),
+  movement_id uuid not null,
+  cost_layer_id uuid not null,
+  quantity numeric not null
 );
 
 create table public.subscription_plans (
