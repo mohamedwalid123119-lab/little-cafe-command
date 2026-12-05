@@ -385,14 +385,18 @@ VALUES (
   0,
   'FIFO sale after supplier exchange',
   auth.uid()
-)
-RETURNING id AS exchange_sale_movement_id \gset
+);
 
 DO $assert$
 BEGIN
   IF (SELECT COALESCE(SUM(quantity), 0)
       FROM public.inventory_cost_allocations
-      WHERE movement_id = :'exchange_sale_movement_id') <> 8 THEN
+      WHERE movement_id = (
+        SELECT id FROM public.inventory_movements
+        WHERE notes = 'FIFO sale after supplier exchange'
+        ORDER BY created_at DESC
+        LIMIT 1
+      )) <> 8 THEN
     RAISE EXCEPTION 'FIFO did not allocate the full sale quantity after supplier exchange';
   END IF;
   IF (SELECT quantity FROM public.v_ingredient_stock
