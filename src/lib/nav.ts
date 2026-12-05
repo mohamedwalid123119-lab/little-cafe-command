@@ -1,7 +1,8 @@
 
 import {
   BarChart3,
-  Package,\n  BookOpen,
+  Package,
+  BookOpen,
   Warehouse,
   Calculator,
   ChefHat,
@@ -24,7 +25,8 @@ export interface NavItem {
     | "/app"
     | "/app/pos"
     | "/app/barista"
-    | "/app/products"\n    | "/app/menu"
+    | "/app/products"
+    | "/app/menu"
     | "/app/recipes"
     | "/app/cost"
     | "/app/inventory"
