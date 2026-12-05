@@ -518,6 +518,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onSuccess: async (_data, variables) => {
       setOnlineCancelOrderId(null);
       setOnlineCancelReason("");
+      if (variables.decision === "send") setTab("all");
       toast.success(variables.decision === "accept"
         ? "تم قبول الطلب. اضغط إرسال للباريستا عند الجاهزية."
         : variables.decision === "send"
