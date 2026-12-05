@@ -111,6 +111,7 @@ begin
   end if;
 
   if v_order.order_source <> 'qr'
+     or v_order.online_order_status is null
      or v_order.online_order_status not in ('awaiting_cashier','accepted')
      or v_order.status <> 'pending'
      or v_order.payment_status is distinct from 'unpaid'
