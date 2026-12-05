@@ -9,6 +9,7 @@ declare
   v_variant uuid := gen_random_uuid();
   v_single uuid := gen_random_uuid();
   v_reject uuid := gen_random_uuid();
+  v_cancel uuid := gen_random_uuid();
   v_table_one uuid := gen_random_uuid();
   v_table_two uuid := gen_random_uuid();
   v_paid_count integer;
@@ -99,6 +100,30 @@ begin
       raise;
     end if;
   end;
+
+  -- A paid order still waiting for barista acceptance can be voided by management.
+  insert into public.orders (
+    id, tenant_id, branch_id, cash_session_id, order_type, status,
+    total, payment_status, barista_status, barista_preparation_status,
+    created_by, order_number
+  ) values (
+    v_cancel, v_tenant, v_branch, v_session, 'takeaway', 'pending',
+    25, 'unpaid', 'sent', 'queued', auth.uid(), 9003
+  );
+  insert into public.order_items (
+    tenant_id, order_id, product_id, variant_id, product_name, quantity, unit_price
+  ) values (
+    v_tenant, v_cancel, v_product, v_variant, 'Payment independence test', 1, 25
+  );
+  perform public.pay_order(v_cancel, 'cash');
+  perform public.soft_delete_order(v_cancel, 'Customer cancellation');
+  if not exists (
+    select 1 from public.orders
+    where id = v_cancel and status = 'cancelled'
+      and payment_status = 'paid' and deleted_at is not null
+  ) then
+    raise exception 'Manager could not cancel and void a paid order still waiting for the barista';
+  end if;
 
   -- Combined table settlement also works while every ticket is still waiting.
   insert into public.orders (
