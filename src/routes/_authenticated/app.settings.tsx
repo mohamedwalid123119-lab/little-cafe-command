@@ -12,6 +12,7 @@ import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
 import { PublicMenuManager } from "@/components/settings/PublicMenuManager";
+import { PrinterSettings } from "@/components/settings/PrinterSettings";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -612,6 +613,8 @@ function Settings({ tenantId }: { tenantId: string }) {
           )}
         </div>
       </section>
+
+      <PrinterSettings tenantId={tenantId} language={language} />
 
       <PublicMenuManager tenantId={tenantId} branches={branches.filter((branch) => branch.is_active)} />
 
