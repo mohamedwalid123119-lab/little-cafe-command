@@ -21,7 +21,7 @@ grant select, insert, update on public.tenant_menu_settings to authenticated;
 drop policy if exists tenant_menu_settings_read on public.tenant_menu_settings;
 create policy tenant_menu_settings_read
 on public.tenant_menu_settings for select to authenticated
-using (public.is_tenant_member(tenant_id));
+using (public.can_write(tenant_id, 'products'));
 
 drop policy if exists tenant_menu_settings_insert on public.tenant_menu_settings;
 create policy tenant_menu_settings_insert
