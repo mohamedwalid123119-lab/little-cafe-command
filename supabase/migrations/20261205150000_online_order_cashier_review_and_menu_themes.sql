@@ -97,7 +97,7 @@ begin
     raise exception 'يجب تسجيل الدخول أولاً';
   end if;
 
-  if _decision not in ('accept','cancel') then
+  if coalesce(_decision, '') not in ('accept','cancel') then
     raise exception 'قرار الطلب غير صحيح';
   end if;
 
