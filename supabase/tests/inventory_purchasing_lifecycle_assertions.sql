@@ -386,7 +386,7 @@ VALUES (
   'FIFO sale after supplier exchange',
   auth.uid()
 )
-RETURNING id AS exchange_sale_movement_id \\gset
+RETURNING id AS exchange_sale_movement_id \gset
 
 DO $assert$
 BEGIN
