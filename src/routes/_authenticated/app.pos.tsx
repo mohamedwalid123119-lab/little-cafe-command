@@ -1,6 +1,6 @@
 
 import { useMemo, useState } from "react";
-import { Printer } from "lucide-react";
+import { Printer, Globe, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -49,6 +49,10 @@ type OrderRow = {
   order_number: number | null;
   order_type: string;
   status: string;
+  order_source?: "pos" | "qr";
+  online_order_status?: "awaiting_cashier" | "accepted" | "sent" | "cancelled" | null;
+  online_order_cancel_reason?: string | null;
+  online_order_cancelled_at?: string | null;
   payment_status?: string;
   total: number;
   subtotal?: number;
@@ -112,7 +116,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [deleteReason, setDeleteReason] = useState("");
   const [showSummary, setShowSummary] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [tab, setTab] = useState<"all" | "deleted">("all");
+  const [tab, setTab] = useState<"all" | "deleted" | "online">("all");
+  const [onlineCancelOrderId, setOnlineCancelOrderId] = useState<string | null>(null);
+  const [onlineCancelReason, setOnlineCancelReason] = useState("");
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState("today");
   const [paymentFilter, setPaymentFilter] = useState("all");
@@ -155,7 +161,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .eq("branch_id", branchId)
         .eq("cash_session_id", session!.id)
         .order("created_at", { ascending: false })
-        .limit(100);
+        .limit(200);
       if (error) throw error;
       return (data ?? []) as CashMovementRow[];
     },
@@ -169,7 +175,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       const { data, error } = await (supabase as any)
         .from("orders")
         .select(`
-          id, tenant_id, branch_id, order_number, order_type, status, payment_status,
+          id, tenant_id, branch_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
@@ -178,7 +184,34 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .eq("branch_id", branchId)
         .eq("cash_session_id", session!.id)
         .order("created_at", { ascending: false })
-        .limit(100);
+        .limit(200);
+      if (error) throw error;
+      return (data ?? []) as OrderRow[];
+    },
+  });
+
+  const { data: onlineOrders = [], refetch: refetchOnlineOrders } = useQuery<OrderRow[]>({
+    queryKey: ["pos-online-orders", tenantId, branchId],
+    enabled: Boolean(branchId),
+    refetchInterval: 5000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("orders")
+        .select(`
+          id, tenant_id, branch_id, order_number, order_type, status, order_source,
+          online_order_status, online_order_cancel_reason, online_order_cancelled_at,
+          payment_status, subtotal, discount, tax, total, payment_method, created_at,
+          table_label, deleted_at, notes, barista_status, barista_preparation_status,
+          barista_rejection_reason,
+          order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
+        `)
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("order_source", "qr")
+        .in("online_order_status", ["awaiting_cashier", "accepted", "cancelled"])
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(500);
       if (error) throw error;
       return (data ?? []) as OrderRow[];
     },
@@ -283,6 +316,9 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     order_restored: "استعادة الطلب",
     order_deleted: "حذف نهائي",
     order_print_requested: "طلب طباعة",
+    online_order_accepted: "قبول طلب أونلاين",
+    online_order_sent_to_barista: "إرسال طلب أونلاين للباريستا",
+    online_order_cancelled: "إلغاء طلب أونلاين",
     barista_preparation_status_changed: "إنهاء تحضير الطلب",
     item_added: "إضافة صنف",
     item_updated: "تعديل صنف",
@@ -470,6 +506,29 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر حذف الطلب."),
   });
 
+  const reviewOnlineOrderMutation = useMutation({
+    mutationFn: async ({ orderId, decision, reason }: { orderId: string; decision: "accept" | "send" | "cancel"; reason?: string }) => {
+      const { error } = await (supabase as any).rpc("review_online_menu_order", {
+        _order: orderId,
+        _decision: decision,
+        _reason: reason?.trim() || null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async (_data, variables) => {
+      setOnlineCancelOrderId(null);
+      setOnlineCancelReason("");
+      if (variables.decision === "send") setTab("all");
+      toast.success(variables.decision === "accept"
+        ? "تم قبول الطلب. اضغط إرسال للباريستا عند الجاهزية."
+        : variables.decision === "send"
+          ? "تم إرسال الطلب للباريستا ونقله إلى قائمة الطلبات المنتظرة للتحصيل."
+          : "تم إلغاء الطلب وحفظه في سجل طلبات الأونلاين.");
+      await refreshData();
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تحديث طلب الأونلاين."),
+  });
+
   const restoreOrderMutation = useMutation({
     mutationFn: async () => {
       if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
@@ -525,6 +584,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   async function refreshData() {
     await Promise.all([
       refetchOrders(),
+      refetchOnlineOrders(),
       queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
       queryClient.invalidateQueries({ queryKey: ["ingredients"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-catalog"] }),
@@ -565,9 +625,16 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
 
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return orders.filter((order) => {
+    const sourceOrders = tab === "online" ? onlineOrders : orders;
+    return sourceOrders.filter((order) => {
       const isDeleted = Boolean(order.deleted_at);
-      if (tab === "deleted" ? !isDeleted : isDeleted) return false;
+      if (tab === "deleted") {
+        if (!isDeleted) return false;
+      } else if (tab === "online") {
+        if (isDeleted || order.order_source !== "qr" || !["awaiting_cashier", "accepted", "cancelled"].includes(order.online_order_status ?? "")) return false;
+      } else {
+        if (isDeleted || (order.order_source === "qr" && order.online_order_status !== "sent")) return false;
+      }
 
       const searchable = [
         String(order.order_number ?? ""),
@@ -576,40 +643,44 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       ].join(" ").toLowerCase();
       if (term && !searchable.includes(term)) return false;
 
-      if (paymentFilter !== "all" && order.payment_method !== paymentFilter) return false;
-      if (discountFilter === "yes" && Number(order.discount ?? 0) <= 0) return false;
-      if (discountFilter === "no" && Number(order.discount ?? 0) > 0) return false;
+      if (tab !== "online") {
+        if (paymentFilter !== "all" && order.payment_method !== paymentFilter) return false;
+        if (discountFilter === "yes" && Number(order.discount ?? 0) <= 0) return false;
+        if (discountFilter === "no" && Number(order.discount ?? 0) > 0) return false;
 
-      const created = new Date(order.created_at);
-      const today = new Date();
-      const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-      if (dateFilter === "today" && created < start) return false;
-      if (dateFilter === "custom") {
-        if (filterFrom && created < new Date(`${filterFrom}T00:00:00`)) return false;
-        if (filterTo && created > new Date(`${filterTo}T23:59:59`)) return false;
+        const created = new Date(order.created_at);
+        const today = new Date();
+        const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        if (dateFilter === "today" && created < start) return false;
+        if (dateFilter === "custom") {
+          if (filterFrom && created < new Date(`${filterFrom}T00:00:00`)) return false;
+          if (filterTo && created > new Date(`${filterTo}T23:59:59`)) return false;
+        }
       }
       return true;
     });
-  }, [orders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
+  }, [orders, onlineOrders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
 
   const openTableGroups = useMemo(() => {
+    if (tab === "online") return [];
     const visibleIds = new Set(filteredOrders.map((order) => order.id));
     return groupOpenTableOrders(
-      orders.filter((order) => !order.deleted_at && order.order_type === "dine_in")
+      orders.filter((order) => !order.deleted_at && order.order_type === "dine_in"
+        && (order.order_source !== "qr" || order.online_order_status === "sent"))
     ).filter((group) => group.orders.some((order) => visibleIds.has(order.id)));
-  }, [orders, filteredOrders]);
+  }, [orders, filteredOrders, tab]);
   const groupedOpenOrderIds = useMemo(
     () => new Set(openTableGroups.flatMap((group) => group.orders.map((order) => order.id))),
     [openTableGroups],
   );
-  const visibleOrders = filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
+  const visibleOrders = tab === "online" ? filteredOrders : filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
 
   const paidOrders = orders.filter((o) => o.payment_status === "paid");
   const salesTotal = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.payment_status !== "paid");
+  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -623,8 +694,15 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   }
 
   function statusText(order: OrderRow) {
+    if (order.online_order_status === "cancelled") return "طلب أونلاين ملغي";
+    if (order.online_order_status === "awaiting_cashier") return "طلب أونلاين بانتظار مراجعة الكاشير";
     if (order.status === "completed" && order.payment_status === "paid") return "مدفوع ومكتمل";
     if (order.barista_status === "rejected") return "مرفوض من الباريستا";
+    if (order.order_source === "qr" && order.online_order_status === "sent" && order.payment_status !== "paid") {
+      if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return "منتظر التحصيل · جاهز";
+      if (order.barista_status === "accepted") return "منتظر التحصيل · قيد التحضير";
+      return "منتظر التحصيل · تم الإرسال للباريستا";
+    }
     if (order.payment_status === "paid" && order.barista_status === "sent") return "مدفوع — بانتظار قبول الباريستا";
     if (order.barista_status === "sent") return "بانتظار قبول الباريستا";
     if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return order.payment_status === "paid" ? "مدفوع — جاهز" : "جاهز للتحصيل";
@@ -679,7 +757,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <label className="min-w-44 flex-1 text-sm font-semibold">النقد الفعلي عند الإغلاق بالجنيه
               <input type="number" min="0" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} placeholder="أدخل المبلغ بعد العد" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
             </label>
-            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at)} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
           </div>
@@ -786,11 +864,20 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={() => setTab("all")} className={`rounded-xl px-5 py-2 text-sm font-bold ${tab === "all" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>الكل</button>
             <button onClick={() => setTab("deleted")} className={`rounded-xl px-5 py-2 text-sm font-bold ${tab === "deleted" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>المحذوفات</button>
+            <button onClick={() => setTab("online")} className={`inline-flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-bold ${tab === "online" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
+              <Globe className="size-4"/> طلب أونلاين
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs">{onlineOrders.length}</span>
+            </button>
           </div>
 
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطاولة أو اسم المنتج..." className="h-12 w-full rounded-xl border bg-background px-4" />
 
           <div className="space-y-3">
+            {tab === "online" && (
+              <div className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">
+                طلبات QR تظهر هنا أولًا. القبول يرسل الطلب للباريستا وينقله إلى «الكل» ضمن الطلبات المنتظرة للتحصيل. الإلغاء يحفظ الطلب في السجل ولا يحذفه.
+              </div>
+            )}
             {openTableGroups.map((group) => {
               const groupOrders = group.orders.map((item) => orders.find((order) => order.id === item.id)).filter((order): order is OrderRow => Boolean(order));
               return (
@@ -848,9 +935,54 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             })}
             {visibleOrders.length === 0 && openTableGroups.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-                لا توجد عمليات مطابقة للفلاتر الحالية.
+                {tab === "online" ? "لا توجد طلبات أونلاين في هذه الوردية." : "لا توجد عمليات مطابقة للفلاتر الحالية."}
               </div>
-            ) : visibleOrders.map((order) => (
+            ) : visibleOrders.map((order) => tab === "online" ? (
+              <article key={order.id} className={`rounded-2xl border bg-card p-4 ${order.online_order_status === "cancelled" ? "border-red-500/30 opacity-90" : "border-amber-500/40"}`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-lg font-black">طلب أونلاين #{order.order_number ?? order.id.slice(0, 8)}</h4>
+                      <span className={`rounded-full px-3 py-1 text-xs font-bold ${order.online_order_status === "cancelled" ? "bg-red-500/10 text-red-700 dark:text-red-300" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>
+                        {order.online_order_status === "cancelled" ? "ملغي" : order.online_order_status === "accepted" ? "تم القبول · بانتظار الإرسال" : "بانتظار قرار الكاشير"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">ترابيزة {order.table_label ?? "—"} · {dateLabel(order.created_at)} · {time(order.created_at)}</p>
+                  </div>
+                  <b className="text-xl text-primary">{money(Number(order.total), tenant.currency)}</b>
+                </div>
+                <div className="mt-3 divide-y rounded-xl border">
+                  {(order.order_items ?? []).map((item, index) => (
+                    <div key={index} className="flex items-center justify-between gap-3 p-3 text-sm">
+                      <span>{item.product_name}</span><b>× {item.quantity}</b>
+                    </div>
+                  ))}
+                </div>
+                {order.notes && <p className="mt-3 rounded-lg bg-muted p-3 text-sm">ملاحظات العميل: {order.notes}</p>}
+                {order.online_order_status === "cancelled" ? (
+                  <div className="mt-3 rounded-xl bg-red-500/5 p-3 text-sm text-red-700 dark:text-red-300">
+                    <b>تم إلغاء هذا الطلب</b>
+                    {order.online_order_cancel_reason && <p className="mt-1">السبب: {order.online_order_cancel_reason}</p>}
+                    <p className="mt-1 text-xs opacity-75">{order.online_order_cancelled_at ? "وقت الإلغاء: " + dateLabel(order.online_order_cancelled_at) + " · " + time(order.online_order_cancelled_at) : "محفوظ في سجل الطلبات"}</p>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {order.online_order_status === "awaiting_cashier" ? (
+                      <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => reviewOnlineOrderMutation.mutate({orderId:order.id,decision:"accept"})} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-50">
+                        <Check className="size-4"/> قبول الطلب
+                      </button>
+                    ) : (
+                      <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => reviewOnlineOrderMutation.mutate({orderId:order.id,decision:"send"})} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-2 font-bold text-white disabled:opacity-50">
+                        <Check className="size-4"/> إرسال الطلب للباريستا
+                      </button>
+                    )}
+                    <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => {setOnlineCancelOrderId(order.id);setOnlineCancelReason("");}} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-500/40 px-4 py-2 font-bold text-red-700 dark:text-red-300 disabled:opacity-50">
+                      <X className="size-4"/> إلغاء
+                    </button>
+                  </div>
+                )}
+              </article>
+            ) : (
               <button key={order.id} onClick={() => setSelectedOrder(order)} className="block w-full rounded-2xl border bg-card p-4 text-right transition hover:border-primary hover:shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -976,6 +1108,22 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         </>
       )}
 
+      {onlineCancelOrderId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3" onClick={() => setOnlineCancelOrderId(null)}>
+          <section role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <h3 className="text-lg font-black">تأكيد إلغاء طلب الأونلاين</h3>
+            <p className="mt-1 text-sm text-muted-foreground">سيظل الطلب محفوظًا في سجل طلبات الأونلاين بحالة «ملغي» ولن يُرسل للباريستا أو يُحصّل.</p>
+            <label className="mt-4 block text-sm font-semibold">سبب الإلغاء (اختياري)
+              <textarea value={onlineCancelReason} onChange={(event) => setOnlineCancelReason(event.target.value)} maxLength={500} rows={3} placeholder="اكتب سبب الإلغاء..." className="mt-2 w-full rounded-xl border bg-background p-3"/>
+            </label>
+            <div className="mt-4 flex gap-2">
+              <button type="button" onClick={() => setOnlineCancelOrderId(null)} className="min-h-11 flex-1 rounded-xl border px-4 font-bold">رجوع</button>
+              <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => reviewOnlineOrderMutation.mutate({orderId:onlineCancelOrderId,decision:"cancel",reason:onlineCancelReason})} className="min-h-11 flex-1 rounded-xl bg-red-700 px-4 font-bold text-white disabled:opacity-50">{reviewOnlineOrderMutation.isPending ? "جارٍ الإلغاء..." : "تأكيد الإلغاء"}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {selectedOrder && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" onClick={() => setSelectedOrder(null)}>
           <section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -1091,6 +1239,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             {!selectedOrder.deleted_at
               && selectedOrder.status === "pending"
               && selectedOrder.payment_status === "unpaid"
+              && selectedOrder.order_source !== "qr"
               && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
                 <button onClick={() => beginEditOrder(selectedOrder)} className="mt-4 w-full rounded-xl border border-primary py-3 font-bold text-primary">
                   تعديل الطلب قبل إعادة إرساله

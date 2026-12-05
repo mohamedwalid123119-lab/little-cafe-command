@@ -352,25 +352,44 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $pay_order_stub$
+declare
+  v_order public.orders%rowtype;
 begin
+  select * into v_order from public.orders where id = _order for update;
+  if not found then raise exception 'stub order not found'; end if;
+  if v_order.status <> 'pending' or v_order.payment_status <> 'unpaid' then
+    raise exception 'stub order is not payable';
+  end if;
   update public.orders
   set status = 'completed',
       payment_status = 'paid',
       payment_method = _payment_method,
       paid_at = now(),
       updated_at = now()
-  where id = _order
-    and status = 'pending'
-    and payment_status = 'unpaid';
-
-  if not found then
-    raise exception 'stub pay_order could not settle ticket';
-  end if;
-
+  where id = _order;
   return _order;
 end
-$$;
+$pay_order_stub$;
+
+create function public.send_order_to_barista(_order uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $send_order_stub$
+declare
+  v_order public.orders%rowtype;
+begin
+  select * into v_order from public.orders where id = _order for update;
+  if not found then raise exception 'stub order not found'; end if;
+  if v_order.status <> 'pending' then
+    raise exception 'stub order is not pending';
+  end if;
+  update public.orders set barista_status = 'sent', sent_to_barista_at = now()
+  where id = _order;
+end
+$send_order_stub$;
 
 -- Match the existing production RPC ACL so CREATE OR REPLACE can be
 -- verified to preserve its authenticated-only execute permission.

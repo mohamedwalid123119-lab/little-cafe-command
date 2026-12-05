@@ -243,8 +243,10 @@ begin
       and cash_session_id = v_session
       and status = 'pending'
       and payment_status = 'unpaid'
-      and barista_status = 'sent'
-      and barista_preparation_status = 'queued'
+      and order_source = 'qr'
+      and online_order_status = 'awaiting_cashier'
+      and barista_status = 'not_sent'
+      and sent_to_barista_at is null
       and table_label = 'T-QR-1'
   ) then
     raise exception 'Public order did not enter the cashier/barista workflow correctly';
@@ -326,6 +328,22 @@ begin
 
   alter table public.public_menu_tokens enable trigger trg_public_menu_token_cooldown;
 
+  perform public.review_online_menu_order(v_order_id, 'accept', null);
+
+  begin
+    perform public.pay_order(v_order_id, 'cash');
+    raise exception 'TEST_EXPECTED_CASHIER_DISPATCH_GATE';
+  exception when others then
+    get stacked diagnostics v_error = message_text;
+    if v_error = 'TEST_EXPECTED_CASHIER_DISPATCH_GATE' then
+      raise exception 'QR order could be paid before the cashier sent it to the barista';
+    end if;
+    if position('يجب إرسال طلب الأونلاين للباريستا أولاً' in v_error) = 0 then
+      raise;
+    end if;
+  end;
+
+  perform public.review_online_menu_order(v_order_id, 'send', null);
   update public.orders set barista_status = 'accepted' where id = v_order_id;
   if (select barista_preparation_status from public.orders where id = v_order_id) <> 'preparing' then
     raise exception 'Accepting a QR order did not move it to preparing';

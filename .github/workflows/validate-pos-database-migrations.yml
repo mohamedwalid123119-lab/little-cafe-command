@@ -152,6 +152,68 @@ jobs:
           end $assert$;
           SQL
 
+      - name: Apply online order cashier review and menu theme migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261205150000_online_order_cashier_review_and_menu_themes.sql
+
+      - name: Assert QR cashier review lifecycle and menu themes
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          do $qr_review_assert$
+          declare
+            v_tenant uuid := '10000000-0000-0000-0000-000000000001';
+            v_branch uuid := '20000000-0000-0000-0000-000000000001';
+            v_session uuid := '30000000-0000-0000-0000-000000000001';
+            v_accept uuid := '40000000-0000-0000-0000-000000000001';
+            v_cancel uuid := '40000000-0000-0000-0000-000000000002';
+          begin
+            if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='orders' and column_name='order_source') then
+              raise exception 'orders.order_source was not created';
+            end if;
+            if position('awaiting_cashier' in pg_get_functiondef('public.submit_public_menu_order(uuid,jsonb,text)'::regprocedure)) = 0 then
+              raise exception 'QR submissions are not routed to cashier review';
+            end if;
+            if position('online_order_status' in pg_get_functiondef('public.pay_order(uuid,text)'::regprocedure)) = 0 then
+              raise exception 'pay_order does not enforce cashier review';
+            end if;
+            if not (select pg_get_constraintdef(oid) like '%botanical%' from pg_constraint where conrelid='public.tenant_menu_settings'::regclass and conname='tenant_menu_settings_template_key_check') then
+              raise exception 'professional menu themes are not allowed';
+            end if;
+
+            insert into public.cash_sessions(id,tenant_id,branch_id,status)
+            values (v_session,v_tenant,v_branch,'open');
+
+            insert into public.orders(id,tenant_id,branch_id,cash_session_id,order_type,status,payment_status,table_label,order_number,order_source,online_order_status,barista_status)
+            values
+              (v_accept,v_tenant,v_branch,v_session,'dine_in','pending','unpaid','T1',101,'qr','awaiting_cashier','not_sent'),
+              (v_cancel,v_tenant,v_branch,v_session,'dine_in','pending','unpaid','T2',102,'qr','awaiting_cashier','not_sent');
+
+            perform public.review_online_menu_order(v_accept,'accept',null);
+            if not exists (select 1 from public.orders where id=v_accept and online_order_status='accepted' and barista_status='not_sent' and sent_to_barista_at is null) then
+              raise exception 'Cashier acceptance must not dispatch to barista yet';
+            end if;
+            perform public.review_online_menu_order(v_accept,'send',null);
+            perform public.review_online_menu_order(v_cancel,'accept',null);
+            perform public.review_online_menu_order(v_cancel,'cancel','Customer changed their mind');
+
+            if not exists (select 1 from public.orders where id=v_accept and online_order_status='sent' and barista_status='sent' and sent_to_barista_at is not null) then
+              raise exception 'QR order was not dispatched after the cashier send action';
+            end if;
+            if not exists (select 1 from public.orders where id=v_cancel and online_order_status='cancelled' and online_order_cancel_reason='Customer changed their mind' and barista_status='not_sent') then
+              raise exception 'Cancelled QR order was not preserved';
+            end if;
+            if not exists (select 1 from public.order_events where order_id=v_cancel and event_type='online_order_cancelled') then
+              raise exception 'Cancellation audit event is missing';
+            end if;
+          end
+          $qr_review_assert$;
+          SQL
+
       - name: Consolidate permissive RLS policies
         env:
           PGPASSWORD: postgres

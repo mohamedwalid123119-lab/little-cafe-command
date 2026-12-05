@@ -16,10 +16,14 @@ export const Route = createFileRoute("/_authenticated/app/menu")({
 });
 
 const templates = [
-  { id: "classic", ar: "كلاسيك", en: "Classic", style: "bg-stone-800 text-white", accent: "bg-amber-400" },
-  { id: "premium", ar: "بريميوم", en: "Premium", style: "bg-black text-amber-100", accent: "bg-amber-500" },
-  { id: "minimal", ar: "مينيمال", en: "Minimal", style: "bg-stone-100 text-stone-900", accent: "bg-stone-500" },
-  { id: "editorial", ar: "إديتوريال", en: "Editorial", style: "bg-[#33251e] text-orange-50", accent: "bg-orange-300" },
+  { id: "classic", ar: "كلاسيك", en: "Classic Cafe", description: "منيو مقهى دافئ وواضح", style: "bg-[#241b16] text-[#fff8ed]", accent: "bg-[#d6ad69]", sample: "bg-[#3a2a20]" },
+  { id: "premium", ar: "بريميوم", en: "Premium Noir", description: "أسود فاخر ولمسات ذهبية", style: "bg-[#090b0b] text-[#f7e9c8]", accent: "bg-[#d4af62]", sample: "bg-[#191a17]" },
+  { id: "minimal", ar: "مينيمال", en: "Pure Minimal", description: "أبيض ومساحات نظيفة وتركيز على السعر", style: "bg-[#faf9f6] text-[#242321]", accent: "bg-[#33312d]", sample: "bg-white" },
+  { id: "editorial", ar: "إديتوريال", en: "Editorial", description: "ستايل مجلة ومطبوعات راقية", style: "bg-[#f0e5d3] text-[#3b2a20]", accent: "bg-[#a66d45]", sample: "bg-[#e5d5c0]" },
+  { id: "botanical", ar: "بوتانيكال", en: "Botanical", description: "أخضر هادئ ودرجات طبيعية", style: "bg-[#14251e] text-[#edf3e8]", accent: "bg-[#b8c99b]", sample: "bg-[#203a2e]" },
+  { id: "modern", ar: "مودرن", en: "Modern Pop", description: "ألوان عصرية وبطاقات بارزة", style: "bg-[#f1f4ff] text-[#202344]", accent: "bg-[#6658df]", sample: "bg-white" },
+  { id: "bistro", ar: "بيسترو", en: "Bistro Board", description: "قائمة كلاسيكية بتقسيمات واضحة", style: "bg-[#f7f0e4] text-[#35271c]", accent: "bg-[#8e4934]", sample: "bg-[#fffaf1]" },
+  { id: "signature", ar: "سيجنتشر", en: "Signature", description: "هوية داكنة ولمسات نحاسية مميزة", style: "bg-[#25131b] text-[#fff0e8]", accent: "bg-[#d18a61]", sample: "bg-[#3a202b]" },
 ] as const;
 
 function Page() {
@@ -103,7 +107,19 @@ function MenuPage({ tenantId }: { tenantId: string }) {
       <section className="rounded-xl border bg-card p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">{tr("منتجات الكافيه","Cafe products")}</h2><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={tr("ابحث عن منتج","Search products")} className="h-10 rounded-lg border bg-background px-3 text-sm"/></div><div className="divide-y">{filtered.map((p:any)=><div key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><b>{p.name}</b><p className="text-xs text-muted-foreground">{(p.product_variants??[]).filter((v:any)=>v.is_active).map((v:any)=>v.name+" · "+Number(v.selling_price).toFixed(2)).join(" / ")}</p></div><button disabled={!p.is_active||toggle.isPending} onClick={()=>toggle.mutate({table:"products",id:p.id,enabled:p.menu_enabled===false})} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-bold">{p.menu_enabled===false?<ToggleLeft className="size-4"/>:<ToggleRight className="size-4 text-emerald-500"/>}{p.menu_enabled===false?tr("مخفي من المنيو","Hidden"):tr("ظاهر في المنيو","Visible")}</button></div>)}</div></section>
       <p className="text-xs text-muted-foreground">{tr("إخفاء منتج من المنيو لا يحذفه ولا يوقف بيعه من الكاشير أو يؤثر على المخزون. الاسم والسعر والأحجام تُقرأ من المنتجات نفسها.", "Hiding a product here does not delete it, disable POS sales, or affect inventory. Names, prices and variants come from Products.")}</p>
     </div>}
-    {tab==="design" && <section className="rounded-xl border bg-card p-4"><h2 className="mb-1 font-bold">{tr("اختيار قالب عرض المنيو","Choose a menu template")}</h2><p className="mb-4 text-sm text-muted-foreground">{tr("القالب المختار يُطبق على المنيو العام لكل الفروع.", "The selected template applies to the public menu across all branches.")}</p><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{templates.map(t=><button key={t.id} disabled={saveSetting.isPending} onClick={()=>saveSetting.mutate({template_key:t.id})} className={`rounded-xl border p-3 text-start ${selected===t.id?"border-primary ring-2 ring-primary/20":""}`}><div className={`rounded-lg p-5 ${t.style}`}><div className="flex justify-between text-xs font-bold"><span>CAFE OS</span><span className={`size-3 rounded-full ${t.accent}`}/></div><p className="mt-8 text-xl font-black">{ar?t.ar:t.en}</p><div className="mt-2 h-2 w-2/3 rounded bg-current/20"/><div className="mt-2 h-2 w-1/2 rounded bg-current/20"/></div><b className="mt-2 block">{ar?t.ar:t.en}</b>{selected===t.id&&<span className="text-xs text-primary">{tr("القالب الحالي","Current template")}</span>}</button>)}</div></section>}
+    {tab==="design" && <section className="rounded-xl border bg-card p-4"><h2 className="mb-1 font-bold">{tr("اختيار قالب عرض المنيو","Choose a menu template")}</h2><p className="mb-4 text-sm text-muted-foreground">{tr("القالب المختار يُطبق على المنيو العام لكل الفروع.", "The selected template applies to the public menu across all branches.")}</p><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{templates.map(t=><button key={t.id} disabled={saveSetting.isPending} onClick={()=>saveSetting.mutate({template_key:t.id})} className={`rounded-xl border p-3 text-start ${selected===t.id?"border-primary ring-2 ring-primary/20":""}`}><div className={`relative min-h-48 overflow-hidden rounded-xl p-4 ${t.style}`}>
+        <div className="flex items-center justify-between text-[10px] font-black tracking-[0.22em]"><span>CAFE OS</span><span className={`size-3 rounded-full ${t.accent}`}/></div>
+        <p className={`mt-5 text-xl font-black ${t.id==="editorial"||t.id==="bistro"?"font-serif":""}`}>{ar?t.ar:t.en}</p>
+        <p className="mt-1 text-[9px] opacity-65">COFFEE · DESSERT · SIGNATURE DRINKS</p>
+        <div className={`mt-4 rounded-lg p-3 ${t.sample}`}>
+          <div className="flex items-center justify-between gap-2"><span className="text-[11px] font-bold">{tr("لاتيه بالفانيليا","Vanilla Latte")}</span><span className={`text-[10px] font-black ${t.id==="modern"?"text-[#6658df]":""}`}>85 EGP</span></div>
+          <div className="mt-2 h-px w-full bg-current/15"/>
+          <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] opacity-75">{tr("كابتشينو","Cappuccino")}</span><span className="text-[10px] font-bold">75 EGP</span></div>
+        </div>
+        <div className={`absolute -bottom-8 -left-5 size-20 rounded-full opacity-10 ${t.accent}`}/>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2"><b>{ar?t.ar:t.en}</b>{selected===t.id&&<span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">{tr("مُفعّل","Active")}</span>}</div>
+      <p className="mt-1 text-xs text-muted-foreground">{t.description}</p></button>)}</div></section>}
     {tab==="qr" && <PublicMenuManager tenantId={tenantId} branches={branches}/>}
     {tab==="stats" && <section className="rounded-xl border bg-card p-4"><h2 className="mb-3 font-bold">{tr("الأكثر طلبًا ومبيعات","Most ordered & sales")}</h2>{stats.isLoading?<p className="text-sm text-muted-foreground">{tr("جارٍ التحميل...","Loading...")}</p>:stats.isError?<p className="text-sm text-destructive">{stats.error.message}</p>:stats.data?.length?<div className="divide-y">{stats.data.map((x,i)=><div key={x.name} className="flex justify-between gap-3 py-3"><div><b>{i+1}. {x.name}</b><p className="text-xs text-muted-foreground">{x.quantity} {tr("وحدة","units")}</p></div><b>{x.revenue.toFixed(2)} EGP</b></div>)}</div>:<p className="text-sm text-muted-foreground">{tr("لا توجد مبيعات محصلة بعد.","No paid sales yet.")}</p>}</section>}
   </div>;
