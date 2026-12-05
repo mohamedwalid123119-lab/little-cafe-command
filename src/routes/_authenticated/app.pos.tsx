@@ -161,7 +161,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .eq("branch_id", branchId)
         .eq("cash_session_id", session!.id)
         .order("created_at", { ascending: false })
-        .limit(100);
+        .limit(200);
       if (error) throw error;
       return (data ?? []) as CashMovementRow[];
     },
