@@ -75,6 +75,14 @@ export const NAV_ITEMS: NavItem[] = [
     descriptionEn: "Products, categories, sizes, and extras.",
   },
   {
+    module: "menu",
+    path: "/app/menu",
+    icon: BookOpen,
+    titleEn: "Menu",
+    description: "إدارة المنيو العام وقوالبه وطلبات QR.",
+    descriptionEn: "Manage the public menu, templates, and QR orders.",
+  },
+  {
     module: "recipes",
     path: "/app/recipes",
     icon: ChefHat,
