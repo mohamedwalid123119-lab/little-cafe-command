@@ -288,7 +288,10 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     order_soft_deleted: "نقل إلى المحذوفات",
     order_restored: "استعادة الطلب",
     order_deleted: "حذف نهائي",
-    order_print_requested: "طلب طباعة",\n    online_order_accepted: "قبول طلب أونلاين",\n    online_order_sent_to_barista: "إرسال طلب أونلاين للباريستا",\n    online_order_cancelled: "إلغاء طلب أونلاين",
+    order_print_requested: "طلب طباعة",
+    online_order_accepted: "قبول طلب أونلاين",
+    online_order_sent_to_barista: "إرسال طلب أونلاين للباريستا",
+    online_order_cancelled: "إلغاء طلب أونلاين",
     barista_preparation_status_changed: "إنهاء تحضير الطلب",
     item_added: "إضافة صنف",
     item_updated: "تعديل صنف",
@@ -661,13 +664,13 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   function statusText(order: OrderRow) {
     if (order.online_order_status === "cancelled") return "طلب أونلاين ملغي";
     if (order.online_order_status === "awaiting_cashier") return "طلب أونلاين بانتظار مراجعة الكاشير";
+    if (order.status === "completed" && order.payment_status === "paid") return "مدفوع ومكتمل";
+    if (order.barista_status === "rejected") return "مرفوض من الباريستا";
     if (order.order_source === "qr" && order.online_order_status === "sent" && order.payment_status !== "paid") {
       if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return "منتظر التحصيل · جاهز";
       if (order.barista_status === "accepted") return "منتظر التحصيل · قيد التحضير";
       return "منتظر التحصيل · تم الإرسال للباريستا";
     }
-    if (order.status === "completed" && order.payment_status === "paid") return "مدفوع ومكتمل";
-    if (order.barista_status === "rejected") return "مرفوض من الباريستا";
     if (order.payment_status === "paid" && order.barista_status === "sent") return "مدفوع — بانتظار قبول الباريستا";
     if (order.barista_status === "sent") return "بانتظار قبول الباريستا";
     if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return order.payment_status === "paid" ? "مدفوع — جاهز" : "جاهز للتحصيل";
@@ -1204,7 +1207,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             {!selectedOrder.deleted_at
               && selectedOrder.status === "pending"
               && selectedOrder.payment_status === "unpaid"
-              && selectedOrder.order_source !== "qr"\n              && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
+              && selectedOrder.order_source !== "qr"
+              && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
                 <button onClick={() => beginEditOrder(selectedOrder)} className="mt-4 w-full rounded-xl border border-primary py-3 font-bold text-primary">
                   تعديل الطلب قبل إعادة إرساله
                 </button>
