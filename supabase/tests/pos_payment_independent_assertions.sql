@@ -15,6 +15,17 @@ declare
   v_paid_count integer;
   v_error text;
 begin
+  if not (
+    select p.prosecdef
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'pay_table_orders'
+      and pg_get_function_identity_arguments(p.oid) = '_tenant uuid, _branch uuid, _table_label text, _order_ids uuid[], _payment_method text'
+  ) then
+    raise exception 'pay_table_orders must execute with definer privileges after internal authorization checks';
+  end if;
+
   insert into public.tenants (id, prices_include_vat, vat_percent)
   values (v_tenant, false, 0);
   insert into public.branches (id, tenant_id, is_active)
