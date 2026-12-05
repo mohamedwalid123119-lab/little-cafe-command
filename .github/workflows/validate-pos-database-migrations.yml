@@ -136,3 +136,18 @@ jobs:
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/tests/pos_multi_ticket_assertions.sql
+
+
+      - name: Apply POS payment independence migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261205030000_pos_payment_independent_of_barista.sql
+
+      - name: Assert POS payment is independent from barista acceptance
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/pos_payment_independent_assertions.sql
