@@ -210,12 +210,12 @@ begin
     raise exception ''لا يمكن تحصيل طلب أونلاين ملغي'';
   end if;
 
-  if v_order.order_source = ''qr'' and v_order.online_order_status is distinct from ''accepted'' then
-    raise exception ''يجب قبول طلب الأونلاين من الكاشير أولاً'';
+  if v_order.order_source = ''qr'' and v_order.online_order_status is distinct from ''sent'' then
+    raise exception ''يجب إرسال طلب الأونلاين للباريستا أولاً'';
   end if;
 
   if v_order.status <> ''pending''');
-  if position('يجب قبول طلب الأونلاين' in v_def) = 0 then
+  if position('يجب إرسال طلب الأونلاين للباريستا أولاً' in v_def) = 0 then
     raise exception 'Could not safely protect pay_order';
   end if;
   execute v_def;
@@ -228,12 +228,12 @@ begin
   select pg_get_functiondef('public.send_order_to_barista(uuid)'::regprocedure) into v_def;
   v_def := replace(v_def,
     '  if v_order.status <> ''pending''',
-    '  if v_order.order_source = ''qr'' and v_order.online_order_status is distinct from ''accepted'' then
-    raise exception ''يجب مراجعة طلب الأونلاين بواسطة الكاشير أولاً'';
+    '  if v_order.order_source = ''qr'' and v_order.online_order_status is distinct from ''sent'' then
+    raise exception ''يجب إرسال طلب الأونلاين للباريستا من شاشة الكاشير أولاً'';
   end if;
 
   if v_order.status <> ''pending''');
-  if position('مراجعة طلب الأونلاين' in v_def) = 0 then
+  if position('إرسال طلب الأونلاين للباريستا من شاشة الكاشير' in v_def) = 0 then
     raise exception 'Could not safely protect send_order_to_barista';
   end if;
   execute v_def;
