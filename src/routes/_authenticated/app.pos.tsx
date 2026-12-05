@@ -190,6 +190,33 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     },
   });
 
+  const { data: onlineOrders = [], refetch: refetchOnlineOrders } = useQuery<OrderRow[]>({
+    queryKey: ["pos-online-orders", tenantId, branchId],
+    enabled: Boolean(branchId),
+    refetchInterval: 5000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("orders")
+        .select(`
+          id, tenant_id, branch_id, order_number, order_type, status, order_source,
+          online_order_status, online_order_cancel_reason, online_order_cancelled_at,
+          payment_status, subtotal, discount, tax, total, payment_method, created_at,
+          table_label, deleted_at, notes, barista_status, barista_preparation_status,
+          barista_rejection_reason,
+          order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
+        `)
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("order_source", "qr")
+        .in("online_order_status", ["awaiting_cashier", "accepted", "cancelled"])
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (error) throw error;
+      return (data ?? []) as OrderRow[];
+    },
+  });
+
   const { data: orderEvents = [], isLoading: orderEventsLoading } = useQuery<OrderEventRow[]>({
     queryKey: ["pos-order-events", tenantId, branchId, selectedOrder?.id],
     enabled: Boolean(selectedOrder?.id),
@@ -556,6 +583,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   async function refreshData() {
     await Promise.all([
       refetchOrders(),
+      refetchOnlineOrders(),
       queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
       queryClient.invalidateQueries({ queryKey: ["ingredients"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-catalog"] }),
@@ -596,7 +624,8 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
 
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return orders.filter((order) => {
+    const sourceOrders = tab === "online" ? onlineOrders : orders;
+    return sourceOrders.filter((order) => {
       const isDeleted = Boolean(order.deleted_at);
       if (tab === "deleted") {
         if (!isDeleted) return false;
@@ -613,21 +642,23 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       ].join(" ").toLowerCase();
       if (term && !searchable.includes(term)) return false;
 
-      if (paymentFilter !== "all" && order.payment_method !== paymentFilter) return false;
-      if (discountFilter === "yes" && Number(order.discount ?? 0) <= 0) return false;
-      if (discountFilter === "no" && Number(order.discount ?? 0) > 0) return false;
+      if (tab !== "online") {
+        if (paymentFilter !== "all" && order.payment_method !== paymentFilter) return false;
+        if (discountFilter === "yes" && Number(order.discount ?? 0) <= 0) return false;
+        if (discountFilter === "no" && Number(order.discount ?? 0) > 0) return false;
 
-      const created = new Date(order.created_at);
-      const today = new Date();
-      const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-      if (dateFilter === "today" && created < start) return false;
-      if (dateFilter === "custom") {
-        if (filterFrom && created < new Date(`${filterFrom}T00:00:00`)) return false;
-        if (filterTo && created > new Date(`${filterTo}T23:59:59`)) return false;
+        const created = new Date(order.created_at);
+        const today = new Date();
+        const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        if (dateFilter === "today" && created < start) return false;
+        if (dateFilter === "custom") {
+          if (filterFrom && created < new Date(`${filterFrom}T00:00:00`)) return false;
+          if (filterTo && created > new Date(`${filterTo}T23:59:59`)) return false;
+        }
       }
       return true;
     });
-  }, [orders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
+  }, [orders, onlineOrders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
 
   const openTableGroups = useMemo(() => {
     if (tab === "online") return [];
@@ -834,7 +865,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <button onClick={() => setTab("deleted")} className={`rounded-xl px-5 py-2 text-sm font-bold ${tab === "deleted" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>المحذوفات</button>
             <button onClick={() => setTab("online")} className={`inline-flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-bold ${tab === "online" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
               <Globe className="size-4"/> طلب أونلاين
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs">{orders.filter((o) => o.order_source === "qr" && !o.deleted_at && ["awaiting_cashier","accepted","cancelled"].includes(o.online_order_status ?? "")).length}</span>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs">{onlineOrders.length}</span>
             </button>
           </div>
 
