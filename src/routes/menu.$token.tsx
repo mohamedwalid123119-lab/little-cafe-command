@@ -24,6 +24,8 @@ type PublicMenu = {
   branch_name: string;
   currency: string;
   table_label: string;
+  template_key?: string;
+  ordering_enabled?: boolean;
   categories: Array<{ id: string; name: string; name_en: string | null }>;
   products: MenuProduct[];
 };
@@ -155,16 +157,16 @@ function PublicMenuPage() {
   }
 
   return (
-    <main dir={isArabic ? "rtl" : "ltr"} className="min-h-screen bg-[#0b0b0d] pb-36 text-white">
-      <header className="border-b border-[#5b4828] bg-[#111113] px-4 py-7 text-center">
+    <main dir={isArabic ? "rtl" : "ltr"} className={`min-h-screen pb-36 ${menu.template_key === "minimal" ? "bg-stone-100 text-stone-900" : "bg-[#0b0b0d] text-white"}`}>
+      <header className={`border-b px-4 py-7 text-center ${menu.template_key === "minimal" ? "border-stone-300 bg-white" : menu.template_key === "editorial" ? "border-orange-900 bg-[#24201d]" : "border-[#5b4828] bg-[#111113]"}`}>
         <div className="flex justify-center"><button type="button" onClick={() => setLanguage(isArabic ? "en" : "ar")} className="rounded-full border border-[#806536] px-4 py-2 text-xs font-bold text-[#d8b56c]">{isArabic ? "English" : "العربية"}</button></div>
-        <div className="mx-auto mt-3 grid size-12 place-items-center rounded-2xl border border-[#806536] text-[#d8b56c]"><Coffee className="size-6" /></div>
-        <p className="mt-3 text-xs font-semibold tracking-widest text-[#d8b56c]">CAFE OS MENU</p>
+        <div className={`mx-auto mt-3 grid size-12 place-items-center rounded-2xl border ${menu.template_key === "minimal" ? "border-stone-400 text-stone-700" : "border-[#806536] text-[#d8b56c]"}`}><Coffee className="size-6" /></div>
+        <p className="mt-3 text-xs font-semibold tracking-widest text-[#d8b56c]">CAFE OS MENU · {(menu.template_key ?? "classic").toUpperCase()}</p>
         <h1 className="mt-2 text-3xl font-black">{menu.tenant_name}</h1>
         <p className="mt-2 text-sm text-white/60">{menu.branch_name} · {tr("ترابيزة", "Table")} {menu.table_label}</p>
       </header>
 
-      <div className="mx-auto max-w-5xl px-4 py-5">
+      <div className="mx-auto max-w-5xl px-4 py-5">\n        {menu.ordering_enabled === false && <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-center text-sm">{tr("المنيو متاح للتصفح، والطلب الإلكتروني متوقف حاليًا.","Menu browsing is available, but online ordering is currently disabled.")}</p>}
         <div className="flex gap-2 overflow-x-auto pb-3">
           <button type="button" onClick={() => setCategoryId("all")} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${categoryId === "all" ? "bg-[#c9a45c] text-black" : "border border-white/15 bg-white/5 text-white/70"}`}>{tr("الكل", "All")}</button>
           {menu.categories.map((category) => (
@@ -188,7 +190,7 @@ function PublicMenuPage() {
                   {product.variants.map((variant) => (
                     <div key={variant.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
                       <div><p className="text-sm font-bold">{isArabic ? variant.name : variant.name_en || variant.name}</p><p className="mt-1 text-xs text-white/50">{variant.temperature === "hot" ? tr("ساخن", "Hot") : variant.temperature === "cold" ? tr("بارد", "Cold") : variant.temperature === "none" ? tr("عادي", "Regular") : variant.temperature}</p></div>
-                      <div className="flex items-center gap-2"><strong className="whitespace-nowrap text-[#d8b56c]">{money(Number(variant.price), menu.currency, language)}</strong><button type="button" onClick={() => addVariant(product, variant)} aria-label={tr(`إضافة ${product.name} ${variant.name}`, `Add ${product.name_en || product.name} ${variant.name_en || variant.name}`)} className="grid size-9 place-items-center rounded-lg bg-[#c9a45c] text-black"><Plus className="size-4" /></button></div>
+                      <div className="flex items-center gap-2"><strong className="whitespace-nowrap text-[#d8b56c]">{money(Number(variant.price), menu.currency, language)}</strong><button type="button" onClick={() => addVariant(product, variant)} aria-label={tr(`إضافة ${product.name} ${variant.name}`, `Add ${product.name_en || product.name} ${variant.name_en || variant.name}`)} disabled={menu.ordering_enabled === false} className="grid size-9 place-items-center rounded-lg bg-[#c9a45c] text-black disabled:opacity-40"><Plus className="size-4" /></button></div>
                     </div>
                   ))}
                 </div>
@@ -200,7 +202,7 @@ function PublicMenuPage() {
         )}
       </div>
 
-      {cart.length > 0 && (
+      {menu.ordering_enabled !== false && cart.length > 0 && (
         <section className="fixed inset-x-0 bottom-0 z-30 border-t border-[#6b542b] bg-[#111113]/95 p-4 shadow-2xl backdrop-blur">
           <div className="mx-auto max-w-5xl space-y-3">
             <div className="flex items-center justify-between"><h2 className="flex items-center gap-2 font-black"><ShoppingBag className="size-5 text-[#d8b56c]" /> {tr("سلتك", "Your cart")} ({cartCount})</h2><strong className="text-[#d8b56c]">{money(cartTotal, menu.currency, language)} {tr("قبل الضريبة", "before tax")}</strong></div>
