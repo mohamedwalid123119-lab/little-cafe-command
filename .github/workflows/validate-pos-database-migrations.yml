@@ -194,10 +194,15 @@ jobs:
               (v_cancel,v_tenant,v_branch,v_session,'dine_in','pending','unpaid','T2',102,'qr','awaiting_cashier','not_sent');
 
             perform public.review_online_menu_order(v_accept,'accept',null);
+            if not exists (select 1 from public.orders where id=v_accept and online_order_status='accepted' and barista_status='not_sent' and sent_to_barista_at is null) then
+              raise exception 'Cashier acceptance must not dispatch to barista yet';
+            end if;
+            perform public.review_online_menu_order(v_accept,'send',null);
+            perform public.review_online_menu_order(v_cancel,'accept',null);
             perform public.review_online_menu_order(v_cancel,'cancel','Customer changed their mind');
 
-            if not exists (select 1 from public.orders where id=v_accept and online_order_status='accepted' and barista_status='sent' and sent_to_barista_at is not null) then
-              raise exception 'Accepted QR order was not sent to barista';
+            if not exists (select 1 from public.orders where id=v_accept and online_order_status='sent' and barista_status='sent' and sent_to_barista_at is not null) then
+              raise exception 'QR order was not dispatched after the cashier send action';
             end if;
             if not exists (select 1 from public.orders where id=v_cancel and online_order_status='cancelled' and online_order_cancel_reason='Customer changed their mind' and barista_status='not_sent') then
               raise exception 'Cancelled QR order was not preserved';
