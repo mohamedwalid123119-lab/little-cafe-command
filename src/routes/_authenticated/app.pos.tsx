@@ -220,7 +220,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
 
   async function printSelectedOrder(kind: "receipt" | "barista_ticket") {
     if (!selectedOrder) return;
-    if (kind === "receipt" && !(selectedOrder.status === "completed" && selectedOrder.payment_status === "paid")) {
+    if (kind === "receipt" && selectedOrder.payment_status !== "paid") {
       toast.error("لا يمكن طباعة فاتورة تحصيل قبل إتمام الدفع.");
       return;
     }
@@ -604,12 +604,12 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   );
   const visibleOrders = filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
 
-  const paidOrders = orders.filter((o) => o.status === "completed");
+  const paidOrders = orders.filter((o) => o.payment_status === "paid");
   const salesTotal = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.status !== "completed");
+  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.payment_status !== "paid");
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -623,11 +623,12 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   }
 
   function statusText(order: OrderRow) {
-    if (order.status === "completed") return "مدفوع ومكتمل";
+    if (order.status === "completed" && order.payment_status === "paid") return "مدفوع ومكتمل";
     if (order.barista_status === "rejected") return "مرفوض من الباريستا";
+    if (order.payment_status === "paid" && order.barista_status === "sent") return "مدفوع — بانتظار قبول الباريستا";
     if (order.barista_status === "sent") return "بانتظار قبول الباريستا";
-    if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return "جاهز للتحصيل";
-    if (order.barista_status === "accepted") return "قيد التحضير";
+    if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return order.payment_status === "paid" ? "مدفوع — جاهز" : "جاهز للتحصيل";
+    if (order.barista_status === "accepted") return order.payment_status === "paid" ? "مدفوع — قيد التحضير" : "قيد التحضير";
     return "بانتظار الباريستا";
   }
 
@@ -792,7 +793,6 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <div className="space-y-3">
             {openTableGroups.map((group) => {
               const groupOrders = group.orders.map((item) => orders.find((order) => order.id === item.id)).filter((order): order is OrderRow => Boolean(order));
-              const waitingForBarista = groupOrders.some((order) => order.barista_status !== "accepted" || order.barista_preparation_status !== "ready");
               return (
                 <section key={group.key} className="rounded-2xl border-2 border-primary/30 bg-card p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -836,17 +836,12 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                     </label>
                     <button
                       type="button"
-                      disabled={payTableMutation.isPending || waitingForBarista || groupOrders.length !== group.orders.length}
+                      disabled={payTableMutation.isPending || groupOrders.length !== group.orders.length}
                       onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
-                      title={waitingForBarista ? "لا يمكن التحصيل قبل أن ينتهي الباريستا من كل إضافات الطاولة" : undefined}
+                      
                       className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
-                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : waitingForBarista ? "التحصيل متوقف — طلب قيد التحضير" : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
+                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
                     </button>
-                    {waitingForBarista && (
-                      <p className="w-full rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-                        لا يمكن تحصيل الفاتورة المجمعة الآن. يجب قبول الباريستا لكل الطلبات وإنهاء تحضيرها أولاً.
-                      </p>
-                    )}
                   </div>
                 </section>
               );
@@ -987,7 +982,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-xl font-black">تفاصيل الفاتورة</h3><p className="text-sm text-muted-foreground">رقم #{selectedOrder.order_number ?? selectedOrder.id.slice(0, 8)}</p></div>
               <div className="flex items-center gap-2">
-                {selectedOrder.status === "completed" && selectedOrder.payment_status === "paid" && (
+                {selectedOrder.payment_status === "paid" && (
                   <button type="button" onClick={() => void printSelectedOrder("receipt")} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground">
                     <Printer className="size-4" /> فاتورة ({printCounts.receipt})
                   </button>
@@ -1102,7 +1097,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                 </button>
               )}
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
-            {selectedOrder.status !== "completed" && selectedOrder.barista_status === "accepted" && selectedOrder.barista_preparation_status === "ready" && (
+            {!selectedOrder.deleted_at && selectedOrder.status === "pending" && selectedOrder.payment_status === "unpaid" && selectedOrder.barista_status !== "rejected" && (
               <div className="mt-4 space-y-3 border-t pt-4">
                 <p className="font-bold">طريقة الدفع</p>
                 <div className="grid grid-cols-3 gap-2">
