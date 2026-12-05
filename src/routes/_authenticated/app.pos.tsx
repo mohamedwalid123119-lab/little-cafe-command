@@ -288,7 +288,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     order_soft_deleted: "نقل إلى المحذوفات",
     order_restored: "استعادة الطلب",
     order_deleted: "حذف نهائي",
-    order_print_requested: "طلب طباعة",
+    order_print_requested: "طلب طباعة",\n    online_order_accepted: "قبول طلب أونلاين",\n    online_order_sent_to_barista: "إرسال طلب أونلاين للباريستا",\n    online_order_cancelled: "إلغاء طلب أونلاين",
     barista_preparation_status_changed: "إنهاء تحضير الطلب",
     item_added: "إضافة صنف",
     item_updated: "تعديل صنف",
@@ -1204,7 +1204,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             {!selectedOrder.deleted_at
               && selectedOrder.status === "pending"
               && selectedOrder.payment_status === "unpaid"
-              && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
+              && selectedOrder.order_source !== "qr"\n              && ["not_sent", "rejected", "sent"].includes(selectedOrder.barista_status ?? "") && (
                 <button onClick={() => beginEditOrder(selectedOrder)} className="mt-4 w-full rounded-xl border border-primary py-3 font-bold text-primary">
                   تعديل الطلب قبل إعادة إرساله
                 </button>
