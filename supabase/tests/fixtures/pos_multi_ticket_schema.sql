@@ -207,6 +207,7 @@ create table public.orders (
   barista_responded_at timestamptz,
   barista_rejection_reason text,
   deleted_at timestamptz,
+  deleted_by uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   order_number bigint
