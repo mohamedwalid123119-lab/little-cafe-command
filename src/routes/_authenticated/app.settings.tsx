@@ -13,6 +13,7 @@ import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
 import { PublicMenuManager } from "@/components/settings/PublicMenuManager";
 import { PrinterSettings } from "@/components/settings/PrinterSettings";
+import { CategoryPrinterRouting } from "@/components/settings/CategoryPrinterRouting";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -94,6 +95,7 @@ function Settings({ tenantId }: { tenantId: string }) {
 
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
+  const { data: categories } = useSuspenseQuery(q.categories(tenantId));
   const { data: subscription } = useSuspenseQuery(q.subscription(tenantId));
 
   const [name, setName] = useState(tenant.name ?? "");
@@ -615,6 +617,7 @@ function Settings({ tenantId }: { tenantId: string }) {
       </section>
 
       <PrinterSettings tenantId={tenantId} language={language} />
+      <CategoryPrinterRouting tenantId={tenantId} categories={categories} language={language} />
 
       <PublicMenuManager tenantId={tenantId} branches={branches.filter((branch) => branch.is_active)} />
 
