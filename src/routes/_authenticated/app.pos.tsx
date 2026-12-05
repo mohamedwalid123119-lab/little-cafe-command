@@ -603,7 +603,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       } else if (tab === "online") {
         if (isDeleted || order.order_source !== "qr" || !["awaiting_cashier", "accepted", "cancelled"].includes(order.online_order_status ?? "")) return false;
       } else {
-        if (isDeleted || (order.order_source === "qr" && order.online_order_status !== "accepted")) return false;
+        if (isDeleted || (order.order_source === "qr" && order.online_order_status !== "sent")) return false;
       }
 
       const searchable = [
