@@ -678,10 +678,8 @@ function Inventory({
             ["/app/inventory-stocktake", "الجرد"],
             ["/app/inventory-waste", "الهالك والتالف"],
             ["/app/inventory-reports", "التقارير"],
-          ].map(([href, label]) => false ? (
-            <a key={href} href={href} className="shrink-0 rounded-lg border bg-card px-3 py-2 text-sm font-semibold">{label}</a>
-          ) : (
-            <a key={href} href={href} className="shrink-0 rounded-lg border bg-card px-3 py-2 text-sm font-semibold">{label}</a>
+          ].map(([href, label]) => (
+            <a key={href} href={href} aria-current={window.location.pathname === href ? "page" : undefined} className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${window.location.pathname === href ? "border-primary bg-primary/10 text-primary" : "bg-card"}`}>{label}</a>
           ))}
         </nav>
 
