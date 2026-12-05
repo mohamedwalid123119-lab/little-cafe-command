@@ -1074,7 +1074,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               </div>
             ) : (
               <div className="mt-4 space-y-2 border-t pt-4">
-                {selectedOrder.status === "completed" && selectedOrder.payment_status === "paid" && (
+                {selectedOrder.payment_status === "paid" && (
                   <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
                     حذف فاتورة مدفوعة يعني إلغاء البيع وإرجاع المخزون، ومتاح للمالك أو المدير فقط. الاستعادة لاحقًا تعيد السجل كملغى ولا تعيد التحصيل.
                   </p>
