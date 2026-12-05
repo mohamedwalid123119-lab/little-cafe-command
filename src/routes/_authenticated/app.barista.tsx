@@ -101,7 +101,6 @@ function Page() {
         .eq("tenant_id", tenantId)
         .eq("branch_id", activeBranchId)
         .eq("status", "pending")
-        .eq("payment_status", "unpaid")
         .in("barista_status", ["sent", "accepted"])
         .is("deleted_at", null)
         .order("sent_to_barista_at", { ascending: true, nullsFirst: false })
@@ -240,8 +239,9 @@ function Page() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-lg font-black">{tr("طلب", "Order")} #{order.order_number}</span>
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold">{orderTypeLabel(order)}</span>
+              {order.payment_status === "paid" && <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("مدفوع", "Paid")}</span>}
               {ready
-                ? <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("جاهز للتحصيل", "Ready for collection")}</span>
+                ? <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{order.payment_status === "paid" ? tr("مدفوع وجاهز", "Paid and ready") : tr("جاهز للتحصيل", "Ready for collection")}</span>
                 : accepted
                   ? <span className="rounded-full bg-sky-500/10 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">{tr("قيد التحضير", "Preparing")}</span>
                   : <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tr("طلب جديد", "New order")}</span>}
