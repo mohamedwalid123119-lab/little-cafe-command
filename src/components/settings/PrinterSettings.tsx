@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bluetooth, Cable, Check, ChevronDown, Network, Plus, Printer, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { Plus, Printer, Trash2 } from "lucide-react";
 
 type PrinterRole = "cashier" | "barista" | "reports" | "all";
 type ConnectionType = "usb" | "bluetooth" | "wifi" | "lan";
