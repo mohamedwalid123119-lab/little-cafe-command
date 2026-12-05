@@ -26,7 +26,7 @@ using (public.is_tenant_member(tenant_id));
 drop policy if exists tenant_menu_settings_insert on public.tenant_menu_settings;
 create policy tenant_menu_settings_insert
 on public.tenant_menu_settings for insert to authenticated
-with check (public.can_write(tenant_id, 'settings'));
+with check (public.can_write(tenant_id, 'products'));
 
 drop policy if exists tenant_menu_settings_update on public.tenant_menu_settings;
 create policy tenant_menu_settings_update
