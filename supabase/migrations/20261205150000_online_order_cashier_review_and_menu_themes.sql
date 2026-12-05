@@ -17,7 +17,7 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conrelid='public.orders'::regclass and conname='orders_online_order_status_check') then
     alter table public.orders add constraint orders_online_order_status_check
-      check (online_order_status is null or online_order_status in ('awaiting_cashier','accepted','cancelled'));
+      check (online_order_status is null or online_order_status in ('awaiting_cashier','accepted','sent','cancelled'));
   end if;
   if not exists (select 1 from pg_constraint where conrelid='public.orders'::regclass and conname='orders_online_cancel_reason_length_check') then
     alter table public.orders add constraint orders_online_cancel_reason_length_check
@@ -97,7 +97,7 @@ begin
     raise exception 'يجب تسجيل الدخول أولاً';
   end if;
 
-  if coalesce(_decision, '') not in ('accept','cancel') then
+  if coalesce(_decision, '') not in ('accept','send','cancel') then
     raise exception 'قرار الطلب غير صحيح';
   end if;
 
@@ -111,7 +111,7 @@ begin
   end if;
 
   if v_order.order_source <> 'qr'
-     or v_order.online_order_status <> 'awaiting_cashier'
+     or v_order.online_order_status not in ('awaiting_cashier','accepted')
      or v_order.status <> 'pending'
      or v_order.payment_status is distinct from 'unpaid'
      or v_order.deleted_at is not null then
@@ -147,10 +147,28 @@ begin
   end if;
 
   if _decision = 'accept' then
+    if v_order.online_order_status <> 'awaiting_cashier' then
+      raise exception 'تم قبول الطلب بالفعل؛ استخدم إرسال للباريستا';
+    end if;
+
     update public.orders
     set online_order_status = 'accepted',
         online_order_reviewed_at = now(),
         online_order_reviewed_by = v_uid,
+        updated_at = now()
+    where id = _order and tenant_id = v_order.tenant_id;
+
+    insert into public.order_events (tenant_id, branch_id, order_id, actor_id, event_type, details)
+    values (v_order.tenant_id, v_order.branch_id, _order, v_uid, 'online_order_accepted',
+      jsonb_build_object('order_number', v_order.order_number, 'table_label', v_order.table_label));
+
+  elsif _decision = 'send' then
+    if v_order.online_order_status <> 'accepted' then
+      raise exception 'اقبل الطلب أولاً قبل إرساله للباريستا';
+    end if;
+
+    update public.orders
+    set online_order_status = 'sent',
         barista_status = 'sent',
         sent_to_barista_at = now(),
         barista_rejection_reason = null,
@@ -159,8 +177,9 @@ begin
     where id = _order and tenant_id = v_order.tenant_id;
 
     insert into public.order_events (tenant_id, branch_id, order_id, actor_id, event_type, details)
-    values (v_order.tenant_id, v_order.branch_id, _order, v_uid, 'online_order_accepted',
+    values (v_order.tenant_id, v_order.branch_id, _order, v_uid, 'online_order_sent_to_barista',
       jsonb_build_object('order_number', v_order.order_number, 'table_label', v_order.table_label));
+
   else
     update public.orders
     set online_order_status = 'cancelled',
