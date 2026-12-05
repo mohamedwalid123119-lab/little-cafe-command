@@ -1,5 +1,5 @@
 
-import { createFileRoute, getRouteApi } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi, useRouterState } from "@tanstack/react-router";
 import {
   useMutation,
   useQuery,
@@ -265,6 +265,7 @@ function Inventory({
   isArabic: boolean;
   section: InventorySection;
 }) {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const t = isArabic ? categories.ar : categories.en;
   const locale = isArabic ? "ar-EG" : "en-US";
   const isApprover = role === "owner" || role === "manager";
@@ -679,7 +680,7 @@ function Inventory({
             ["/app/inventory-waste", "الهالك والتالف"],
             ["/app/inventory-reports", "التقارير"],
           ].map(([href, label]) => (
-            <a key={href} href={href} aria-current={window.location.pathname === href ? "page" : undefined} className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${window.location.pathname === href ? "border-primary bg-primary/10 text-primary" : "bg-card"}`}>{label}</a>
+            <a key={href} href={href} aria-current={pathname === href ? "page" : undefined} className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${window.location.pathname === href ? "border-primary bg-primary/10 text-primary" : "bg-card"}`}>{label}</a>
           ))}
         </nav>
 
