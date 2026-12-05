@@ -33,6 +33,13 @@ export function escapePrintHtml(value: unknown): string {
   });
 }
 
+function brandMark(): string {
+  return `<div class="brand-lockup" aria-label="CAFE OS">
+    <span class="brand-symbol" aria-hidden="true">C</span>
+    <span class="brand-name">CAFE OS</span>
+  </div>`;
+}
+
 function money(value: number, currency: string): string {
   return `${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${escapePrintHtml(currency)}`;
 }
@@ -100,6 +107,9 @@ export function buildCafePrintHtml({
   @page { size: 80mm auto; margin: 3mm; }
   * { box-sizing: border-box; }
   body { width: 74mm; margin: 0 auto; color: #111; background: #fff; font: 12px/1.55 Arial, sans-serif; }
+  .brand-lockup { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 8px; direction: ltr; color: #111; }
+  .brand-symbol { display: inline-flex; width: 25px; height: 25px; align-items: center; justify-content: center; border: 1.5px solid #a7833e; border-radius: 7px; color: #a7833e; font: 700 16px/1 Arial, sans-serif; }
+  .brand-name { font: 800 13px/1 Arial, sans-serif; letter-spacing: 1.8px; }
   header { text-align: center; border-bottom: 1px dashed #333; padding: 0 0 10px; margin-bottom: 10px; }
   h1 { font-size: 19px; margin: 0 0 4px; }
   h2 { font-size: 15px; margin: 8px 0; }

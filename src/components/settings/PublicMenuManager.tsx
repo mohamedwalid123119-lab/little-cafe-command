@@ -94,7 +94,7 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
     const safeLabel = token.table_label.replace(/[&<>"']/g, (value) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     })[value] ?? value);
-    printWindow.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>QR ${safeLabel}</title><style>body{font-family:Arial,sans-serif;text-align:center;padding:24px;color:#111}img{width:280px;height:280px;object-fit:contain}h1{font-size:24px}p{font-size:16px}</style></head><body><h1>امسح لفتح المنيو</h1><p>${safeLabel}</p><img src="${qrUrl}" alt="QR menu"><p>CAFE OS</p><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
+    printWindow.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>QR ${safeLabel}</title><style>body{font-family:Arial,sans-serif;text-align:center;padding:24px;color:#111}.brand{display:flex;align-items:center;justify-content:center;gap:8px;direction:ltr;margin:0 auto 22px;color:#111}.brand-mark{display:inline-flex;width:32px;height:32px;align-items:center;justify-content:center;border:2px solid #a7833e;border-radius:9px;color:#a7833e;font-weight:800;font-size:20px}.brand-name{font-weight:800;letter-spacing:2px;font-size:16px}img{width:280px;height:280px;object-fit:contain}h1{font-size:24px}p{font-size:16px}</style></head><body><div class="brand"><span class="brand-mark">C</span><span class="brand-name">CAFE OS</span></div><h1>امسح لفتح المنيو</h1><p>${safeLabel}</p><img src="${qrUrl}" alt="QR menu"><p>CAFE OS</p><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
     printWindow.document.close();
   }
 
