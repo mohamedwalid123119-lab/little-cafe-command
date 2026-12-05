@@ -329,8 +329,6 @@ function Inventory({
       return data ?? [];
     },
   });
-  const selectedStocktake = stocktakes.find((item: any) => item.id === selectedStocktakeId) ?? stocktakes[0];
-
   const [search, setSearch] = useState("");
   const [selectedIngredient, setSelectedIngredient] = useState("");
   const [amount, setAmount] = useState("");
@@ -344,6 +342,8 @@ function Inventory({
   const [editingIngredient, setEditingIngredient] = useState<string | null>(null);
   const [form, setForm] = useState<IngredientForm>(emptyForm);
   const [formMessage, setFormMessage] = useState("");
+
+  const selectedStocktake = stocktakes.find((item: any) => item.id === selectedStocktakeId) ?? stocktakes[0];
 
   const stockMap = useMemo(
     () => new Map(stock.map((item) => [item.ingredient_id, Number(item.quantity)])),
