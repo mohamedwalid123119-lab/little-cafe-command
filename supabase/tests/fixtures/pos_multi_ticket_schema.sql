@@ -204,6 +204,7 @@ create table public.orders (
   table_label text,
   barista_status text,
   sent_to_barista_at timestamptz,
+  barista_responded_at timestamptz,
   barista_rejection_reason text,
   deleted_at timestamptz,
   created_at timestamptz not null default now(),
