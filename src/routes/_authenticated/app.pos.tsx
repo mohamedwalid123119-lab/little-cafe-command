@@ -175,7 +175,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       const { data, error } = await (supabase as any)
         .from("orders")
         .select(`
-          id, tenant_id, branch_id, order_number, order_type, status, payment_status,
+          id, tenant_id, branch_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
@@ -184,7 +184,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
         .eq("branch_id", branchId)
         .eq("cash_session_id", session!.id)
         .order("created_at", { ascending: false })
-        .limit(100);
+        .limit(200);
       if (error) throw error;
       return (data ?? []) as OrderRow[];
     },
@@ -1166,7 +1166,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
               )}
             </div>
 
-            {selectedOrder.online_order_status === "cancelled" && (\n              <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-700 dark:text-red-300"><b>هذا الطلب ملغي ومحفوظ في السجل.</b>{selectedOrder.online_order_cancel_reason && <p className="mt-1">السبب: {selectedOrder.online_order_cancel_reason}</p>}</div>\n            )}\n            {selectedOrder.deleted_at ? (
+            {selectedOrder.deleted_at ? (
               <div className="mt-4 space-y-2 border-t pt-4">
                 {selectedOrder.status === "cancelled" && selectedOrder.payment_status === "paid" && (
                   <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
