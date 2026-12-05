@@ -62,6 +62,7 @@ describe("App routing", () => {
       Object.keys(MODULES).sort(),
     );
     expect(new Set(NAV_ITEMS.map((i) => i.path)).size).toBe(NAV_ITEMS.length);
+    expect(NAV_ITEMS.some((i) => i.path === "/app/menu" && i.module === "menu")).toBe(true);
   });
 
   it.each(NAV_ITEMS.map((i) => [i.path, i.module]))(
