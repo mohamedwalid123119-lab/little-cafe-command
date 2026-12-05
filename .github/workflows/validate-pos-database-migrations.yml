@@ -135,7 +135,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-          do $
+          do $assert$
           begin
             if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='products' and column_name='menu_enabled') then
               raise exception 'products.menu_enabled was not created';
@@ -149,7 +149,7 @@ jobs:
             if position('ordering_enabled' in pg_get_functiondef('public.submit_public_menu_order(uuid,jsonb,text)'::regprocedure)) = 0 then
               raise exception 'submit_public_menu_order does not enforce ordering setting';
             end if;
-          end $;
+          end $assert$;
           SQL
 
       - name: Consolidate permissive RLS policies
