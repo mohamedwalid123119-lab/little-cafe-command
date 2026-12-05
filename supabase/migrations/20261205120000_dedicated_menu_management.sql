@@ -70,4 +70,28 @@ begin
   execute v_def;
 end $$;
 
+-- Include tenant-wide presentation and order availability in the public response.
+do $
+declare v_def text;
+begin
+  select pg_get_functiondef('public.get_public_menu(uuid)'::regprocedure) into v_def;
+  v_def := replace(v_def,
+    '''table_label'', v_table_label,',
+    '''table_label'', v_table_label,' || chr(10) ||
+    '''template_key'', coalesce((select template_key from public.tenant_menu_settings where tenant_id = v_tenant), ''classic''),' || chr(10) ||
+    '''ordering_enabled'', coalesce((select ordering_enabled from public.tenant_menu_settings where tenant_id = v_tenant), true),');
+  execute v_def;
+end $;
+
+-- Enforce the cafe-wide QR ordering switch server-side, not only in the UI.
+do $
+declare v_def text;
+begin
+  select pg_get_functiondef('public.submit_public_menu_order(uuid,jsonb,text)'::regprocedure) into v_def;
+  v_def := replace(v_def,
+    'if not private.public_menu_feature_enabled(v_tenant) then',
+    'if not private.public_menu_feature_enabled(v_tenant) or exists (select 1 from public.tenant_menu_settings s where s.tenant_id = v_tenant and not s.ordering_enabled) then');
+  execute v_def;
+end $;
+
 commit;
