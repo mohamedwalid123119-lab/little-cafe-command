@@ -50,7 +50,7 @@ type OrderRow = {
   order_type: string;
   status: string;
   order_source?: "pos" | "qr";
-  online_order_status?: "awaiting_cashier" | "accepted" | "cancelled" | null;
+  online_order_status?: "awaiting_cashier" | "accepted" | "sent" | "cancelled" | null;
   online_order_cancel_reason?: string | null;
   online_order_cancelled_at?: string | null;
   payment_status?: string;
@@ -477,7 +477,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   });
 
   const reviewOnlineOrderMutation = useMutation({
-    mutationFn: async ({ orderId, decision, reason }: { orderId: string; decision: "accept" | "cancel"; reason?: string }) => {
+    mutationFn: async ({ orderId, decision, reason }: { orderId: string; decision: "accept" | "send" | "cancel"; reason?: string }) => {
       const { error } = await (supabase as any).rpc("review_online_menu_order", {
         _order: orderId,
         _decision: decision,
@@ -489,8 +489,10 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       setOnlineCancelOrderId(null);
       setOnlineCancelReason("");
       toast.success(variables.decision === "accept"
-        ? "تم قبول الطلب وإرساله لمحطة الباريستا."
-        : "تم إلغاء الطلب وحفظه في سجل طلبات الأونلاين.");
+        ? "تم قبول الطلب. اضغط إرسال للباريستا عند الجاهزية."
+        : variables.decision === "send"
+          ? "تم إرسال الطلب للباريستا ونقله إلى قائمة الطلبات المنتظرة للتحصيل."
+          : "تم إلغاء الطلب وحفظه في سجل طلبات الأونلاين.");
       await refreshData();
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تحديث طلب الأونلاين."),
@@ -596,7 +598,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       if (tab === "deleted") {
         if (!isDeleted) return false;
       } else if (tab === "online") {
-        if (isDeleted || order.order_source !== "qr" || !["awaiting_cashier", "cancelled"].includes(order.online_order_status ?? "")) return false;
+        if (isDeleted || order.order_source !== "qr" || !["awaiting_cashier", "accepted", "cancelled"].includes(order.online_order_status ?? "")) return false;
       } else {
         if (isDeleted || (order.order_source === "qr" && order.online_order_status !== "accepted")) return false;
       }
@@ -629,7 +631,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     const visibleIds = new Set(filteredOrders.map((order) => order.id));
     return groupOpenTableOrders(
       orders.filter((order) => !order.deleted_at && order.order_type === "dine_in"
-        && (order.order_source !== "qr" || order.online_order_status === "accepted"))
+        && (order.order_source !== "qr" || order.online_order_status === "sent"))
     ).filter((group) => group.orders.some((order) => visibleIds.has(order.id)));
   }, [orders, filteredOrders, tab]);
   const groupedOpenOrderIds = useMemo(
@@ -643,7 +645,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "accepted"));
+  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -659,7 +661,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   function statusText(order: OrderRow) {
     if (order.online_order_status === "cancelled") return "طلب أونلاين ملغي";
     if (order.online_order_status === "awaiting_cashier") return "طلب أونلاين بانتظار مراجعة الكاشير";
-    if (order.order_source === "qr" && order.online_order_status === "accepted" && order.payment_status !== "paid") {
+    if (order.order_source === "qr" && order.online_order_status === "sent" && order.payment_status !== "paid") {
       if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return "منتظر التحصيل · جاهز";
       if (order.barista_status === "accepted") return "منتظر التحصيل · قيد التحضير";
       return "منتظر التحصيل · تم الإرسال للباريستا";
@@ -829,7 +831,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <button onClick={() => setTab("deleted")} className={`rounded-xl px-5 py-2 text-sm font-bold ${tab === "deleted" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>المحذوفات</button>
             <button onClick={() => setTab("online")} className={`inline-flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-bold ${tab === "online" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
               <Globe className="size-4"/> طلب أونلاين
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs">{orders.filter((o) => o.order_source === "qr" && !o.deleted_at && ["awaiting_cashier","cancelled"].includes(o.online_order_status ?? "")).length}</span>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs">{orders.filter((o) => o.order_source === "qr" && !o.deleted_at && ["awaiting_cashier","accepted","cancelled"].includes(o.online_order_status ?? "")).length}</span>
             </button>
           </div>
 
@@ -907,7 +909,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-lg font-black">طلب أونلاين #{order.order_number ?? order.id.slice(0, 8)}</h4>
                       <span className={`rounded-full px-3 py-1 text-xs font-bold ${order.online_order_status === "cancelled" ? "bg-red-500/10 text-red-700 dark:text-red-300" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>
-                        {order.online_order_status === "cancelled" ? "ملغي" : "بانتظار قرار الكاشير"}
+                        {order.online_order_status === "cancelled" ? "ملغي" : order.online_order_status === "accepted" ? "تم القبول · بانتظار الإرسال" : "بانتظار قرار الكاشير"}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">ترابيزة {order.table_label ?? "—"} · {dateLabel(order.created_at)} · {time(order.created_at)}</p>
@@ -930,9 +932,15 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                   </div>
                 ) : (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => reviewOnlineOrderMutation.mutate({orderId:order.id,decision:"accept"})} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-50">
-                      <Check className="size-4"/> قبول وإرسال للباريستا
-                    </button>
+                    {order.online_order_status === "awaiting_cashier" ? (
+                      <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => reviewOnlineOrderMutation.mutate({orderId:order.id,decision:"accept"})} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-50">
+                        <Check className="size-4"/> قبول الطلب
+                      </button>
+                    ) : (
+                      <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => reviewOnlineOrderMutation.mutate({orderId:order.id,decision:"send"})} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-2 font-bold text-white disabled:opacity-50">
+                        <Check className="size-4"/> إرسال الطلب للباريستا
+                      </button>
+                    )}
                     <button type="button" disabled={reviewOnlineOrderMutation.isPending} onClick={() => {setOnlineCancelOrderId(order.id);setOnlineCancelReason("");}} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-500/40 px-4 py-2 font-bold text-red-700 dark:text-red-300 disabled:opacity-50">
                       <X className="size-4"/> إلغاء
                     </button>
