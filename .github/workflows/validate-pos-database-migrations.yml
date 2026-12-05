@@ -123,6 +123,35 @@ jobs:
             -f supabase/migrations/20261202180000_extend_public_api_defaults_and_qr_rate_limits.sql
 
 
+      - name: Apply dedicated menu management migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261205120000_dedicated_menu_management.sql
+
+      - name: Assert menu visibility and QR ordering controls
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          do $assert$
+          begin
+            if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='products' and column_name='menu_enabled') then
+              raise exception 'products.menu_enabled was not created';
+            end if;
+            if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='categories' and column_name='menu_enabled') then
+              raise exception 'categories.menu_enabled was not created';
+            end if;
+            if position('menu_enabled' in pg_get_functiondef('public.get_public_menu(uuid)'::regprocedure)) = 0 then
+              raise exception 'get_public_menu does not enforce menu visibility';
+            end if;
+            if position('ordering_enabled' in pg_get_functiondef('public.submit_public_menu_order(uuid,jsonb,text)'::regprocedure)) = 0 then
+              raise exception 'submit_public_menu_order does not enforce ordering setting';
+            end if;
+          end $assert$;
+          SQL
+
       - name: Consolidate permissive RLS policies
         env:
           PGPASSWORD: postgres

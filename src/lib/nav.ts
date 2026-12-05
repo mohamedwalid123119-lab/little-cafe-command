@@ -2,6 +2,7 @@
 import {
   BarChart3,
   Package,
+  BookOpen,
   Warehouse,
   Calculator,
   ChefHat,
@@ -25,6 +26,7 @@ export interface NavItem {
     | "/app/pos"
     | "/app/barista"
     | "/app/products"
+    | "/app/menu"
     | "/app/recipes"
     | "/app/cost"
     | "/app/inventory"
@@ -71,6 +73,14 @@ export const NAV_ITEMS: NavItem[] = [
     titleEn: "Products",
     description: "المنتجات والأقسام والأحجام والإضافات.",
     descriptionEn: "Products, categories, sizes, and extras.",
+  },
+  {
+    module: "menu",
+    path: "/app/menu",
+    icon: BookOpen,
+    titleEn: "Menu",
+    description: "إدارة المنيو العام وقوالبه وطلبات QR.",
+    descriptionEn: "Manage the public menu, templates, and QR orders.",
   },
   {
     module: "recipes",
