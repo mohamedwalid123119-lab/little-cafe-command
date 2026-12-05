@@ -44,7 +44,7 @@ function MenuPage({ tenantId }: { tenantId: string }) {
   const setting = useQuery({
     queryKey: ["tenant-menu-settings", tenantId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("tenant_menu_settings").select("*").eq("tenant_id", tenantId).maybeSingle();
+      const { data, error } = await (supabase as any).from("tenant_menu_settings").select("*").eq("tenant_id", tenantId).maybeSingle();
       if (error) throw error;
       return data as { template_key: string; ordering_enabled: boolean } | null;
     },
@@ -64,7 +64,7 @@ function MenuPage({ tenantId }: { tenantId: string }) {
   });
   const toggle = useMutation({
     mutationFn: async ({ table, id, enabled }: { table: "products" | "categories"; id: string; enabled: boolean }) => {
-      const { error } = await supabase.from(table).update({ menu_enabled: enabled } as never).eq("id", id).eq("tenant_id", tenantId);
+      const { error } = await (supabase as any).from(table).update({ menu_enabled: enabled } as never).eq("id", id).eq("tenant_id", tenantId);
       if (error) throw error;
     },
     onSuccess: async (_data, vars) => { await qc.invalidateQueries({ queryKey: [vars.table, tenantId] }); toast.success(tr("تم تحديث الظهور في المنيو", "Menu visibility updated")); },
