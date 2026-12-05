@@ -352,7 +352,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $pay_order_stub$
 declare
   v_order public.orders%rowtype;
 begin
@@ -370,14 +370,14 @@ begin
   where id = _order;
   return _order;
 end
-$;
+$pay_order_stub$;
 
 create function public.send_order_to_barista(_order uuid)
 returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $send_order_stub$
 declare
   v_order public.orders%rowtype;
 begin
@@ -389,7 +389,7 @@ begin
   update public.orders set barista_status = 'sent', sent_to_barista_at = now()
   where id = _order;
 end
-$;
+$send_order_stub$;
 
 -- Match the existing production RPC ACL so CREATE OR REPLACE can be
 -- verified to preserve its authenticated-only execute permission.
