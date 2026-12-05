@@ -148,8 +148,7 @@ export function navItem(module: ModuleKey) {
 export function activeNavItem(pathname: string) {
   const p = pathname.replace(/\/+$/, "") || "/";
   return NAV_ITEMS.find((item) =>
-    item.path === "/app"
-      ? p === "/app"
-      : p === item.path || p.startsWith(`${item.path}/`)
+    (item.module === "inventory" && p === "/app/inventory-reports") ||
+    (item.path === "/app" ? p === "/app" : p === item.path || p.startsWith(`${item.path}/`))
   );
 }
