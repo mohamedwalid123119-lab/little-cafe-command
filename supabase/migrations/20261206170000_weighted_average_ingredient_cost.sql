@@ -698,7 +698,18 @@ $precision_optional_columns$;
 -- unrounded per-base-unit cost from it before rebuilding the stock cost ledger.
 -- These are controlled migration-time repairs to immutable historical rows.
 ALTER TABLE public.purchases DISABLE TRIGGER trg_purchase_invoice_guard;
-ALTER TABLE public.purchases DISABLE TRIGGER trg_purchase_status_guard;
+DO $disable_purchase_status_guard$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'public.purchases'::regclass
+      AND tgname = 'trg_purchase_status_guard'
+      AND NOT tgisinternal
+  ) THEN
+    EXECUTE 'ALTER TABLE public.purchases DISABLE TRIGGER trg_purchase_status_guard';
+  END IF;
+END;
+$disable_purchase_status_guard$;
 ALTER TABLE public.purchase_items DISABLE TRIGGER trg_purchase_item_guard;
 UPDATE public.purchase_items
 SET unit_cost = round(purchase_total / NULLIF(quantity, 0), 8)
@@ -749,7 +760,18 @@ FROM (
 WHERE p.id = totals.purchase_id
   AND p.status <> 'cancelled';
 ALTER TABLE public.purchases ENABLE TRIGGER trg_purchase_invoice_guard;
-ALTER TABLE public.purchases ENABLE TRIGGER trg_purchase_status_guard;
+DO $enable_purchase_status_guard$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'public.purchases'::regclass
+      AND tgname = 'trg_purchase_status_guard'
+      AND NOT tgisinternal
+  ) THEN
+    EXECUTE 'ALTER TABLE public.purchases ENABLE TRIGGER trg_purchase_status_guard';
+  END IF;
+END;
+$enable_purchase_status_guard$;
 
 -- Rebuild weighted-average ingredient costs after restoring full invoice precision.
 DO $precision_cost_backfill$
