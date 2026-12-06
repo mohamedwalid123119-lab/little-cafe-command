@@ -6,12 +6,15 @@
 -- these no-op guards make the costing migration independently testable there.
 CREATE TABLE IF NOT EXISTS public.units (
   code text PRIMARY KEY,
+  name_ar text,
   dimension text NOT NULL,
-  factor_to_base numeric NOT NULL
+  factor_to_base numeric NOT NULL,
+  sort_order integer
 );
-INSERT INTO public.units (code, dimension, factor_to_base) VALUES
-  ('g','mass',1), ('kg','mass',1000), ('ml','volume',1),
-  ('l','volume',1000), ('pcs','count',1), ('dozen','count',12)
+INSERT INTO public.units (code, name_ar, dimension, factor_to_base, sort_order) VALUES
+  ('g','جرام','mass',1,1), ('kg','كيلو','mass',1000,2),
+  ('ml','مللي','volume',1,3), ('l','لتر','volume',1000,4),
+  ('pcs','قطعة','count',1,5), ('dozen','دستة','count',12,6)
 ON CONFLICT (code) DO NOTHING;
 
 ALTER TABLE public.ingredients
@@ -356,6 +359,10 @@ BEGIN
      AND m.ingredient_id = i.id
      AND m.movement_type = 'purchase'
      AND m.quantity > 0
+    JOIN public.purchases p
+      ON p.id = m.reference_id
+     AND p.tenant_id = m.tenant_id
+     AND p.status = 'received'
     GROUP BY i.id, i.tenant_id, i.cost_per_base_unit,
              i.purchase_price, i.purchase_quantity, i.purchase_unit, i.base_unit
     HAVING SUM(m.quantity) > 0
