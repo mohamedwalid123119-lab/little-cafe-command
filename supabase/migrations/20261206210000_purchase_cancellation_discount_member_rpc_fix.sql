@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION public.purchase_status_guard()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $function$
 BEGIN
   IF OLD.status <> 'draft' THEN
