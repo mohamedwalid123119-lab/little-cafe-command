@@ -8,6 +8,22 @@ ALTER TABLE public.ingredients
 ALTER TABLE public.ingredients
   ADD COLUMN IF NOT EXISTS base_unit text NOT NULL DEFAULT 'g';
 
+CREATE TABLE IF NOT EXISTS public.ingredient_cost_history (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  ingredient_id uuid NOT NULL REFERENCES public.ingredients(id) ON DELETE CASCADE,
+  old_purchase_price numeric(14,4),
+  new_purchase_price numeric(14,4) NOT NULL,
+  old_purchase_quantity numeric(14,4),
+  new_purchase_quantity numeric(14,4) NOT NULL,
+  old_purchase_unit text,
+  new_purchase_unit text NOT NULL,
+  old_cost_per_base_unit numeric(20,8),
+  new_cost_per_base_unit numeric(20,8) NOT NULL,
+  changed_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 ALTER TABLE public.ingredient_cost_history
   ADD COLUMN IF NOT EXISTS source_type text,
   ADD COLUMN IF NOT EXISTS source_purchase_id uuid,
@@ -30,10 +46,12 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_dim public.unit_dimension;
+  v_dim text;
+  v_old_dim text;
   v_factor numeric;
+  v_has_recipe_usage boolean := false;
 BEGIN
-  SELECT dimension, factor_to_base
+  SELECT dimension::text, factor_to_base
     INTO v_dim, v_factor
   FROM public.units
   WHERE code = NEW.purchase_unit;
@@ -42,18 +60,32 @@ BEGIN
     RAISE EXCEPTION 'وحدة الشراء غير معروفة';
   END IF;
 
-  IF TG_OP = 'UPDATE'
-     AND public.unit_dim(OLD.base_unit) IS DISTINCT FROM v_dim THEN
-    IF EXISTS (SELECT 1 FROM public.recipe_items WHERE ingredient_id = NEW.id)
-       OR EXISTS (SELECT 1 FROM public.modifiers WHERE ingredient_id = NEW.id) THEN
-      RAISE EXCEPTION 'لا يمكن تغيير نوع وحدة الخامة (وزن/حجم/عدد) لأنها مستخدمة في ريسبي';
+  IF TG_OP = 'UPDATE' THEN
+    SELECT dimension::text INTO v_old_dim
+    FROM public.units WHERE code = OLD.base_unit;
+
+    IF v_old_dim IS DISTINCT FROM v_dim THEN
+      IF to_regclass('public.recipe_items') IS NOT NULL THEN
+        EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.recipe_items WHERE ingredient_id = $1)'
+          INTO v_has_recipe_usage USING NEW.id;
+      END IF;
+      IF NOT v_has_recipe_usage AND to_regclass('public.modifiers') IS NOT NULL THEN
+        EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.modifiers WHERE ingredient_id = $1)'
+          INTO v_has_recipe_usage USING NEW.id;
+      END IF;
+      IF v_has_recipe_usage THEN
+        RAISE EXCEPTION 'لا يمكن تغيير نوع وحدة الخامة (وزن/حجم/عدد) لأنها مستخدمة في ريسبي';
+      END IF;
     END IF;
   END IF;
 
-  NEW.base_unit := public.base_unit_for(v_dim);
+  NEW.base_unit := CASE v_dim
+    WHEN 'mass' THEN 'g'
+    WHEN 'volume' THEN 'ml'
+    ELSE 'pcs'
+  END;
 
   IF current_setting('cafeos.purchase_cost_write', true) = 'on' THEN
-    -- A trusted ledger trigger is explicitly setting the new actual cost.
     NULL;
   ELSIF TG_OP = 'UPDATE' AND OLD.has_received_purchase THEN
     NEW.cost_per_base_unit := OLD.cost_per_base_unit;
