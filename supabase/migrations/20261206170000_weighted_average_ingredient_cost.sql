@@ -671,6 +671,8 @@ $precision_optional_columns$;
 
 -- purchase_total is the exact amount entered on the invoice. Recover the
 -- unrounded per-base-unit cost from it before rebuilding the stock cost ledger.
+-- These are controlled migration-time repairs to immutable historical rows.
+ALTER TABLE public.purchases DISABLE TRIGGER trg_purchase_invoice_guard;
 ALTER TABLE public.purchase_items DISABLE TRIGGER trg_purchase_item_guard;
 UPDATE public.purchase_items
 SET unit_cost = round(purchase_total / NULLIF(quantity, 0), 8)
@@ -720,6 +722,7 @@ FROM (
 ) totals
 WHERE p.id = totals.purchase_id
   AND p.status <> 'cancelled';
+ALTER TABLE public.purchases ENABLE TRIGGER trg_purchase_invoice_guard;
 
 -- Rebuild weighted-average ingredient costs after restoring full invoice precision.
 DO $precision_cost_backfill$
