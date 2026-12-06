@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { ModulePage } from "@/components/module-page";
@@ -81,6 +81,13 @@ function Dashboard({
 }) {
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
+  const { data: products = [] } = useQuery({
+    ...q.products(tenantId),
+    enabled: Boolean(tenantId),
+  });
+  const activeVariants = products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.is_active);
+  const variantsWithoutRecipe = activeVariants.filter((variant) => !variant.recipe_id).length;
+
   const { language } = useAppPreferences();
   const isArabic = language === "ar";
 
@@ -186,6 +193,22 @@ function Dashboard({
           </select>
         </div>
       </header>
+
+      {variantsWithoutRecipe > 0 && (
+        <section role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+          <div>
+            <p className="font-bold text-amber-800 dark:text-amber-300">
+              {tr(isArabic, "تنبيه: توجد منتجات بدون وصفة وتكلفة", "Warning: products are missing recipes and costs")}
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {tr(isArabic, `${num(variantsWithoutRecipe)} من ${num(activeVariants.length)} حجم/منتج نشط بدون وصفة مرتبطة. تكلفة البيع والربحية لن تكون مكتملة.`, `${num(variantsWithoutRecipe)} of ${num(activeVariants.length)} active variants have no linked recipe. Sales cost and profit figures will be incomplete.`)}
+            </p>
+          </div>
+          <Link to="/app/recipes" className="rounded-lg border border-amber-600/40 px-4 py-2 text-sm font-bold text-amber-800 dark:text-amber-300">
+            {tr(isArabic, "فتح مصفوفة الوصفات", "Open recipe matrix")}
+          </Link>
+        </section>
+      )}
 
       <nav
         aria-label={tr(isArabic, "أقسام لوحة التحكم", "Dashboard Sections")}

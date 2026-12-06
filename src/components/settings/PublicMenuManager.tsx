@@ -32,6 +32,19 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
     if (!branches.some((branch) => branch.id === branchId) && branches[0]) setBranchId(branches[0].id);
   }, [branches, branchId]);
 
+  const accessState = useQuery({
+    queryKey: ["tenant-access-state", tenantId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_my_tenant_access_state", { _tenant: tenantId });
+      if (error) throw error;
+      return data as { features?: Record<string, boolean> | string[] | null };
+    },
+  });
+  const qrFeatures = accessState.data?.features;
+  const qrEnabled = Array.isArray(qrFeatures)
+    ? qrFeatures.includes("all") || qrFeatures.includes("qr_menu")
+    : Boolean(qrFeatures && typeof qrFeatures === "object" && qrFeatures.qr_menu === true);
+
   const tokensQuery = useQuery({
     queryKey: ["public-menu-tokens", tenantId],
     queryFn: async () => {
@@ -57,7 +70,10 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
       toast.success(tr("تم إنشاء رابط المنيو ورمز QR.", "Menu link and QR code created."));
       await queryClient.invalidateQueries({ queryKey: ["public-menu-tokens", tenantId] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر إنشاء رابط المنيو."),
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : "";
+      toast.error(message || tr("تعذر إنشاء رابط المنيو. حاول مرة أخرى.", "Could not create the menu link. Please try again."));
+    },
   });
 
   const toggleToken = useMutation({
@@ -110,11 +126,12 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
         <label className="space-y-1 text-sm font-semibold">{tr("رقم / اسم الترابيزة", "Table number / name")}
           <input value={tableLabel} onChange={(event) => setTableLabel(event.target.value)} maxLength={80} placeholder={tr("مثال: T-01", "Example: T-01")} className="h-11 w-full rounded-lg border bg-background px-3" />
         </label>
-        <button type="button" disabled={!branches.length || createToken.isPending || !tableLabel.trim()} onClick={() => createToken.mutate()} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 font-bold text-primary-foreground disabled:opacity-50">
+        <button type="button" disabled={!branches.length || accessState.isLoading || !qrEnabled || createToken.isPending || !tableLabel.trim()} onClick={() => createToken.mutate()} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 font-bold text-primary-foreground disabled:opacity-50">
           {createToken.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} {tr("إنشاء QR", "Create QR")}
         </button>
       </div>
       <p className="text-xs text-muted-foreground">{tr("الطلب الإلكتروني يعمل عندما تكون الوردية مفتوحة. يتم حساب الأسعار والضريبة داخل قاعدة البيانات، ولا يتم خصم المخزون إلا عند التحصيل. صورة QR تُنشأ من رابط المنيو العام فقط عبر خدمة توليد خارجية.", "Online orders require an open cashier shift. Prices and tax are calculated in the database, and inventory is deducted only at payment. The QR image service receives only the public menu URL.")}</p>
+      {!accessState.isLoading && !qrEnabled && <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">{tr("ميزة منيو QR غير متاحة ضمن اشتراك الكافيه الحالي. زر الإنشاء متوقف حتى يتم تفعيل الميزة.", "QR Menu is not available in the current cafe subscription. Creation is disabled until the feature is enabled.")}</p>}
       {tokensQuery.isLoading ? (
         <div className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> {tr("جارٍ تحميل روابط المنيو...", "Loading menu links...")}</div>
       ) : tokensQuery.isError ? (

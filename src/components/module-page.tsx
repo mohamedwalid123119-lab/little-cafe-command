@@ -1,5 +1,5 @@
 
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useRouterState } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
@@ -21,6 +21,7 @@ export function ModulePage({
   wide?: boolean;
 }) {
   const { user } = authRoute.useRouteContext();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
   const { language } = useAppPreferences();
 
@@ -29,6 +30,7 @@ export function ModulePage({
   const item = navItem(module);
 
   const allowed =
+    pathname === "/app/account" ||
     !membership ||
     hasModule(
       {

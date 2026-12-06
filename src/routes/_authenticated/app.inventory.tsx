@@ -82,7 +82,7 @@ const categories = {
     chooseIngredient: "اختار الخامة",
     movementType: "نوع الحركة",
     addStock: "إضافة رصيد",
-    removeStock: "خصم رصيد",
+    removeStock: "طلب هالك/تالف (يتطلب موافقة)",
     amount: "الكمية",
     reason: "سبب التسوية (اختياري)",
     currentBalance: "الرصيد الحالي:",
@@ -858,7 +858,7 @@ function Inventory({
                   </div>
 
                   <div>
-                    <label className={labelClass}>{t.notes}</label>
+                    <label className={labelClass}>{direction === "remove" ? (isArabic ? "سبب الهالك/التالف (إجباري)" : "Waste/damage reason (required)") : t.notes}</label>
                     <textarea
                       value={form.notes}
                       onChange={(event) => setForm({ ...form, notes: event.target.value })}
@@ -934,11 +934,11 @@ function Inventory({
                 </div>
 
                 <div>
-                  <label className={labelClass}>{t.notes}</label>
+                  <label className={labelClass}>{direction === "remove" ? (isArabic ? "سبب الهالك/التالف (إجباري)" : "Waste/damage reason (required)") : t.notes}</label>
                   <input
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
-                    placeholder={t.reason}
+                    placeholder={direction === "remove" ? (isArabic ? "اكتب سبب الهالك أو التلف..." : "Enter the waste/damage reason...") : t.reason}
                     className={inputClass}
                   />
                 </div>
@@ -958,7 +958,7 @@ function Inventory({
 
               <button
                 type="button"
-                disabled={!selectedIngredient || !amount || !branchId || movementMutation.isPending}
+                disabled={!selectedIngredient || !amount || !branchId || (direction === "remove" && note.trim().length < 3) || movementMutation.isPending}
                 onClick={() => {
                   setMessage("");
                   movementMutation.mutate();

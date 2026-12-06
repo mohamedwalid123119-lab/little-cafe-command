@@ -154,10 +154,12 @@ function AppLayout() {
 
   const items = membership
     ? NAV_ITEMS.filter((i) =>
-        hasModule(
-          { role: membership.role as TenantRole, modules: membership.modules },
-          i.module
-        ) && (membership.role !== "barista" || i.path === "/app/barista") && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || isFeatureEnabled(accessState?.features, i.module === "menu" ? "qr_menu" : i.module))
+        (i.path === "/app/barista"
+          ? membership.role === "barista"
+          : hasModule(
+              { role: membership.role as TenantRole, modules: membership.modules },
+              i.module
+            )) && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || isFeatureEnabled(accessState?.features, i.module === "menu" ? "qr_menu" : i.module))
       )
     : NAV_ITEMS;
 

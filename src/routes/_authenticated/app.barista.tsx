@@ -76,21 +76,15 @@ function Page() {
   });
 
   const branches = branchesQuery.data ?? [];
-  const activeBranchId = membership?.branch_id || selectedBranchId || branches[0]?.id || "";
-
-  useEffect(() => {
-    if (!membership?.branch_id && !selectedBranchId && branches.length) {
-      setSelectedBranchId(branches[0].id);
-    }
-  }, [membership?.branch_id, selectedBranchId, branches]);
+  const activeBranchId = membership?.branch_id || selectedBranchId || "";
 
   const ordersQuery = useQuery({
     queryKey: ["barista-station-orders", tenantId, activeBranchId],
-    enabled: Boolean(tenantId && activeBranchId && canUseStation),
+    enabled: Boolean(tenantId && canUseStation),
     refetchInterval: 4000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
+      let query = (supabase as any)
         .from("orders")
         .select(`
           id, order_number, tenant_id, branch_id, order_type, status,
@@ -99,13 +93,14 @@ function Page() {
           order_items(id, product_name, quantity, notes)
         `)
         .eq("tenant_id", tenantId)
-        .eq("branch_id", activeBranchId)
         .eq("status", "pending")
         .in("barista_status", ["sent", "accepted"])
         .is("deleted_at", null)
         .order("sent_to_barista_at", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: true })
         .limit(100);
+      if (activeBranchId) query = query.eq("branch_id", activeBranchId);
+      const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as BaristaOrder[];
     },
@@ -278,7 +273,7 @@ function Page() {
             onClick={() => respondMutation.mutate(order.id)}
             className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-bold text-white hover:bg-sky-800 disabled:opacity-50"
           >
-            <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("بدء التحضير", "Start preparation")}
+            <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("استلام الطلب وبدء التحضير", "Accept order & start preparation")}
           </button>
         )}
 
@@ -305,8 +300,9 @@ function Page() {
           <p className="mt-1 text-sm text-muted-foreground">{tr("استقبال الطلبات وبدء تحضيرها ومتابعة جاهزيتها.", "Receive orders, start preparation, and track readiness.")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!membership.branch_id && branches.length > 1 && (
+          {!membership.branch_id && branches.length > 0 && (
             <select value={activeBranchId} onChange={(event) => setSelectedBranchId(event.target.value)} className="h-10 rounded-lg border bg-background px-3 text-sm">
+              <option value="">{tr("كل فروع الكافيه", "All cafe branches")}</option>
               {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
           )}
