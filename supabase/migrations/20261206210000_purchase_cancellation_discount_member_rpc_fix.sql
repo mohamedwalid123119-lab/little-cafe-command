@@ -207,17 +207,21 @@ BEGIN
         / NULLIF(SUM(l.remaining_quantity), 0) AS net_cost,
       SUM(l.remaining_quantity) AS remaining_quantity
     FROM public.ingredients i
+    JOIN (
+      SELECT DISTINCT p.tenant_id, pi.ingredient_id
+      FROM public.purchases p
+      JOIN public.purchase_items pi
+        ON pi.purchase_id = p.id
+       AND pi.tenant_id = p.tenant_id
+      WHERE p.status = 'received'
+        AND p.discount_amount > 0
+    ) affected
+      ON affected.tenant_id = i.tenant_id
+     AND affected.ingredient_id = i.id
     JOIN public.inventory_cost_layers l
       ON l.ingredient_id = i.id
      AND l.tenant_id = i.tenant_id
      AND l.remaining_quantity > 0
-    JOIN public.inventory_movements m
-      ON m.id = l.source_movement_id
-    JOIN public.purchases p
-      ON p.id = m.reference_id
-     AND p.tenant_id = m.tenant_id
-    WHERE p.status = 'received'
-      AND p.discount_amount > 0
     GROUP BY i.id, i.tenant_id, i.cost_per_base_unit
     HAVING SUM(l.remaining_quantity) > 0
   LOOP
