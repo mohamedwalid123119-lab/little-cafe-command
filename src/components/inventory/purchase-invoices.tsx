@@ -274,7 +274,7 @@ export function PurchaseInvoicesPanel() {
         purchase_id: selectedPurchase.id,
         ingredient_id: selectedIngredient.id,
         quantity: baseQuantity,
-        unit_cost: Number(costPerBaseUnit.toFixed(4)),
+        unit_cost: Number(costPerBaseUnit.toFixed(8)),
         purchase_total: Number(price.toFixed(2)),
       };
 
