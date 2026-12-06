@@ -102,6 +102,7 @@ function Page() {
 }
 
 function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBranch: string | null }) {
+  const { language } = useAppPreferences();
   const queryClient = useQueryClient();
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
