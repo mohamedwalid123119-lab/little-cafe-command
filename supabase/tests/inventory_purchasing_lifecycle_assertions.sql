@@ -407,4 +407,161 @@ BEGIN
   END IF;
 END $assert$;
 
+
+
+-- Weighted-average cost regression: the first actual invoice overrides the
+-- 620 EGP/kg reference estimate (0.62 EGP/g), and the next invoice is averaged.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000003',
+  '10000000-0000-0000-0000-000000000001',
+  'Coffee Reference Cost Regression',
+  0.62, 'kg', 1, 620, 'g'
+);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000003',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'WEIGHTED-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000003',
+  '50000000-0000-0000-0000-000000000003',
+  1000,
+  0.70
+);
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000003';
+
+DO $weighted_first$
+BEGIN
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000003') <> 0.70 THEN
+    RAISE EXCEPTION 'First received invoice did not override the reference cost';
+  END IF;
+  IF NOT (SELECT has_received_purchase FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') THEN
+    RAISE EXCEPTION 'Ingredient was not marked as having an actual purchase';
+  END IF;
+END
+$weighted_first$;
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000004',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'WEIGHTED-002',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000004',
+  '50000000-0000-0000-0000-000000000003',
+  1000,
+  0.80
+);
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000004';
+
+DO $weighted_average$
+BEGIN
+  IF abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') - 0.75) > 0.000001 THEN
+    RAISE EXCEPTION 'Weighted average was not calculated as (1000*0.70 + 1000*0.80)/2000';
+  END IF;
+  IF (SELECT count(*) FROM public.ingredient_cost_history
+      WHERE ingredient_id = '50000000-0000-0000-0000-000000000003'
+        AND source_type = 'purchase_invoice'
+        AND supplier_id = '30000000-0000-0000-0000-000000000001') <> 2 THEN
+    RAISE EXCEPTION 'Supplier and invoice cost history was not recorded for both receipts';
+  END IF;
+  IF (SELECT old_cost_per_base_unit FROM public.ingredient_cost_history
+      WHERE source_purchase_id = '70000000-0000-0000-0000-000000000004') <> 0.70
+     OR
+     (SELECT new_cost_per_base_unit FROM public.ingredient_cost_history
+      WHERE source_purchase_id = '70000000-0000-0000-0000-000000000004') <> 0.75 THEN
+    RAISE EXCEPTION 'Cost history did not preserve the before/after weighted average';
+  END IF;
+END
+$weighted_average$;
+
+-- Invoice reconciliation: a 62 EGP line and a 60 EGP invoice total are valid
+-- only when a 2 EGP invoice-level discount is explicitly recorded.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000004',
+  '10000000-0000-0000-0000-000000000001',
+  'Invoice Reconciliation Regression',
+  1, 'pcs', 1, 1, 'pcs'
+);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000005',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'TEST-ACPT-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000005',
+  '50000000-0000-0000-0000-000000000004',
+  1,
+  62
+);
+
+UPDATE public.purchases
+SET discount_amount = 2
+WHERE id = '70000000-0000-0000-0000-000000000005';
+
+DO $invoice_reconciliation$
+BEGIN
+  IF (SELECT subtotal_amount FROM public.purchases
+      WHERE id = '70000000-0000-0000-0000-000000000005') <> 62
+     OR
+     (SELECT total_amount FROM public.purchases
+      WHERE id = '70000000-0000-0000-0000-000000000005') <> 60 THEN
+    RAISE EXCEPTION 'Invoice totals do not reconcile to 62 - 2 + 0 = 60';
+  END IF;
+END
+$invoice_reconciliation$;
+
+
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;
