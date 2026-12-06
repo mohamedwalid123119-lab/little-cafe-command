@@ -57,6 +57,12 @@ function testDocument(name: string, width: PaperWidth) {
   win.document.open();
   win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>اختبار الطابعة</title><style>@page{size:${pageWidth} auto;margin:3mm}*{box-sizing:border-box}body{width:${contentWidth};margin:0 auto;font:13px/1.7 Arial,sans-serif;color:#111;text-align:center}h2{font-size:17px;margin:8px 0}hr{border:0;border-top:1px dashed #333;margin:12px 0}.ok{font-weight:bold;font-size:15px}</style></head><body><h2>CAFE OS</h2><p>اختبار إعدادات الطابعة</p><p class="ok">${name.replace(/[&<>"']/g, "")}</p><hr><p>تم إنشاء صفحة الاختبار بنجاح</p><p>مقاس الورق: ${width}mm</p><p>Arabic / English 123</p><hr><small>CAFE OS Printer Test</small><script>window.addEventListener("load",()=>window.print())</script></body></html>`);
   win.document.close();
+  // Do not rely on an inline load listener: some browsers execute document.write
+  // before the listener is attached, leaving an apparently blank test tab.
+  win.focus();
+  win.setTimeout(() => {
+    try { win.print(); } catch { /* The test page remains visible for manual printing. */ }
+  }, 350);
   return true;
 }
 
