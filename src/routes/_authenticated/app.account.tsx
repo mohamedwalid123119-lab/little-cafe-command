@@ -2,7 +2,6 @@ import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { KeyRound, ShieldCheck } from "lucide-react";
-import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/app/account")({
@@ -38,8 +37,7 @@ function AccountPage() {
   }
 
   return (
-    <ModulePage module="settings" wide>
-      <div dir="rtl" className="mx-auto max-w-2xl space-y-6">
+    <div dir="rtl" className="mx-auto w-full max-w-2xl space-y-6 p-4 md:p-6">
         <div>
           <h2 className="text-2xl font-bold">حسابي</h2>
           <p className="mt-1 text-sm text-muted-foreground">إعدادات دخولك الشخصية وأمان حسابك.</p>
@@ -64,7 +62,6 @@ function AccountPage() {
           <ShieldCheck className="mt-0.5 size-5 shrink-0 text-green-600"/>
           <p>كلمة المرور تخص حسابك أنت فقط. تغييرها لا يغيّر صلاحياتك أو الكافيه المرتبط بحسابك.</p>
         </div>
-      </div>
-    </ModulePage>
+    </div>
   );
 }
