@@ -632,9 +632,26 @@ FOR EACH ROW EXECUTE FUNCTION public.purchase_invoice_guard();
 -- Monetary unit costs must retain enough precision for base units such as grams
 -- and millilitres. Four decimals turns 62 EGP / 100,000 g (0.00062 EGP/g)
 -- into 0.0006 and silently changes the line amount to 60 EGP.
-ALTER TABLE public.ingredients
-  ALTER COLUMN cost_per_base_unit TYPE numeric(20,8)
-  USING cost_per_base_unit::numeric(20,8);
+-- Production already stores this column at numeric(20,8), and existing views
+-- depend on its type. Only upgrade compact/test schemas that still use less
+-- precision; never alter a production column that is already correct.
+DO $ingredient_cost_precision$
+DECLARE
+  v_precision integer;
+  v_scale integer;
+BEGIN
+  SELECT numeric_precision, numeric_scale
+    INTO v_precision, v_scale
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'ingredients'
+    AND column_name = 'cost_per_base_unit';
+
+  IF v_precision IS DISTINCT FROM 20 OR v_scale IS DISTINCT FROM 8 THEN
+    EXECUTE 'ALTER TABLE public.ingredients ALTER COLUMN cost_per_base_unit TYPE numeric(20,8) USING cost_per_base_unit::numeric(20,8)';
+  END IF;
+END;
+$ingredient_cost_precision$;
 
 -- line_total is a stored generated column depending on unit_cost; rebuild it
 -- around the precision change so PostgreSQL can recompute it from exact values.
