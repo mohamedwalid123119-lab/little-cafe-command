@@ -40,7 +40,7 @@ export function AppSidebar({ items, onSignOut }: { items: NavItem[]; onSignOut: 
           <SidebarGroupContent>
             <SidebarMenu>
               {items.map((item) => (
-                <SidebarMenuItem key={item.module}>
+                <SidebarMenuItem key={item.path}>
                   <SidebarMenuButton
                     asChild
                     isActive={active?.module === item.module}
