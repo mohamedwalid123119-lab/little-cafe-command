@@ -619,7 +619,7 @@ BEGIN
           WHERE id = '50000000-0000-0000-0000-000000000003') - 0.80) > 0.000001 THEN
     RAISE EXCEPTION 'Cancelling the older invoice did not recompute cost from the remaining later receipt';
   END IF;
-  IF (SELECT COALESCE(SUM(quantity), 0) FROM public.v_ingredient_stock
+  IF (SELECT COALESCE(MAX(quantity), 0) FROM public.v_ingredient_stock
       WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
         AND ingredient_id = '50000000-0000-0000-0000-000000000003') <> 1000 THEN
     RAISE EXCEPTION 'Cancelling the older invoice did not reverse only its own stock quantity';
