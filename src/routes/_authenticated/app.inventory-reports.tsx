@@ -59,6 +59,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const currency = tenant.currency || "EGP";
   const locale = "ar-EG";
   const money = (value: number) => new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 2 }).format(value || 0);
+  const unitCost = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 8, minimumFractionDigits: 0 }).format(value || 0);
   const number = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(value || 0);
   const dateStart = new Date(`${from}T00:00:00`).toISOString();
   const dateEnd = new Date(`${to}T23:59:59.999`).toISOString();
@@ -277,7 +278,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
           <section className="overflow-hidden rounded-xl border bg-card">
             <div className="border-b p-4"><h2 className="font-bold">دفتر حركة الخامات</h2><p className="mt-1 text-xs text-muted-foreground">آخر 500 حركة في الفترة المحددة، مع اسم منفذ الحركة ومعرفه.</p></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[950px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["التاريخ والوقت","الخامة","نوع الحركة","الكمية","تكلفة الوحدة","الفرع","منفذ الحركة","السبب / المرجع"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>
-              {visibleMovements.map((m: any) => <tr key={m.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(m.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{m.ingredient?.name ?? "—"}</td><td className="p-3">{movementLabel(m.movement_type)}</td><td className={`p-3 font-semibold ${Number(m.quantity) < 0 ? "text-destructive" : "text-emerald-600"}`}>{number(m.quantity)} {m.ingredient?.base_unit ?? ""}</td><td className="p-3">{money(Number(m.unit_cost))}</td><td className="p-3">{m.branch?.name ?? "—"}</td><td className="p-3 font-mono text-xs">{m.created_by ?? "غير مسجل"}</td><td className="p-3">{m.notes || m.reference_id || "—"}</td></tr>)}
+              {visibleMovements.map((m: any) => <tr key={m.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(m.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{m.ingredient?.name ?? "—"}</td><td className="p-3">{movementLabel(m.movement_type)}</td><td className={`p-3 font-semibold ${Number(m.quantity) < 0 ? "text-destructive" : "text-emerald-600"}`}>{number(m.quantity)} {m.ingredient?.base_unit ?? ""}</td><td className="p-3">{unitCost(Number(m.unit_cost))}</td><td className="p-3">{m.branch?.name ?? "—"}</td><td className="p-3 font-mono text-xs">{m.created_by ?? "غير مسجل"}</td><td className="p-3">{m.notes || m.reference_id || "—"}</td></tr>)}
               {!visibleMovements.length && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">لا توجد حركات في الفترة المحددة.</td></tr>}
             </tbody></table></div>
           </section>
