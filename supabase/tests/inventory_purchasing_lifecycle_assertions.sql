@@ -605,4 +605,35 @@ END
 $invoice_reconciliation$;
 
 
+
+-- Cancelling an older, untouched receipt after a later receipt must remove
+-- only the cancelled layer and recompute the current cost from remaining stock.
+UPDATE public.purchases
+SET status = 'cancelled',
+    cancellation_reason = 'Cancel earlier receipt after later receipt'
+WHERE id = '70000000-0000-0000-0000-000000000003';
+
+DO $later_invoice_cancellation$
+BEGIN
+  IF abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') - 0.80) > 0.000001 THEN
+    RAISE EXCEPTION 'Cancelling the older invoice did not recompute cost from the remaining later receipt';
+  END IF;
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000003') <> 1000 THEN
+    RAISE EXCEPTION 'Cancelling the older invoice did not reverse only its own stock quantity';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ingredient_cost_history
+    WHERE ingredient_id = '50000000-0000-0000-0000-000000000003'
+      AND source_type = 'purchase_cancellation'
+      AND source_purchase_id = '70000000-0000-0000-0000-000000000003'
+      AND new_cost_per_base_unit = 0.80
+  ) THEN
+    RAISE EXCEPTION 'Older invoice cancellation cost history is missing or incorrect';
+  END IF;
+END
+$later_invoice_cancellation$;
+
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;
