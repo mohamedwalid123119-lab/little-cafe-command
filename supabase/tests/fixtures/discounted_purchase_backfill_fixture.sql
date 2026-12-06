@@ -1,3 +1,19 @@
+-- Seed a separate tenant so this fixture can run before the main lifecycle assertions.
+INSERT INTO public.tenants (id, status)
+VALUES ('11000000-0000-0000-0000-000000000008', 'active');
+INSERT INTO public.branches (id, tenant_id)
+VALUES ('21000000-0000-0000-0000-000000000008', '11000000-0000-0000-0000-000000000008');
+INSERT INTO public.suppliers (id, tenant_id, name)
+VALUES ('31000000-0000-0000-0000-000000000008', '11000000-0000-0000-0000-000000000008', 'Backfill Test Supplier');
+INSERT INTO public.memberships (tenant_id, user_id, role, is_active)
+VALUES (
+  '11000000-0000-0000-0000-000000000008',
+  '41000000-0000-0000-0000-000000000008',
+  'owner',
+  true
+);
+SELECT set_config('request.jwt.claim.sub', '41000000-0000-0000-0000-000000000008', false);
+
 -- Seed a legacy received invoice with an invoice-level discount before the repair migration.
 INSERT INTO public.ingredients (
   id, tenant_id, name, cost_per_base_unit,
@@ -5,7 +21,7 @@ INSERT INTO public.ingredients (
 )
 VALUES (
   '50000000-0000-0000-0000-000000000008',
-  '10000000-0000-0000-0000-000000000001',
+  '11000000-0000-0000-0000-000000000008',
   'Historical Discount Backfill Regression',
   0.12, 'kg', 1, 120, 'g'
 );
@@ -15,9 +31,9 @@ INSERT INTO public.purchases (
 )
 VALUES (
   '70000000-0000-0000-0000-000000000007',
-  '10000000-0000-0000-0000-000000000001',
-  '20000000-0000-0000-0000-000000000001',
-  '30000000-0000-0000-0000-000000000001',
+  '11000000-0000-0000-0000-000000000008',
+  '21000000-0000-0000-0000-000000000008',
+  '31000000-0000-0000-0000-000000000008',
   'DISCOUNT-BACKFILL-001',
   'draft'
 );
@@ -26,7 +42,7 @@ INSERT INTO public.purchase_items (
   tenant_id, purchase_id, ingredient_id, quantity, unit_cost, purchase_total
 )
 VALUES (
-  '10000000-0000-0000-0000-000000000001',
+  '11000000-0000-0000-0000-000000000008',
   '70000000-0000-0000-0000-000000000007',
   '50000000-0000-0000-0000-000000000008',
   1000,
@@ -48,8 +64,8 @@ INSERT INTO public.inventory_movements (
   quantity, unit_cost, notes, created_by
 )
 VALUES (
-  '10000000-0000-0000-0000-000000000001',
-  '20000000-0000-0000-0000-000000000001',
+  '11000000-0000-0000-0000-000000000008',
+  '21000000-0000-0000-0000-000000000008',
   '50000000-0000-0000-0000-000000000008',
   'sale',
   -100,
