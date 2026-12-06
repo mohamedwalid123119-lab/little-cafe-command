@@ -57,16 +57,6 @@ CREATE INDEX IF NOT EXISTS ingredient_cost_history_purchase_idx
   ON public.ingredient_cost_history(source_purchase_id)
   WHERE source_purchase_id IS NOT NULL;
 
-DROP TRIGGER IF EXISTS trg_ingredient_compute ON public.ingredients;
-CREATE TRIGGER trg_ingredient_compute
-BEFORE INSERT OR UPDATE ON public.ingredients
-FOR EACH ROW EXECUTE FUNCTION public.ingredient_compute_cost();
-
-DROP TRIGGER IF EXISTS trg_ingredient_after_change ON public.ingredients;
-CREATE TRIGGER trg_ingredient_after_change
-AFTER UPDATE ON public.ingredients
-FOR EACH ROW EXECUTE FUNCTION public.ingredient_after_change();
-
 -- Reference quantity/price only initialize a never-purchased ingredient.
 -- Once an invoice has been received, ordinary edits to the reference fields
 -- must not overwrite the ledger-derived cost.
@@ -174,6 +164,16 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+
+DROP TRIGGER IF EXISTS trg_ingredient_compute ON public.ingredients;
+CREATE TRIGGER trg_ingredient_compute
+BEFORE INSERT OR UPDATE ON public.ingredients
+FOR EACH ROW EXECUTE FUNCTION public.ingredient_compute_cost();
+
+DROP TRIGGER IF EXISTS trg_ingredient_after_change ON public.ingredients;
+CREATE TRIGGER trg_ingredient_after_change
+AFTER UPDATE ON public.ingredients
+FOR EACH ROW EXECUTE FUNCTION public.ingredient_after_change();
 
 CREATE OR REPLACE FUNCTION public.apply_weighted_average_ingredient_cost()
 RETURNS trigger
