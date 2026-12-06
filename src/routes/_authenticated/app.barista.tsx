@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
+import { friendlyError } from "@/lib/errors";
 import { useAppPreferences } from "@/components/app-preferences";
 
 const authRoute = getRouteApi("/_authenticated");
@@ -101,7 +102,7 @@ function Page() {
         .eq("tenant_id", tenantId)
         .eq("branch_id", activeBranchId)
         .eq("status", "pending")
-        .in("barista_status", ["sent", "accepted"])
+        .eq("barista_status", "sent")
         .is("deleted_at", null)
         .order("sent_to_barista_at", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: true })
@@ -112,9 +113,9 @@ function Page() {
   });
 
   const orders = ordersQuery.data ?? [];
-  const newOrders = useMemo(() => orders.filter((order) => order.barista_status === "sent"), [orders]);
-  const preparingOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "preparing"), [orders]);
-  const readyOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "ready"), [orders]);
+  const newOrders = useMemo(() => orders.filter((order) => order.barista_preparation_status === "queued"), [orders]);
+  const preparingOrders = useMemo(() => orders.filter((order) => order.barista_preparation_status === "preparing"), [orders]);
+  const readyOrders = useMemo(() => orders.filter((order) => order.barista_preparation_status === "ready"), [orders]);
 
   function playAlert() {
     const context = audioContext.current;
@@ -160,12 +161,10 @@ function Page() {
     }
   }
 
-  const respondMutation = useMutation({
+  const startPreparationMutation = useMutation({
     mutationFn: async (orderId: string) => {
-      const { error } = await supabase.rpc("respond_to_barista_order", {
+      const { error } = await (supabase as any).rpc("start_barista_preparation", {
         _order: orderId,
-        _decision: "accepted",
-        _reason: null,
       });
       if (error) throw error;
     },
@@ -176,7 +175,7 @@ function Page() {
         queryClient.invalidateQueries({ queryKey: ["pos-orders-workflow", tenantId] }),
       ]);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : tr("تعذر تحديث حالة الطلب.", "Could not update order status.")),
+    onError: (error) => toast.error(friendlyError(error)),
   });
 
   const readyMutation = useMutation({
@@ -231,9 +230,9 @@ function Page() {
   const timeLabel = (value: string) =>
     new Date(value).toLocaleTimeString(ar ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit" });
 
-  function OrderCard({ order, accepted, ready }: { order: BaristaOrder; accepted: boolean; ready: boolean }) {
+  function OrderCard({ order, preparing, ready }: { order: BaristaOrder; preparing: boolean; ready: boolean }) {
     return (
-      <article className={`rounded-2xl border bg-card p-4 shadow-sm ${accepted ? "border-emerald-500/40" : "border-amber-500/50"}`}>
+      <article className={`rounded-2xl border bg-card p-4 shadow-sm ${preparing ? "border-sky-500/40" : "border-amber-500/50"}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -250,7 +249,7 @@ function Page() {
               <Clock3 className="size-3.5" /> {timeLabel(order.sent_to_barista_at ?? order.created_at)}
             </p>
           </div>
-          {!accepted && <BellRing className="size-5 text-amber-500" />}
+          {!preparing && <BellRing className="size-5 text-amber-500" />}
         </div>
 
         <div className="mt-4 divide-y rounded-xl border">
@@ -271,18 +270,18 @@ function Page() {
           </div>
         )}
 
-        {!accepted && (
+        {!preparing && (
           <button
             type="button"
-            disabled={respondMutation.isPending}
-            onClick={() => respondMutation.mutate(order.id)}
+            disabled={startPreparationMutation.isPending}
+            onClick={() => startPreparationMutation.mutate(order.id)}
             className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-bold text-white hover:bg-sky-800 disabled:opacity-50"
           >
             <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("بدء التحضير", "Start preparation")}
           </button>
         )}
 
-        {accepted && !ready && (
+        {preparing && !ready && (
           <button
             type="button"
             disabled={readyMutation.isPending}
@@ -333,7 +332,7 @@ function Page() {
         {ordersQuery.isLoading ? (
           <div className="rounded-xl border bg-card p-8 text-center text-muted-foreground">{tr("جارٍ تحميل الطلبات...", "Loading orders...")}</div>
         ) : newOrders.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">{newOrders.map((order) => <OrderCard key={order.id} order={order} accepted={false} ready={false} />)}</div>
+          <div className="grid gap-3 lg:grid-cols-2">{newOrders.map((order) => <OrderCard key={order.id} order={order} preparing={false} ready={false} />)}</div>
         ) : (
           <div className="rounded-xl border border-dashed bg-card p-8 text-center">
             <ChefHat className="mx-auto size-9 text-muted-foreground" />
@@ -346,7 +345,7 @@ function Page() {
       <section className="space-y-3">
         <h2 className="text-lg font-black">{tr("طلبات قيد التحضير", "Orders being prepared")}</h2>
         {preparingOrders.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">{preparingOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready={false} />)}</div>
+          <div className="grid gap-3 lg:grid-cols-2">{preparingOrders.map((order) => <OrderCard key={order.id} order={order} preparing ready={false} />)}</div>
         ) : (
           <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات قيد التحضير.", "No orders are being prepared.")}</p>
         )}
@@ -355,7 +354,7 @@ function Page() {
       <section className="space-y-3">
         <h2 className="text-lg font-black">{tr("طلبات جاهزة للتحصيل", "Orders ready for collection")}</h2>
         {readyOrders.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">{readyOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready />)}</div>
+          <div className="grid gap-3 lg:grid-cols-2">{readyOrders.map((order) => <OrderCard key={order.id} order={order} preparing ready />)}</div>
         ) : (
           <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات جاهزة للتحصيل.", "No orders are ready for collection.")}</p>
         )}
