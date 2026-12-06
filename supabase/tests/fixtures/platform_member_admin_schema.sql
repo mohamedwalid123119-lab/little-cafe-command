@@ -59,6 +59,7 @@ CREATE TABLE public.expenses (
   tenant_id uuid NOT NULL,
   purchase_id uuid,
   reversal_of uuid,
+  category text,
   amount numeric(14,2) NOT NULL CONSTRAINT expenses_amount_check1 CHECK (amount > 0)
 );
 
