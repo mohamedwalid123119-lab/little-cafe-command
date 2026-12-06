@@ -727,6 +727,18 @@ BEGIN
       WHERE id = '50000000-0000-0000-0000-000000000007') <> 0.12 THEN
     RAISE EXCEPTION 'Cancellation did not restore the pre-invoice weighted cost';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.expenses original
+    JOIN public.expenses reversal
+      ON reversal.reversal_of = original.id
+     AND reversal.tenant_id = original.tenant_id
+    WHERE original.purchase_id = '70000000-0000-0000-0000-000000000006'
+      AND original.amount = 550
+      AND reversal.amount = -550
+  ) THEN
+    RAISE EXCEPTION 'Cancellation did not create a correctly signed, linked expense reversal';
+  END IF;
   IF (SELECT SUM(amount) FROM public.expenses
       WHERE purchase_id = '70000000-0000-0000-0000-000000000006'
          OR reversal_of IN (SELECT id FROM public.expenses WHERE purchase_id = '70000000-0000-0000-0000-000000000006')) <> 0 THEN
