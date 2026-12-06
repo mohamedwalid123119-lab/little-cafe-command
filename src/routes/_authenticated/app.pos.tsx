@@ -1254,7 +1254,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                     <button key={value} onClick={() => setPaymentMethod(value)} className={`rounded-xl border p-3 text-sm font-bold ${paymentMethod === value ? "border-primary bg-primary/10 text-primary" : ""}`}>{label}</button>
                   ))}
                 </div>
-                <button disabled={payMutation.isPending} onClick={() => payMutation.mutate({ orderId: selectedOrder.id, method: paymentMethod })} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">{payMutation.isPending ? "جارٍ التحصيل..." : "تحصيل الطلب"}</button>
+                <button disabled={payMutation.isPending} onClick={() => payMutation.mutate({ orderId: selectedOrder.id, method: paymentMethod })} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">{payMutation.isPending ? "جارٍ التحصيل..." : selectedOrder.order_type === "delivery" ? "تحصيل طلب التوصيل" : selectedOrder.order_type === "takeaway" ? "تحصيل طلب التيك أواي" : "تحصيل الطلب"}</button>
               </div>
             )}
           </section>
