@@ -1109,7 +1109,7 @@ function Inventory({
                             : 0;
                         const actualCost = Number(ingredient.cost_per_base_unit ?? 0);
                         const costMismatch =
-                          Boolean(ingredient.has_received_purchase) &&
+                          Boolean((ingredient as any).has_received_purchase) &&
                           referenceCost > 0 &&
                           Math.abs(actualCost - referenceCost) / referenceCost > 0.2;
 
