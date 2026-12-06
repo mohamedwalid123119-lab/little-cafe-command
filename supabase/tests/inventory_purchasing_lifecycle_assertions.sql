@@ -642,4 +642,128 @@ BEGIN
 END
 $later_invoice_cancellation$;
 
-SELECT 'inventory purchasing lifecycle assertions passed' AS result;
+SELECT 'baseline inventory purchasing assertions passed' AS result;
+
+
+-- Invoice-level discount must flow into movement cost, weighted average and recipes.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000007',
+  '10000000-0000-0000-0000-000000000001',
+  'Discounted Purchase Cost Regression',
+  0.12, 'kg', 1, 120, 'g'
+);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000006',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'DISCOUNT-CANCEL-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost, purchase_total
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000006',
+  '50000000-0000-0000-0000-000000000007',
+  1000,
+  0.60,
+  600
+);
+
+UPDATE public.purchases
+SET discount_amount = 50
+WHERE id = '70000000-0000-0000-0000-000000000006';
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000006';
+
+DO $discounted_purchase_cost$
+BEGIN
+  IF (SELECT unit_cost FROM public.inventory_movements
+      WHERE reference_id = '70000000-0000-0000-0000-000000000006'
+        AND movement_type = 'purchase') <> 0.55 THEN
+    RAISE EXCEPTION 'Inventory movement unit cost did not include the invoice discount';
+  END IF;
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000007') <> 0.55 THEN
+    RAISE EXCEPTION 'Weighted average did not use the net discounted purchase cost';
+  END IF;
+  IF (SELECT amount FROM public.expenses
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000006') <> 550 THEN
+    RAISE EXCEPTION 'Purchase expense did not equal the invoice net total';
+  END IF;
+END
+$discounted_purchase_cost$;
+
+UPDATE public.purchases
+SET status = 'cancelled',
+    cancellation_reason = 'Discounted invoice cancellation regression'
+WHERE id = '70000000-0000-0000-0000-000000000006';
+
+DO $discounted_purchase_cancellation$
+BEGIN
+  IF (SELECT status FROM public.purchases
+      WHERE id = '70000000-0000-0000-0000-000000000006') <> 'cancelled' THEN
+    RAISE EXCEPTION 'Received invoice did not transition to cancelled';
+  END IF;
+  IF (SELECT COALESCE(SUM(quantity), 0) FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000007') <> 0 THEN
+    RAISE EXCEPTION 'Cancellation did not reverse the complete received quantity';
+  END IF;
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000007') <> 0.12 THEN
+    RAISE EXCEPTION 'Cancellation did not restore the pre-invoice weighted cost';
+  END IF;
+  IF (SELECT SUM(amount) FROM public.expenses
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000006'
+         OR reversal_of IN (SELECT id FROM public.expenses WHERE purchase_id = '70000000-0000-0000-0000-000000000006')) <> 0 THEN
+    RAISE EXCEPTION 'Cancellation expense reversal did not offset the net invoice expense';
+  END IF;
+END
+$discounted_purchase_cancellation$;
+
+
+DO $historical_discount_backfill$
+BEGIN
+  IF (SELECT unit_cost FROM public.inventory_movements
+      WHERE reference_id = '70000000-0000-0000-0000-000000000007'
+        AND movement_type = 'purchase') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not correct the historical purchase movement to net unit cost';
+  END IF;
+  IF (SELECT l.unit_cost
+      FROM public.inventory_cost_layers l
+      JOIN public.inventory_movements m ON m.id = l.source_movement_id
+      WHERE m.reference_id = '70000000-0000-0000-0000-000000000007') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not correct the historical FIFO layer unit cost';
+  END IF;
+  IF (SELECT a.unit_cost
+      FROM public.inventory_cost_allocations a
+      JOIN public.inventory_movements m ON m.id = a.movement_id
+      WHERE m.notes = 'Backfill regression sale') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not correct historical FIFO allocation cost';
+  END IF;
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000008') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not reconcile the current moving-average cost';
+  END IF;
+  IF (SELECT SUM(remaining_quantity) FROM public.inventory_cost_layers
+      WHERE ingredient_id = '50000000-0000-0000-0000-000000000008') <> 900 THEN
+    RAISE EXCEPTION 'Backfill changed the historical remaining stock quantity';
+  END IF;
+END
+$historical_discount_backfill$;
+
+SELECT 'inventory purchasing and discount cancellation assertions passed' AS result;

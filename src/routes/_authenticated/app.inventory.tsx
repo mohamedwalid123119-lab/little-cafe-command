@@ -1128,7 +1128,7 @@ function Inventory({
                             </td>
                             <td className="p-3">
                               {actualCost.toLocaleString(locale, {
-                                maximumFractionDigits: 5,
+                                maximumFractionDigits: 8,
                               })}
                               {costMismatch && (
                                 <div className="mt-1 text-xs font-medium text-amber-700">
