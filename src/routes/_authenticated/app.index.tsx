@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { ModulePage } from "@/components/module-page";
@@ -124,6 +124,19 @@ function Dashboard({
   });
 
   const data = result.data;
+  const unlinkedVariants = useQuery({
+    queryKey: ["unlinked-product-variants", tenantId],
+    enabled: Boolean(tenantId),
+    queryFn: async () => {
+      const { count, error } = await supabase.from("product_variants")
+        .select("id", { count: "exact", head: true })
+        .eq("tenant_id", tenantId)
+        .is("recipe_id", null);
+      if (error) throw error;
+      return count ?? 0;
+    },
+    staleTime: 30000,
+  });
   const currency = tenant.currency || "EGP";
 
   function money(value: number | null | undefined) {
@@ -186,6 +199,16 @@ function Dashboard({
           </select>
         </div>
       </header>
+
+      {unlinkedVariants.data !== undefined && unlinkedVariants.data > 0 && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+          <div>
+            <p className="font-bold text-amber-800 dark:text-amber-300">{tr(isArabic, "يوجد " + unlinkedVariants.data + " منتجًا دون وصفة أو تكلفة محسوبة", unlinkedVariants.data + " products have no linked recipe or calculated cost")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{tr(isArabic, "اربط المنتجات بوصفاتها حتى تظهر تكلفة البيع والربحية بصورة صحيحة.", "Link products to their recipes to calculate sales cost and profitability accurately.")}</p>
+          </div>
+          <Link to="/app/recipes" className="rounded-lg border border-amber-500/50 px-4 py-2 text-sm font-bold text-amber-800 dark:text-amber-300">{tr(isArabic, "فتح مصفوفة الوصفات", "Open recipe matrix")}</Link>
+        </section>
+      )}
 
       <nav
         aria-label={tr(isArabic, "أقسام لوحة التحكم", "Dashboard Sections")}
