@@ -511,6 +511,46 @@ BEGIN
 END
 $weighted_average$;
 
+-- Changing the reference estimate after the first invoice must not reset
+-- the actual moving-average cost used by recipes.
+UPDATE public.ingredients
+SET purchase_quantity = 2,
+    purchase_price = 900
+WHERE id = '50000000-0000-0000-0000-000000000003';
+
+DO $reference_priority$
+BEGIN
+  IF abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') - 0.75) > 0.000001 THEN
+    RAISE EXCEPTION 'Reference field edits overwrote the invoice-derived weighted average';
+  END IF;
+END
+$reference_priority$;
+
+-- Litres must normalize to millilitres before the reference unit cost is derived.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000006',
+  '10000000-0000-0000-0000-000000000001',
+  'Milk Volume Conversion Regression',
+  0, 'l', 1, 100, 'ml'
+);
+
+DO $volume_conversion$
+BEGIN
+  IF (SELECT base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000006') <> 'ml'
+     OR
+     abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000006') - 0.10) > 0.000001 THEN
+    RAISE EXCEPTION 'Litre to millilitre reference conversion failed';
+  END IF;
+END
+$volume_conversion$;
+
 -- Invoice reconciliation: a 62 EGP line and a 60 EGP invoice total are valid
 -- only when a 2 EGP invoice-level discount is explicitly recorded.
 INSERT INTO public.ingredients (
@@ -537,13 +577,14 @@ VALUES (
 );
 
 INSERT INTO public.purchase_items (
-  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost, purchase_total
 )
 VALUES (
   '10000000-0000-0000-0000-000000000001',
   '70000000-0000-0000-0000-000000000005',
   '50000000-0000-0000-0000-000000000004',
   1,
+  62,
   62
 );
 
