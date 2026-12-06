@@ -102,7 +102,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -f supabase/migrations/20261206220000_repair_purchase_reversal_and_platform_member_rpcs.sql
+            -f supabase/migrations/20261206220000_repair_purchase_expense_reversal.sql
 
       - name: Verify invoice, shared stock, expense, payment, and cancellation behavior
         env:
