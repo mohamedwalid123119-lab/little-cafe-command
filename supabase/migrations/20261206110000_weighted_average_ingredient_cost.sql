@@ -1,0 +1,490 @@
+-- Moving weighted-average ingredient costing driven by the inventory ledger.
+-- Purchase invoice quantities are already normalized to each ingredient's base unit
+-- by the purchase form (kg -> g, litre -> ml, etc.) before purchase_items are inserted.
+
+ALTER TABLE public.ingredients
+  ADD COLUMN IF NOT EXISTS has_received_purchase boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.ingredients
+  ADD COLUMN IF NOT EXISTS base_unit text NOT NULL DEFAULT 'g';
+
+ALTER TABLE public.ingredient_cost_history
+  ADD COLUMN IF NOT EXISTS source_type text,
+  ADD COLUMN IF NOT EXISTS source_purchase_id uuid,
+  ADD COLUMN IF NOT EXISTS supplier_id uuid,
+  ADD COLUMN IF NOT EXISTS supplier_name text,
+  ADD COLUMN IF NOT EXISTS purchase_unit_cost numeric(20,8),
+  ADD COLUMN IF NOT EXISTS received_quantity_base numeric(20,6);
+
+CREATE INDEX IF NOT EXISTS ingredient_cost_history_purchase_idx
+  ON public.ingredient_cost_history(source_purchase_id)
+  WHERE source_purchase_id IS NOT NULL;
+
+-- Reference quantity/price only initialize a never-purchased ingredient.
+-- Once an invoice has been received, ordinary edits to the reference fields
+-- must not overwrite the ledger-derived cost.
+CREATE OR REPLACE FUNCTION public.ingredient_compute_cost()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_dim public.unit_dimension;
+  v_factor numeric;
+BEGIN
+  SELECT dimension, factor_to_base
+    INTO v_dim, v_factor
+  FROM public.units
+  WHERE code = NEW.purchase_unit;
+
+  IF v_dim IS NULL THEN
+    RAISE EXCEPTION 'وحدة الشراء غير معروفة';
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+     AND public.unit_dim(OLD.base_unit) IS DISTINCT FROM v_dim THEN
+    IF EXISTS (SELECT 1 FROM public.recipe_items WHERE ingredient_id = NEW.id)
+       OR EXISTS (SELECT 1 FROM public.modifiers WHERE ingredient_id = NEW.id) THEN
+      RAISE EXCEPTION 'لا يمكن تغيير نوع وحدة الخامة (وزن/حجم/عدد) لأنها مستخدمة في ريسبي';
+    END IF;
+  END IF;
+
+  NEW.base_unit := public.base_unit_for(v_dim);
+
+  IF current_setting('cafeos.purchase_cost_write', true) = 'on' THEN
+    -- A trusted ledger trigger is explicitly setting the new actual cost.
+    NULL;
+  ELSIF TG_OP = 'UPDATE' AND OLD.has_received_purchase THEN
+    NEW.cost_per_base_unit := OLD.cost_per_base_unit;
+  ELSE
+    NEW.cost_per_base_unit :=
+      NEW.purchase_price / NULLIF(NEW.purchase_quantity * v_factor, 0);
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+-- Keep the existing recipe cascade and ordinary manual-cost audit, but avoid
+-- duplicating the richer invoice history row written by the ledger trigger.
+CREATE OR REPLACE FUNCTION public.ingredient_after_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_recipe uuid;
+BEGIN
+  IF NEW.cost_per_base_unit IS DISTINCT FROM OLD.cost_per_base_unit THEN
+    IF current_setting('cafeos.purchase_cost_write', true) IS DISTINCT FROM 'on' THEN
+      INSERT INTO public.ingredient_cost_history (
+        tenant_id, ingredient_id,
+        old_purchase_price, new_purchase_price,
+        old_purchase_quantity, new_purchase_quantity,
+        old_purchase_unit, new_purchase_unit,
+        old_cost_per_base_unit, new_cost_per_base_unit, changed_by
+      )
+      VALUES (
+        NEW.tenant_id, NEW.id,
+        OLD.purchase_price, NEW.purchase_price,
+        OLD.purchase_quantity, NEW.purchase_quantity,
+        OLD.purchase_unit, NEW.purchase_unit,
+        OLD.cost_per_base_unit, NEW.cost_per_base_unit, auth.uid()
+      );
+    END IF;
+
+    FOR v_recipe IN
+      SELECT DISTINCT recipe_id
+      FROM public.recipe_items
+      WHERE ingredient_id = NEW.id
+    LOOP
+      PERFORM public.recalc_recipe(v_recipe, 'ingredient_price_changed');
+    END LOOP;
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.apply_weighted_average_ingredient_cost()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_purchase public.purchases%ROWTYPE;
+  v_ingredient public.ingredients%ROWTYPE;
+  v_supplier_name text;
+  v_balance_before numeric(20,6);
+  v_cost_before numeric(20,8);
+  v_cost_after numeric(20,8);
+  v_layer_qty numeric(20,6);
+  v_layer_value numeric(24,8);
+BEGIN
+  -- Only real invoice receipts and supplier replacement receipts set a new cost.
+  IF NEW.quantity <= 0 OR NEW.movement_type NOT IN ('purchase','supplier_exchange') THEN
+    -- Invoice cancellation and supplier returns remove stock. If they remove a
+    -- remaining purchase layer, rebase the cost to the value of stock still held.
+    IF NEW.quantity < 0
+       AND (
+         COALESCE(NEW.notes, '') LIKE 'عكس مخزون بسبب إلغاء فاتورة شراء%'
+         OR NEW.movement_type = 'supplier_return'
+       ) THEN
+      SELECT *
+        INTO v_ingredient
+      FROM public.ingredients
+      WHERE id = NEW.ingredient_id AND tenant_id = NEW.tenant_id
+      FOR UPDATE;
+
+      IF NOT FOUND THEN RETURN NEW; END IF;
+
+      SELECT COALESCE(SUM(remaining_quantity), 0),
+             COALESCE(SUM(remaining_quantity * unit_cost), 0)
+        INTO v_layer_qty, v_layer_value
+      FROM public.inventory_cost_layers
+      WHERE tenant_id = NEW.tenant_id
+        AND ingredient_id = NEW.ingredient_id
+        AND remaining_quantity > 0;
+
+      IF v_layer_qty > 0 THEN
+        v_cost_after := v_layer_value / v_layer_qty;
+      ELSE
+        v_cost_after := v_ingredient.cost_per_base_unit;
+      END IF;
+
+      IF v_cost_after IS DISTINCT FROM v_ingredient.cost_per_base_unit THEN
+        PERFORM set_config('cafeos.purchase_cost_write', 'on', true);
+        UPDATE public.ingredients
+        SET cost_per_base_unit = v_cost_after,
+            has_received_purchase = true
+        WHERE id = NEW.ingredient_id AND tenant_id = NEW.tenant_id;
+        PERFORM set_config('cafeos.purchase_cost_write', 'off', true);
+
+        INSERT INTO public.ingredient_cost_history (
+          tenant_id, ingredient_id,
+          old_purchase_price, new_purchase_price,
+          old_purchase_quantity, new_purchase_quantity,
+          old_purchase_unit, new_purchase_unit,
+          old_cost_per_base_unit, new_cost_per_base_unit, changed_by,
+          source_type, source_purchase_id, supplier_id, supplier_name,
+          purchase_unit_cost, received_quantity_base
+        )
+        VALUES (
+          NEW.tenant_id, NEW.ingredient_id,
+          v_ingredient.purchase_price, v_ingredient.purchase_price,
+          v_ingredient.purchase_quantity, v_ingredient.purchase_quantity,
+          v_ingredient.purchase_unit, v_ingredient.base_unit,
+          v_ingredient.cost_per_base_unit, v_cost_after, auth.uid(),
+          CASE WHEN NEW.movement_type = 'supplier_return' THEN 'supplier_return' ELSE 'purchase_cancellation' END,
+          NEW.reference_id, NULL, NULL, NEW.unit_cost, ABS(NEW.quantity)
+        );
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- Do not let unrelated positive stock adjustments masquerade as purchases.
+  IF NEW.movement_type = 'purchase' THEN
+    SELECT *
+      INTO v_purchase
+    FROM public.purchases
+    WHERE id = NEW.reference_id
+      AND tenant_id = NEW.tenant_id
+      AND status = 'received';
+
+    IF NOT FOUND THEN RETURN NEW; END IF;
+
+    IF v_purchase.supplier_id IS NOT NULL THEN
+      SELECT name INTO v_supplier_name
+      FROM public.suppliers
+      WHERE id = v_purchase.supplier_id
+        AND tenant_id = v_purchase.tenant_id;
+    END IF;
+  ELSE
+    v_supplier_name := 'استبدال مورد';
+  END IF;
+
+  SELECT *
+    INTO v_ingredient
+  FROM public.ingredients
+  WHERE id = NEW.ingredient_id AND tenant_id = NEW.tenant_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'الخامة غير موجودة عند تحديث تكلفة الشراء';
+  END IF;
+
+  -- The movement row is already visible to this AFTER trigger; subtract it
+  -- to obtain the exact balance immediately before this receipt.
+  SELECT GREATEST(COALESCE(SUM(quantity), 0) - NEW.quantity, 0)
+    INTO v_balance_before
+  FROM public.inventory_movements
+  WHERE tenant_id = NEW.tenant_id
+    AND ingredient_id = NEW.ingredient_id;
+
+  v_cost_before := v_ingredient.cost_per_base_unit;
+
+  IF v_balance_before <= 0 THEN
+    -- First actual receipt wins over the reference estimate.
+    v_cost_after := NEW.unit_cost;
+  ELSE
+    v_cost_after := (
+      v_balance_before * v_cost_before + NEW.quantity * NEW.unit_cost
+    ) / (v_balance_before + NEW.quantity);
+  END IF;
+
+  IF v_cost_after IS NULL OR v_cost_after < 0 THEN
+    RAISE EXCEPTION 'تعذر حساب متوسط تكلفة الخامة';
+  END IF;
+
+  PERFORM set_config('cafeos.purchase_cost_write', 'on', true);
+  UPDATE public.ingredients
+  SET cost_per_base_unit = v_cost_after,
+      has_received_purchase = true
+  WHERE id = NEW.ingredient_id AND tenant_id = NEW.tenant_id;
+  PERFORM set_config('cafeos.purchase_cost_write', 'off', true);
+
+  INSERT INTO public.ingredient_cost_history (
+    tenant_id, ingredient_id,
+    old_purchase_price, new_purchase_price,
+    old_purchase_quantity, new_purchase_quantity,
+    old_purchase_unit, new_purchase_unit,
+    old_cost_per_base_unit, new_cost_per_base_unit, changed_by,
+    source_type, source_purchase_id, supplier_id, supplier_name,
+    purchase_unit_cost, received_quantity_base
+  )
+  VALUES (
+    NEW.tenant_id, NEW.ingredient_id,
+    v_ingredient.purchase_price, NEW.unit_cost,
+    v_ingredient.purchase_quantity, NEW.quantity,
+    v_ingredient.purchase_unit, v_ingredient.base_unit,
+    v_cost_before, v_cost_after, auth.uid(),
+    CASE WHEN NEW.movement_type = 'purchase' THEN 'purchase_invoice' ELSE 'supplier_exchange' END,
+    CASE WHEN NEW.movement_type = 'purchase' THEN NEW.reference_id ELSE NULL END,
+    CASE WHEN NEW.movement_type = 'purchase' THEN v_purchase.supplier_id ELSE NULL END,
+    v_supplier_name,
+    NEW.unit_cost, NEW.quantity
+  );
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_apply_weighted_average_ingredient_cost
+  ON public.inventory_movements;
+CREATE TRIGGER trg_apply_weighted_average_ingredient_cost
+AFTER INSERT ON public.inventory_movements
+FOR EACH ROW
+EXECUTE FUNCTION public.apply_weighted_average_ingredient_cost();
+
+REVOKE ALL ON FUNCTION public.apply_weighted_average_ingredient_cost()
+FROM PUBLIC, anon, authenticated;
+
+-- Repair existing ingredients from the actual purchase ledger. Reference values
+-- remain untouched and are only used for ingredients with no received invoices.
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT
+      i.id,
+      i.tenant_id,
+      i.cost_per_base_unit AS old_cost,
+      i.purchase_price,
+      i.purchase_quantity,
+      i.purchase_unit,
+      i.base_unit,
+      SUM(m.quantity) AS received_quantity,
+      SUM(m.quantity * m.unit_cost) / NULLIF(SUM(m.quantity), 0) AS weighted_cost
+    FROM public.ingredients i
+    JOIN public.inventory_movements m
+      ON m.tenant_id = i.tenant_id
+     AND m.ingredient_id = i.id
+     AND m.movement_type = 'purchase'
+     AND m.quantity > 0
+    GROUP BY i.id, i.tenant_id, i.cost_per_base_unit,
+             i.purchase_price, i.purchase_quantity, i.purchase_unit, i.base_unit
+    HAVING SUM(m.quantity) > 0
+  LOOP
+    PERFORM set_config('cafeos.purchase_cost_write', 'on', true);
+    UPDATE public.ingredients
+    SET cost_per_base_unit = r.weighted_cost,
+        has_received_purchase = true
+    WHERE id = r.id AND tenant_id = r.tenant_id;
+    PERFORM set_config('cafeos.purchase_cost_write', 'off', true);
+
+    IF r.old_cost IS DISTINCT FROM r.weighted_cost THEN
+      INSERT INTO public.ingredient_cost_history (
+        tenant_id, ingredient_id,
+        old_purchase_price, new_purchase_price,
+        old_purchase_quantity, new_purchase_quantity,
+        old_purchase_unit, new_purchase_unit,
+        old_cost_per_base_unit, new_cost_per_base_unit, changed_by,
+        source_type, purchase_unit_cost, received_quantity_base
+      )
+      VALUES (
+        r.tenant_id, r.id,
+        r.purchase_price, r.purchase_price,
+        r.purchase_quantity, r.purchase_quantity,
+        r.purchase_unit, r.base_unit,
+        r.old_cost, r.weighted_cost, auth.uid(),
+        'purchase_ledger_backfill',
+        r.weighted_cost, r.received_quantity
+      );
+    END IF;
+  END LOOP;
+END;
+$$;
+
+-- Keep the reference estimate for ingredients that have never had an invoice.
+UPDATE public.ingredients
+SET has_received_purchase = false
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM public.inventory_movements m
+  WHERE m.tenant_id = ingredients.tenant_id
+    AND m.ingredient_id = ingredients.id
+    AND m.movement_type = 'purchase'
+    AND m.quantity > 0
+);
+
+-- The purchase-item trigger already derives subtotal from generated line totals;
+-- assert that the final invoice total is always subtotal - discount + tax.
+CREATE OR REPLACE FUNCTION public.purchase_invoice_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role text;
+  v_items_subtotal numeric(14,2);
+BEGIN
+  IF current_setting('cafeos.purchase_payment_write', true) = 'on' THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.paid_amount IS DISTINCT FROM OLD.paid_amount THEN
+    RAISE EXCEPTION 'يتم تحديث المدفوع من سجل الدفعات فقط';
+  END IF;
+
+  IF NEW.supplier_credit_amount IS DISTINCT FROM OLD.supplier_credit_amount
+     AND NOT (
+       NEW.status = 'cancelled'
+       AND OLD.status = 'received'
+       AND NEW.supplier_credit_amount = OLD.paid_amount
+     ) THEN
+    RAISE EXCEPTION 'رصيد المورد يتحدث من خلال إلغاء الفاتورة فقط';
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    SELECT m.role INTO v_role
+    FROM public.memberships m
+    WHERE m.tenant_id = OLD.tenant_id
+      AND m.user_id = auth.uid()
+      AND m.is_active
+      AND (m.role = 'owner' OR m.branch_id IS NULL OR m.branch_id = OLD.branch_id)
+    LIMIT 1;
+
+    IF v_role IS NULL OR v_role NOT IN ('owner','manager') THEN
+      RAISE EXCEPTION 'اعتماد أو إلغاء فواتير الشراء متاح للمالك أو المدير فقط';
+    END IF;
+
+    IF NEW.status = 'received' THEN
+      IF OLD.status <> 'draft' THEN
+        RAISE EXCEPTION 'لا يمكن اعتماد الفاتورة إلا مرة واحدة';
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.purchase_items i WHERE i.purchase_id = OLD.id) THEN
+        RAISE EXCEPTION 'أضف صنفًا واحدًا على الأقل قبل حفظ الفاتورة';
+      END IF;
+
+      SELECT COALESCE(SUM(line_total), 0)
+        INTO v_items_subtotal
+      FROM public.purchase_items
+      WHERE purchase_id = OLD.id AND tenant_id = OLD.tenant_id;
+
+      IF round(v_items_subtotal, 2) <> round(OLD.subtotal_amount, 2) THEN
+        RAISE EXCEPTION 'إجمالي بنود الفاتورة لا يطابق المجموع الفرعي';
+      END IF;
+
+      IF round(OLD.subtotal_amount - OLD.discount_amount + OLD.tax_amount, 2)
+         <> round(OLD.total_amount, 2) THEN
+        RAISE EXCEPTION 'إجمالي الفاتورة لا يطابق البنود بعد الخصم والضريبة';
+      END IF;
+
+      IF OLD.total_amount <= 0 THEN
+        RAISE EXCEPTION 'إجمالي الفاتورة يجب أن يكون أكبر من صفر';
+      END IF;
+      NEW.received_at := COALESCE(NEW.received_at, now());
+    ELSIF NEW.status = 'cancelled' THEN
+      IF OLD.status NOT IN ('draft','received') THEN
+        RAISE EXCEPTION 'الفاتورة ملغاة بالفعل';
+      END IF;
+      IF char_length(btrim(COALESCE(NEW.cancellation_reason,''))) < 3 THEN
+        RAISE EXCEPTION 'اكتب سبب إلغاء الفاتورة';
+      END IF;
+      IF OLD.status = 'received' AND (
+        (SELECT count(*) FROM public.purchase_items pi WHERE pi.purchase_id = OLD.id AND pi.tenant_id = OLD.tenant_id)
+        <>
+        (SELECT count(*) FROM public.inventory_movements m WHERE m.reference_id = OLD.id AND m.tenant_id = OLD.tenant_id AND m.movement_type = 'purchase')
+      ) THEN
+        RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة: سجل حركات الشراء غير مكتمل';
+      END IF;
+      IF OLD.status = 'received' AND EXISTS (
+        SELECT 1
+        FROM public.inventory_movements m
+        JOIN public.inventory_cost_layers l ON l.source_movement_id = m.id
+        WHERE m.reference_id = OLD.id
+          AND m.tenant_id = OLD.tenant_id
+          AND m.movement_type = 'purchase'
+          AND l.remaining_quantity < l.original_quantity
+      ) THEN
+        RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة بعد استهلاك جزء من دفعتها؛ استخدم مرتجع المورد لتسوية الكمية المتبقية';
+      END IF;
+      IF OLD.status = 'received' AND EXISTS (
+        SELECT 1
+        FROM public.inventory_movements m
+        LEFT JOIN public.inventory_cost_layers l ON l.source_movement_id = m.id
+        WHERE m.reference_id = OLD.id
+          AND m.tenant_id = OLD.tenant_id
+          AND m.movement_type = 'purchase'
+          AND l.id IS NULL
+      ) THEN
+        RAISE EXCEPTION 'لا يمكن إلغاء الفاتورة قبل اكتمال طبقات FIFO';
+      END IF;
+      IF OLD.status = 'received' AND OLD.paid_amount > 0 THEN
+        NEW.supplier_credit_amount := OLD.paid_amount;
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'حالة الفاتورة غير مسموح بها';
+    END IF;
+  END IF;
+
+  IF OLD.status <> 'draft' AND (
+    NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+    OR NEW.branch_id IS DISTINCT FROM OLD.branch_id
+    OR NEW.supplier_id IS DISTINCT FROM OLD.supplier_id
+    OR NEW.reference_number IS DISTINCT FROM OLD.reference_number
+    OR NEW.invoice_date IS DISTINCT FROM OLD.invoice_date
+    OR NEW.subtotal_amount IS DISTINCT FROM OLD.subtotal_amount
+    OR NEW.discount_amount IS DISTINCT FROM OLD.discount_amount
+    OR NEW.tax_amount IS DISTINCT FROM OLD.tax_amount
+    OR NEW.total_amount IS DISTINCT FROM OLD.total_amount
+    OR NEW.notes IS DISTINCT FROM OLD.notes
+  ) THEN
+    RAISE EXCEPTION 'الفاتورة المحفوظة لا تعدل؛ استخدم الإلغاء بحركة عكسية';
+  END IF;
+
+  IF NEW.discount_amount > NEW.subtotal_amount THEN
+    RAISE EXCEPTION 'الخصم لا يمكن أن يتجاوز إجمالي الأصناف';
+  END IF;
+  NEW.total_amount := round(NEW.subtotal_amount - NEW.discount_amount + NEW.tax_amount, 2);
+
+  RETURN NEW;
+END;
+$$;
+
