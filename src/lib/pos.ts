@@ -69,14 +69,27 @@ export function changeDue(total: number, received: number): number | null {
 /** Payload for public.create_sale. */
 export const saleItems = (lines: CartLine[]) => lines.map((l) => ({ variant_id: l.variantId, quantity: l.quantity, ...(l.notes != null ? { notes: l.notes } : {}) }));
 
+/** Shared reporting predicate: matches Supabase paid-order filters. */
+export function isPaidOrder(order: {
+  status: string;
+  payment_status?: string | null;
+  deleted_at?: string | null;
+}): boolean {
+  return !order.deleted_at
+    && (order.payment_status === "paid" || (order.status === "completed" && order.payment_status == null))
+    && order.status !== "cancelled"
+    && order.status !== "refunded";
+}
+
 /** Expected cash in the drawer: opening balance + collected cash orders in the shift. */
-export function expectedCash(opening: number, orders: { status: string; payment_status?: string | null; payment_method: string | null; total: number }[]) {
+export function expectedCash(opening: number, orders: {
+  status: string;
+  payment_status?: string | null;
+  payment_method: string | null;
+  total: number;
+  deleted_at?: string | null;
+}[]) {
   return r2(opening + orders
-    .filter((o) =>
-      (o.payment_status === "paid" || (o.status === "completed" && o.payment_status == null)) &&
-      o.status !== "cancelled" &&
-      o.status !== "refunded" &&
-      o.payment_method === "cash"
-    )
+    .filter((o) => isPaidOrder(o) && o.payment_method === "cash")
     .reduce((s, o) => s + Number(o.total), 0));
 }

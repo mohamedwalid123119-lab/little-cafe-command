@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addToCart, changeDue, computeTotals, expectedCash, itemCount, removeLine, saleItems, setQuantity, type CartLine } from "./pos";
+import { addToCart, changeDue, computeTotals, expectedCash, isPaidOrder, itemCount, removeLine, saleItems, setQuantity, type CartLine } from "./pos";
 
 const latte = { variantId: "v1", name: "لاتيه", unitPrice: 60 };
 const esp = { variantId: "v2", name: "إسبريسو", unitPrice: 35.5 };
@@ -55,6 +55,19 @@ describe("totals (mirror of create_sale)", () => {
   });
 });
 
+describe("paid-order predicate (matches Supabase reporting)", () => {
+  it("includes paid pending orders and legacy completed orders with null payment status", () => {
+    expect(isPaidOrder({ status: "pending", payment_status: "paid" })).toBe(true);
+    expect(isPaidOrder({ status: "completed", payment_status: null })).toBe(true);
+  });
+  it("excludes unpaid, cancelled, refunded, and soft-deleted orders", () => {
+    expect(isPaidOrder({ status: "pending", payment_status: "unpaid" })).toBe(false);
+    expect(isPaidOrder({ status: "cancelled", payment_status: "paid" })).toBe(false);
+    expect(isPaidOrder({ status: "refunded", payment_status: "paid" })).toBe(false);
+    expect(isPaidOrder({ status: "completed", payment_status: "paid", deleted_at: "2026-12-07T00:00:00Z" })).toBe(false);
+  });
+});
+
 describe("cash", () => {
   it("change due", () => {
     expect(changeDue(145.5, 200)).toBe(54.5);
@@ -69,6 +82,7 @@ describe("cash", () => {
       { status: "pending", payment_status: "unpaid", payment_method: "cash", total: 40 },
       { status: "cancelled", payment_status: "paid", payment_method: "cash", total: 50 },
       { status: "refunded", payment_status: "paid", payment_method: "cash", total: 30 },
+      { status: "completed", payment_status: "paid", payment_method: "cash", total: 999, deleted_at: "2026-12-07T00:00:00Z" },
     ];
     expect(expectedCash(500, orders)).toBe(850);
   });

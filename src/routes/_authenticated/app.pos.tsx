@@ -8,7 +8,7 @@ import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import {
-  addToCart, changeDue, computeTotals, itemCount, removeLine,
+  addToCart, changeDue, computeTotals, isPaidOrder, itemCount, removeLine,
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentMethod,
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
@@ -678,7 +678,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
   );
   const visibleOrders = tab === "online" ? filteredOrders : filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
 
-  const paidOrders = orders.filter((o) => o.payment_status === "paid");
+  const paidOrders = orders.filter(isPaidOrder);
   const salesTotal = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
