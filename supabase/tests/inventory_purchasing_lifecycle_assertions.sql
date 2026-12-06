@@ -736,4 +736,34 @@ END
 $discounted_purchase_cancellation$;
 
 
+DO $historical_discount_backfill$
+BEGIN
+  IF (SELECT unit_cost FROM public.inventory_movements
+      WHERE reference_id = '70000000-0000-0000-0000-000000000007'
+        AND movement_type = 'purchase') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not correct the historical purchase movement to net unit cost';
+  END IF;
+  IF (SELECT l.unit_cost
+      FROM public.inventory_cost_layers l
+      JOIN public.inventory_movements m ON m.id = l.source_movement_id
+      WHERE m.reference_id = '70000000-0000-0000-0000-000000000007') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not correct the historical FIFO layer unit cost';
+  END IF;
+  IF (SELECT a.unit_cost
+      FROM public.inventory_cost_allocations a
+      JOIN public.inventory_movements m ON m.id = a.movement_id
+      WHERE m.notes = 'Backfill regression sale') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not correct historical FIFO allocation cost';
+  END IF;
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000008') <> 0.55 THEN
+    RAISE EXCEPTION 'Backfill did not reconcile the current moving-average cost';
+  END IF;
+  IF (SELECT SUM(remaining_quantity) FROM public.inventory_cost_layers
+      WHERE ingredient_id = '50000000-0000-0000-0000-000000000008') <> 900 THEN
+    RAISE EXCEPTION 'Backfill changed the historical remaining stock quantity';
+  END IF;
+END
+$historical_discount_backfill$;
+
 SELECT 'inventory purchasing and discount cancellation assertions passed' AS result;
