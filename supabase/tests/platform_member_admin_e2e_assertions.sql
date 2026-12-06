@@ -82,6 +82,9 @@ BEGIN
   IF (SELECT sum(amount) FROM public.expenses WHERE tenant_id='10000000-0000-0000-0000-000000000001') <> 0 THEN
     RAISE EXCEPTION 'Signed purchase expense reversal did not net to zero';
   END IF;
+
+  INSERT INTO public.expenses(id,tenant_id,category,amount)
+  VALUES ('50000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001','مرتجع مشتريات',-8);
   BEGIN
     INSERT INTO public.expenses(id,tenant_id,reversal_of,amount)
     VALUES ('50000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',550);
