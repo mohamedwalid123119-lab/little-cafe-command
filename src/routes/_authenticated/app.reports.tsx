@@ -229,7 +229,7 @@ function Reports({
         )}
       </section>
 
-      {reportQuery.isPending && (
+      {reportQuery.isFetching && (
         <div className="rounded-xl border p-8 text-center text-muted-foreground">
           جاري تحميل التقرير...
         </div>
