@@ -1,6 +1,6 @@
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
@@ -30,14 +30,32 @@ function Page(){
 function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:boolean;ownerUserId:string}){
  const {data:members}=useSuspenseQuery(q.members(tenantId)); const {data:branches}=useSuspenseQuery(q.branches(tenantId));
  const qc=useQueryClient(); const [search,setSearch]=useState(""); const [roleFilter,setRoleFilter]=useState("all"); const [status,setStatus]=useState("all");
- const [creating,setCreating]=useState(false); const [editing,setEditing]=useState<Edit|null>(null); const [ownerName,setOwnerName]=useState<string|null>(null); const [resetting,setResetting]=useState<{id:string;name:string;password:string;reason:string}|null>(null); const [deleting,setDeleting]=useState<{id:string;name:string;reason:string}|null>(null); const [busy,setBusy]=useState(false);
+ const [creating,setCreating]=useState(false); const [editing,setEditing]=useState<Edit|null>(null); const [ownerName,setOwnerName]=useState<string|null>(null); const [resetting,setResetting]=useState<{id:string;name:string;password:string;reason:string}|null>(null); const [deleting,setDeleting]=useState<{id:string;name:string;reason:string}|null>(null); const [busy,setBusy]=useState(false); const createInFlight=useRef(false);
  const [draft,setDraft]=useState<Draft>({name:"",phone:"",password:"",role:"cashier",branchId:branches.find(b=>b.is_main)?.id??branches[0]?.id??"",modules:roleDefaultModules("cashier"),reason:"إضافة موظف جديد"});
  const field="w-full rounded-lg border bg-background px-3 py-2.5 text-sm"; const label="mb-1 block text-sm font-medium";
  const filtered=useMemo(()=>members.filter(m=>{const s=search.trim().toLowerCase();return(!s||(m.profile?.full_name??"").toLowerCase().includes(s)||(m.profile?.phone??"").includes(s))&&(roleFilter==="all"||m.role===roleFilter)&&(status==="all"||(status==="active"?m.is_active:!m.is_active));}),[members,search,roleFilter,status]);
  const refresh=()=>qc.invalidateQueries({queryKey:["members",tenantId]});
  async function saveOwnerName(e:React.FormEvent){e.preventDefault();if(ownerName===null)return;const name=ownerName.trim();if(!name){toast.error("اكتب اسم المالك.");return;}setBusy(true);const {error}=await supabase.from("profiles").update({full_name:name}).eq("id",ownerUserId);setBusy(false);if(error){toast.error(error.message);return;}toast.success("تم تحديث اسم المالك.");setOwnerName(null);await refresh();}
  const toggle=(arr:string[],v:string)=>arr.includes(v)?arr.filter(x=>x!==v):[...arr,v];
- async function create(e:React.FormEvent){e.preventDefault();if(busy)return;if(!draft.branchId){toast.error("اختار الفرع قبل إنشاء حساب الموظف.");return;}setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"create",tenant_id:tenantId,display_name:draft.name,phone:draft.phone,password:draft.password,role:draft.role,branch_id:draft.branchId||null,modules:draft.modules,reason:draft.reason}});setBusy(false);if(error||data?.error){const detail=data?.error??(await readEdgeFunctionError(error))??error?.message??"تعذر إنشاء الحساب";toast.error(detail);return;}toast.success("تم إنشاء حساب الموظف");setCreating(false);setDraft({...draft,name:"",phone:"",password:"",modules:[...roleDefaultModules("cashier")]});await refresh();}
+ async function create(e:React.FormEvent){
+  e.preventDefault();
+  if(createInFlight.current)return;
+  const digits=draft.phone.replace(/\\D/g,"");
+  const localPhone=digits.startsWith("0020")?digits.slice(2):digits.startsWith("20")?digits.slice(2):digits;
+  if(!/^01[0125]\\d{8}$/.test(localPhone)){toast.error("رقم الموبايل المصري غير صحيح");return;}
+  if(!draft.branchId){toast.error("اختار الفرع قبل إنشاء حساب الموظف.");return;}
+  createInFlight.current=true;
+  setBusy(true);
+  try{
+   const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"create",tenant_id:tenantId,display_name:draft.name,phone:draft.phone,password:draft.password,role:draft.role,branch_id:draft.branchId||null,modules:draft.modules,reason:draft.reason}});
+   if(error||data?.error){const detail=data?.error??(await readEdgeFunctionError(error))??error?.message??"تعذر إنشاء الحساب";toast.error(detail);return;}
+   toast.success("تم إنشاء حساب الموظف");
+   setCreating(false);
+   setDraft({...draft,name:"",phone:"",password:"",modules:[...roleDefaultModules("cashier")]});
+   await refresh();
+  }catch(error){toast.error(error instanceof Error?error.message:"تعذر إنشاء الحساب");}
+  finally{createInFlight.current=false;setBusy(false);}
+ }
  async function deleteEmployee(e:React.FormEvent){e.preventDefault();if(!deleting)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"delete_employee",tenant_id:tenantId,membership_id:deleting.id,reason:deleting.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر حذف الموظف");return;}toast.success("تم حذف الموظف من الكافيه");setDeleting(null);await refresh();}
  async function resetPassword(e:React.FormEvent){e.preventDefault();if(!resetting)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"reset_password",tenant_id:tenantId,membership_id:resetting.id,password:resetting.password,reason:resetting.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر تغيير كلمة المرور");return;}toast.success("تم تغيير كلمة مرور الموظف");setResetting(null);}
  async function save(e:React.FormEvent){e.preventDefault();if(!editing)return;if(!editing.branchId){toast.error("اختار فرعًا للموظف قبل حفظ التعديلات.");return;}setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"update",tenant_id:tenantId,membership_id:editing.id,role:editing.role,branch_id:editing.branchId||null,modules:editing.modules,is_active:editing.active,reason:editing.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر حفظ التعديلات");return;}toast.success("تم تحديث صلاحيات الموظف");setEditing(null);await refresh();}
