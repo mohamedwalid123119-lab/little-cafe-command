@@ -69,7 +69,14 @@ export function changeDue(total: number, received: number): number | null {
 /** Payload for public.create_sale. */
 export const saleItems = (lines: CartLine[]) => lines.map((l) => ({ variant_id: l.variantId, quantity: l.quantity, ...(l.notes != null ? { notes: l.notes } : {}) }));
 
-/** Expected cash in the drawer: opening balance + completed cash sales of the shift. */
-export function expectedCash(opening: number, orders: { status: string; payment_method: string | null; total: number }[]) {
-  return r2(opening + orders.filter((o) => o.status === "completed" && o.payment_method === "cash").reduce((s, o) => s + Number(o.total), 0));
+/** Expected cash in the drawer: opening balance + collected cash orders in the shift. */
+export function expectedCash(opening: number, orders: { status: string; payment_status?: string | null; payment_method: string | null; total: number }[]) {
+  return r2(opening + orders
+    .filter((o) =>
+      (o.payment_status === "paid" || (o.status === "completed" && o.payment_status == null)) &&
+      o.status !== "cancelled" &&
+      o.status !== "refunded" &&
+      o.payment_method === "cash"
+    )
+    .reduce((s, o) => s + Number(o.total), 0));
 }
