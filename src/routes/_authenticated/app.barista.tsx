@@ -76,7 +76,7 @@ function Page() {
   });
 
   const branches = branchesQuery.data ?? [];
-  const activeBranchId = membership?.branch_id || selectedBranchId || branches[0]?.id || "";
+  const activeBranchId = membership?.branch_id || selectedBranchId || "";
 
   useEffect(() => {
     if (!membership?.branch_id && !selectedBranchId && branches.length) {
@@ -86,7 +86,7 @@ function Page() {
 
   const ordersQuery = useQuery({
     queryKey: ["barista-station-orders", tenantId, activeBranchId],
-    enabled: Boolean(tenantId && activeBranchId && canUseStation),
+    enabled: Boolean(tenantId && canUseStation),
     refetchInterval: 4000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
@@ -307,7 +307,7 @@ function Page() {
         <div className="flex flex-wrap items-center gap-2">
           {!membership.branch_id && branches.length > 1 && (
             <select value={activeBranchId} onChange={(event) => setSelectedBranchId(event.target.value)} className="h-10 rounded-lg border bg-background px-3 text-sm">
-              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+              <option value="">{tr("كل فروع الكافيه", "All cafe branches")}</option>\n              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
           )}
           <button type="button" onClick={() => void ordersQuery.refetch()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
