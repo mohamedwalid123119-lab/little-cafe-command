@@ -1,9 +1,6 @@
 -- Keep expense amounts sign-safe while supporting the two legitimate negative ledger entries:
 -- 1) purchase cancellation reversals linked to their original expense
 -- 2) approved supplier returns linked to their supplier_returns record.
-ALTER TABLE public.supplier_returns
-  ADD CONSTRAINT supplier_returns_id_tenant_unique UNIQUE (id, tenant_id);
-
 ALTER TABLE public.expenses
   ADD COLUMN IF NOT EXISTS supplier_return_id uuid;
 
