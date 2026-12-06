@@ -51,6 +51,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: ingredients = [] } = useQuery({ ...q.ingredients(tenantId), enabled: Boolean(tenantId) });
   const { data: branches = [] } = useQuery({ ...q.branches(tenantId), enabled: Boolean(tenantId) });
+  const { data: members = [] } = useQuery({ ...q.members(tenantId), enabled: Boolean(tenantId) });
   const [tab, setTab] = useState<Tab>("movements");
   const [branch, setBranch] = useState(preferredBranch ?? "all");
   const [from, setFrom] = useState(() => localDateInput());
@@ -153,6 +154,8 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     },
   });
 
+  const creatorNames = useMemo(() => new Map((members as any[]).map((member) => [member.user_id, member.profile?.full_name?.trim() || member.profile?.phone || "مستخدم غير معروف"])), [members]);
+
   const stockMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const row of stockRows as any[]) if (!map.has(row.ingredient_id)) map.set(row.ingredient_id, Number(row.quantity || 0));
@@ -207,7 +210,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const exportCurrent = () => {
     if (tab === "movements") csvDownload("inventory-movements.csv", [
       ["التاريخ", "الصنف", "نوع الحركة", "الكمية", "تكلفة الوحدة", "الفرع", "المستخدم", "السبب", "مرجع"],
-      ...visibleMovements.map((m: any) => [m.created_at, m.ingredient?.name ?? "", m.movement_type, m.quantity, m.unit_cost, m.branch?.name ?? "", m.created_by ?? "", m.notes ?? "", m.reference_id ?? ""]),
+      ...visibleMovements.map((m: any) => [m.created_at, m.ingredient?.name ?? "", movementLabel(m.movement_type), m.quantity, m.unit_cost, m.branch?.name ?? "", creatorNames.get(m.created_by) ?? "مستخدم غير معروف", m.notes ?? (m.reference_id ? "مرجع مسجل" : "—")]),
     ]);
     if (tab === "valuation") csvDownload("inventory-valuation.csv", [
       ["الصنف", "الرصيد", "الوحدة", "قيمة FIFO", "عدد الدفعات"],
@@ -276,9 +279,9 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
          error ? <div className="rounded-xl border border-destructive p-4 text-sm text-destructive">تعذر تحميل التقرير: {(error as Error).message}</div> :
          tab === "movements" ? (
           <section className="overflow-hidden rounded-xl border bg-card">
-            <div className="border-b p-4"><h2 className="font-bold">دفتر حركة الخامات</h2><p className="mt-1 text-xs text-muted-foreground">آخر 500 حركة في الفترة المحددة، مع اسم منفذ الحركة ومعرفه.</p></div>
+            <div className="border-b p-4"><h2 className="font-bold">دفتر حركة الخامات</h2><p className="mt-1 text-xs text-muted-foreground">آخر 500 حركة في الفترة المحددة، مع اسم منفذ الحركة دون إظهار المعرفات الداخلية.</p></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[950px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["التاريخ والوقت","الخامة","نوع الحركة","الكمية","تكلفة الوحدة","الفرع","منفذ الحركة","السبب / المرجع"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>
-              {visibleMovements.map((m: any) => <tr key={m.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(m.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{m.ingredient?.name ?? "—"}</td><td className="p-3">{movementLabel(m.movement_type)}</td><td className={`p-3 font-semibold ${Number(m.quantity) < 0 ? "text-destructive" : "text-emerald-600"}`}>{number(m.quantity)} {m.ingredient?.base_unit ?? ""}</td><td className="p-3">{unitCost(Number(m.unit_cost))}</td><td className="p-3">{m.branch?.name ?? "—"}</td><td className="p-3 font-mono text-xs">{m.created_by ?? "غير مسجل"}</td><td className="p-3">{m.notes || m.reference_id || "—"}</td></tr>)}
+              {visibleMovements.map((m: any) => <tr key={m.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(m.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{m.ingredient?.name ?? "—"}</td><td className="p-3">{movementLabel(m.movement_type)}</td><td className={`p-3 font-semibold ${Number(m.quantity) < 0 ? "text-destructive" : "text-emerald-600"}`}>{number(m.quantity)} {m.ingredient?.base_unit ?? ""}</td><td className="p-3">{unitCost(Number(m.unit_cost))}</td><td className="p-3">{m.branch?.name ?? "—"}</td><td className="p-3">{creatorNames.get(m.created_by) ?? "مستخدم غير معروف"}</td><td className="p-3">{m.notes || (m.reference_id ? "مرجع مسجل" : "—")}</td></tr>)}
               {!visibleMovements.length && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">لا توجد حركات في الفترة المحددة.</td></tr>}
             </tbody></table></div>
           </section>
