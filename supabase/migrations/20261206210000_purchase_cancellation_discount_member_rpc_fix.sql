@@ -34,33 +34,6 @@ BEGIN
 END;
 $function$;
 
--- The public RPC wrappers intentionally expose only the two approved operations.
--- SECURITY DEFINER is required because authenticated users have no USAGE on the
--- private schema; each private implementation still verifies auth.uid()/platform role.
-ALTER FUNCTION public.platform_admin_list_tenant_members(uuid)
-  SECURITY DEFINER;
-ALTER FUNCTION public.platform_admin_list_tenant_members(uuid)
-  SET search_path = '';
-
-ALTER FUNCTION public.platform_admin_update_tenant_member(
-  uuid, public.tenant_role, uuid, text[], boolean, text
-) SECURITY DEFINER;
-ALTER FUNCTION public.platform_admin_update_tenant_member(
-  uuid, public.tenant_role, uuid, text[], boolean, text
-) SET search_path = '';
-
-REVOKE ALL ON FUNCTION public.platform_admin_list_tenant_members(uuid)
-  FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.platform_admin_list_tenant_members(uuid)
-  TO authenticated;
-
-REVOKE ALL ON FUNCTION public.platform_admin_update_tenant_member(
-  uuid, public.tenant_role, uuid, text[], boolean, text
-) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.platform_admin_update_tenant_member(
-  uuid, public.tenant_role, uuid, text[], boolean, text
-) TO authenticated;
-
 -- Apply invoice-level discounts proportionally to the effective unit cost posted
 -- to the stock ledger. purchase_items retain the original supplier line price;
 -- inventory movements, FIFO layers, weighted average and recipes use net cost.
