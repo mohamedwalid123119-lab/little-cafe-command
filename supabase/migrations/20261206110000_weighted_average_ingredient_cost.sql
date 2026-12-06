@@ -2,6 +2,24 @@
 -- Purchase invoice quantities are already normalized to each ingredient's base unit
 -- by the purchase form (kg -> g, litre -> ml, etc.) before purchase_items are inserted.
 
+-- The compact SQL test fixture does not load the full catalog migration;
+-- these no-op guards make the costing migration independently testable there.
+CREATE TABLE IF NOT EXISTS public.units (
+  code text PRIMARY KEY,
+  dimension text NOT NULL,
+  factor_to_base numeric NOT NULL
+);
+INSERT INTO public.units (code, dimension, factor_to_base) VALUES
+  ('g','mass',1), ('kg','mass',1000), ('ml','volume',1),
+  ('l','volume',1000), ('pcs','count',1), ('dozen','count',12)
+ON CONFLICT (code) DO NOTHING;
+
+ALTER TABLE public.ingredients
+  ADD COLUMN IF NOT EXISTS purchase_unit text NOT NULL DEFAULT 'g',
+  ADD COLUMN IF NOT EXISTS purchase_quantity numeric(14,4) NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS purchase_price numeric(14,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS base_unit text NOT NULL DEFAULT 'g';
+
 ALTER TABLE public.ingredients
   ADD COLUMN IF NOT EXISTS has_received_purchase boolean NOT NULL DEFAULT false;
 
