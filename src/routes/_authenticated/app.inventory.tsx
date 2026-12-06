@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
+import { friendlyError } from "@/lib/errors";
 import { supabase } from "@/integrations/supabase/client";
 import { PurchaseInvoicesPanel } from "@/components/inventory/purchase-invoices";
 
@@ -469,6 +470,34 @@ function Inventory({
     onError: (error: Error) => {
       setFormMessage(error.message || t.statusFailed);
     },
+  });
+
+  const wasteRequestMutation = useMutation({
+    mutationFn: async () => {
+      if (!selected || !branchId) throw new Error(t.chooseBoth);
+      const value = Number(amount);
+      if (!Number.isFinite(value) || value <= 0) throw new Error(t.amountInvalid);
+      if (value > selectedBalance) throw new Error(t.insufficient);
+      if (note.trim().length < 3) throw new Error(isArabic ? "اكتب سبب الهالك أو التالف (3 أحرف على الأقل)." : "Enter a waste/damage reason (at least 3 characters).");
+      const { data, error } = await (supabase as any).from("inventory_adjustment_requests").insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        ingredient_id: selected.id,
+        request_type: "waste",
+        quantity: value,
+        unit_cost: Number(selected.cost_per_base_unit ?? 0),
+        reason: note.trim(),
+      }).select("id").single();
+      if (error) throw error;
+      if (!data) throw new Error(t.movementNotConfirmed);
+    },
+    onSuccess: async () => {
+      setMessage(isArabic ? "تم إرسال طلب الهالك/التالف للاعتماد. لم يتم خصم المخزون بعد." : "Waste/damage request submitted for approval. Stock has not been deducted yet.");
+      setAmount("");
+      setNote("");
+      await invalidateInventory();
+    },
+    onError: (error) => setMessage(friendlyError(error)),
   });
 
   const movementMutation = useMutation({
@@ -1032,6 +1061,28 @@ function Inventory({
                 <h2 id="inventory-waste" className="scroll-mt-20 text-lg font-bold">{isArabic ? "طلبات الهالك والتالف" : "Waste & Damage Requests"}</h2>
                 <span className="text-xs text-muted-foreground">{isArabic ? "لا يتم الخصم قبل الاعتماد" : "No stock deduction before approval"}</span>
               </div>
+              <div className="mb-4 grid gap-3 rounded-xl border bg-muted/20 p-3 md:grid-cols-2">
+                <label className="space-y-1 text-sm font-semibold">
+                  {isArabic ? "الخامة التالفة" : "Damaged ingredient"}
+                  <select value={selectedIngredient} onChange={(event) => setSelectedIngredient(event.target.value)} className={inputClass}>
+                    <option value="">{t.chooseIngredient}</option>
+                    {activeIngredients.map((ingredient) => <option key={ingredient.id} value={ingredient.id}>{ingredient.name}</option>)}
+                  </select>
+                  {selected && <span className="block text-xs text-muted-foreground">{isArabic ? "الرصيد المتاح" : "Available"}: {selectedBalance.toLocaleString(locale)} {unitName(selected.base_unit)}</span>}
+                </label>
+                <label className="space-y-1 text-sm font-semibold">
+                  {isArabic ? "الكمية التالفة" : "Waste quantity"}
+                  <input type="number" min="0.001" step="0.001" max={selectedBalance} value={amount} onChange={(event) => setAmount(event.target.value)} className={inputClass} placeholder={t.enterQuantity}/>
+                </label>
+                <label className="space-y-1 text-sm font-semibold md:col-span-2">
+                  {isArabic ? "سبب الهالك / التلف" : "Waste / damage reason"}
+                  <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} className={inputClass} placeholder={isArabic ? "مثال: خامة منتهية الصلاحية أو انسكاب" : "Example: expired or spilled ingredient"}/>
+                </label>
+                <button type="button" disabled={!selected || !amount || note.trim().length < 3 || wasteRequestMutation.isPending} onClick={() => wasteRequestMutation.mutate()} className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-50 md:col-span-2">
+                  {wasteRequestMutation.isPending ? (isArabic ? "جارٍ إرسال الطلب..." : "Submitting...") : (isArabic ? "إرسال طلب هالك للاعتماد" : "Submit waste request")}
+                </button>
+              </div>
+              {message && <p role="status" className="mb-3 rounded-lg bg-muted p-3 text-sm">{message}</p>}
               {adjustmentRequests.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{isArabic ? "لا توجد طلبات مخزون." : "No inventory requests."}</p>
               ) : (
