@@ -119,12 +119,7 @@ function Reports({
     queryKey: ["detailed-profit-report", tenantId, branch, from, to],
     enabled: Boolean(from && to && from <= to),
     queryFn: async () => {
-      const rpc = supabase.rpc as unknown as (
-        name: string,
-        args: Record<string, unknown>,
-      ) => Promise<{ data: unknown; error: { message: string } | null }>;
-
-      const { data, error } = await rpc("detailed_profit_report", {
+      const { data, error } = await supabase.rpc("detailed_profit_report", {
         _tenant: tenantId,
         _branch: branch === "all" ? null : branch,
         _from: from,
@@ -133,6 +128,9 @@ function Reports({
       });
 
       if (error) throw new Error(error.message);
+      if (!data || typeof data !== "object") {
+        throw new Error("لم تُرجع قاعدة البيانات بيانات تقرير صالحة.");
+      }
       return data as Report;
     },
     staleTime: 30000,
