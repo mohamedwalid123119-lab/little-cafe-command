@@ -84,6 +84,8 @@ function Page() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [matrixSaving, setMatrixSaving] = useState("");
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
+  const [bulkRecipeId, setBulkRecipeId] = useState("");
 
   const [recipeName, setRecipeName] = useState("");
   const [recipeKind, setRecipeKind] = useState<"menu_item" | "sub_recipe">("menu_item");
@@ -116,6 +118,31 @@ function Page() {
     .flatMap((product) => (product.product_variants ?? [])
       .map((variant) => ({ product, variant })));
   const rawIngredients = ingredients.filter((ingredient) => ingredient.is_active && ingredient.kind === "raw");
+  const unlinkedVariants = matrixProducts.filter(({ variant }) => !variant.recipe_id);
+  const bulkLinkMutation = useMutation({
+    mutationFn: async () => {
+      if (!bulkRecipeId || bulkSelectedIds.length === 0) {
+        throw new Error(t("اختر وصفة ومنتجًا واحدًا على الأقل.", "Choose a recipe and at least one product."));
+      }
+      const { data, error } = await (supabase as any).rpc("bulk_assign_recipe_to_variants", {
+        _tenant: tenantId,
+        _recipe: bulkRecipeId,
+        _variants: bulkSelectedIds,
+      });
+      if (error) throw error;
+      return Number(data ?? 0);
+    },
+    onSuccess: async (count) => {
+      setMessage(t("تم ربط " + count + " منتج بالوصفة المختارة.", count + " products linked to the selected recipe."));
+      setBulkSelectedIds([]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["products", tenantId] }),
+        queryClient.invalidateQueries({ queryKey: ["recipe-matrix-items", tenantId] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
+      ]);
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
   const matrixQuantity = (recipeId: string | null, ingredientId: string) => {
     if (!recipeId) return "";
     const item = gridItems.find((entry) => entry.recipe_id === recipeId && entry.ingredient_id === ingredientId);
@@ -593,6 +620,42 @@ function Page() {
             </div>
           </div>
         </section>
+
+        {unlinkedVariants.length > 0 && (
+          <section className="rounded-xl border border-amber-500/40 bg-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold">{t("ربط جماعي للمنتجات دون وصفة", "Bulk-link products without recipes")}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{t(unlinkedVariants.length + " منتجًا/حجمًا بلا وصفة. اختر العناصر المتشابهة واربطها بوصفة موجودة.", unlinkedVariants.length + " products/variants have no recipe. Select matching items and link them to an existing recipe.")}</p>
+              </div>
+              <button type="button" className="text-sm font-semibold text-primary" onClick={() => setBulkSelectedIds(bulkSelectedIds.length === unlinkedVariants.length ? [] : unlinkedVariants.map(({ variant }) => variant.id))}>
+                {bulkSelectedIds.length === unlinkedVariants.length ? t("إلغاء تحديد الكل", "Clear selection") : t("تحديد كل غير المرتبط", "Select all unlinked")}
+              </button>
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(220px,320px)]">
+              <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border p-3">
+                {unlinkedVariants.map(({ product, variant }) => (
+                  <label key={variant.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={bulkSelectedIds.includes(variant.id)} onChange={(event) => setBulkSelectedIds((current) => event.target.checked ? [...current, variant.id] : current.filter((id) => id !== variant.id))}/>
+                    <span>{product.name}{variant.name && variant.name !== "عادي" ? " — " + variant.name : ""}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="space-y-3">
+                <label className="block text-sm font-semibold">{t("الوصفة الموجودة", "Existing recipe")}
+                  <select value={bulkRecipeId} onChange={(event) => setBulkRecipeId(event.target.value)} className="mt-1 w-full rounded-lg border bg-background p-3">
+                    <option value="">{t("اختر الوصفة", "Choose recipe")}</option>
+                    {recipes.filter((recipe) => recipe.kind === "menu_item" && recipe.is_active).map((recipe) => <option key={recipe.id} value={recipe.id}>{recipe.name}</option>)}
+                  </select>
+                </label>
+                <button type="button" disabled={!bulkRecipeId || bulkSelectedIds.length === 0 || bulkLinkMutation.isPending} onClick={() => bulkLinkMutation.mutate()} className="w-full rounded-lg bg-primary px-4 py-3 font-bold text-primary-foreground disabled:opacity-50">
+                  {bulkLinkMutation.isPending ? t("جارٍ الربط...", "Linking...") : t("ربط " + bulkSelectedIds.length + " منتج", "Link " + bulkSelectedIds.length + " products")}
+                </button>
+                <p className="text-xs text-muted-foreground">{t("استخدم الربط الجماعي فقط للمنتجات التي لها نفس المكونات والكميات. الربط لا ينشئ مكونات تلقائيًا.", "Only bulk-link items that share the same ingredients and quantities. Linking does not create recipe components automatically.")}</p>
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className="overflow-hidden rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
