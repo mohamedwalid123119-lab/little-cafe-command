@@ -73,7 +73,7 @@ const categories = {
     reorderNote: "الحد يُسجل بوحدة الأساس: جرام أو مللي أو قطعة.",
     notes: "ملاحظات",
     optionalNotes: "ملاحظات اختيارية عن الخامة",
-    costInfo: "تنبيه مهم: الكمية والسعر هنا لحساب تكلفة الجرام/المللي/القطعة فقط. حفظ الخامة لا ينشئ فاتورة ولا يضيف أي رصيد للمخزون. لإضافة الكمية الفعلية استخدم فواتير الشراء ثم «حفظ الفاتورة وإضافة المخزون»، أو سجّل حركة رصيد افتتاحي من صفحة الحركات.",
+    costInfo: "تنبيه مهم: الكمية والسعر هنا مرجع افتراضي للخامة قبل أول فاتورة شراء فقط. بعد أول استلام، تكلفة الشراء الفعلية تصبح المعتمدة للوصفات والأرباح. حفظ الخامة لا ينشئ فاتورة ولا يضيف رصيدًا للمخزون.",
     saving: "جارٍ الحفظ...",
     saveChanges: "حفظ التعديلات",
     addIngredient: "إضافة الخامة",
@@ -97,6 +97,7 @@ const categories = {
     balance: "الرصيد",
     threshold: "حد التنبيه",
     unitCost: "تكلفة وحدة الأساس",
+    costMismatch: "تنبيه: تكلفة الشراء الفعلية تختلف عن المرجع بأكثر من 20%.",
     status: "الحالة",
     actions: "الإجراءات",
     packagingShort: "تعبئة وتغليف",
@@ -158,7 +159,7 @@ const categories = {
     reorderNote: "The threshold uses the base unit: gram, milliliter or piece.",
     notes: "Notes",
     optionalNotes: "Optional ingredient notes",
-    costInfo: "Important: these quantity and price fields calculate the unit cost only. Saving an ingredient does not create a purchase invoice or add stock. To add actual stock, receive a purchase invoice or record an opening stock movement from Inventory Movements.",
+    costInfo: "Important: these quantity and price fields are only a default estimate before the first purchase invoice. After the first receipt, actual purchase costs drive recipe and profit calculations. Saving an ingredient does not create an invoice or add stock.",
     saving: "Saving...",
     saveChanges: "Save Changes",
     addIngredient: "Add Ingredient",
@@ -182,6 +183,7 @@ const categories = {
     balance: "Balance",
     threshold: "Alert Level",
     unitCost: "Base Unit Cost",
+    costMismatch: "Warning: actual purchase cost differs from the reference by more than 20%.",
     status: "Status",
     actions: "Actions",
     packagingShort: "Packaging",
@@ -1096,6 +1098,20 @@ function Inventory({
                           threshold !== null &&
                           threshold !== undefined &&
                           balance <= Number(threshold);
+                        const purchaseUnit = units.find((item) => item.code === ingredient.purchase_unit);
+                        const baseUnit = units.find((item) => item.code === ingredient.base_unit);
+                        const referenceCost =
+                          purchaseUnit && baseUnit && Number(ingredient.purchase_quantity) > 0
+                            ? Number(ingredient.purchase_price) /
+                              (Number(ingredient.purchase_quantity) *
+                                Number(purchaseUnit.factor_to_base) /
+                                Number(baseUnit.factor_to_base))
+                            : 0;
+                        const actualCost = Number(ingredient.cost_per_base_unit ?? 0);
+                        const costMismatch =
+                          Boolean(ingredient.has_received_purchase) &&
+                          referenceCost > 0 &&
+                          Math.abs(actualCost - referenceCost) / referenceCost > 0.2;
 
                         return (
                           <tr key={ingredient.id} className="border-t">
@@ -1111,9 +1127,14 @@ function Inventory({
                               {threshold == null ? "—" : Number(threshold).toLocaleString(locale)}
                             </td>
                             <td className="p-3">
-                              {Number(ingredient.cost_per_base_unit).toLocaleString(locale, {
+                              {actualCost.toLocaleString(locale, {
                                 maximumFractionDigits: 5,
                               })}
+                              {costMismatch && (
+                                <div className="mt-1 text-xs font-medium text-amber-700">
+                                  {t.costMismatch}
+                                </div>
+                              )}
                             </td>
                             <td className="p-3">
                               {!ingredient.is_active ? (
