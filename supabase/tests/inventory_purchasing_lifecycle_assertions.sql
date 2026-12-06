@@ -407,4 +407,239 @@ BEGIN
   END IF;
 END $assert$;
 
+
+
+-- Weighted-average cost regression: the first actual invoice overrides the
+-- 620 EGP/kg reference estimate (0.62 EGP/g), and the next invoice is averaged.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000003',
+  '10000000-0000-0000-0000-000000000001',
+  'Coffee Reference Cost Regression',
+  0.62, 'kg', 1, 620, 'g'
+);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000003',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'WEIGHTED-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000003',
+  '50000000-0000-0000-0000-000000000003',
+  1000,
+  0.70
+);
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000003';
+
+DO $weighted_first$
+BEGIN
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000003') <> 0.70 THEN
+    RAISE EXCEPTION 'First received invoice did not override the reference cost';
+  END IF;
+  IF NOT (SELECT has_received_purchase FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') THEN
+    RAISE EXCEPTION 'Ingredient was not marked as having an actual purchase';
+  END IF;
+END
+$weighted_first$;
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000004',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'WEIGHTED-002',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000004',
+  '50000000-0000-0000-0000-000000000003',
+  1000,
+  0.80
+);
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000004';
+
+DO $weighted_average$
+BEGIN
+  IF abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') - 0.75) > 0.000001 THEN
+    RAISE EXCEPTION 'Weighted average was not calculated as (1000*0.70 + 1000*0.80)/2000';
+  END IF;
+  IF (SELECT count(*) FROM public.ingredient_cost_history
+      WHERE ingredient_id = '50000000-0000-0000-0000-000000000003'
+        AND source_type = 'purchase_invoice'
+        AND supplier_id = '30000000-0000-0000-0000-000000000001') <> 2 THEN
+    RAISE EXCEPTION 'Supplier and invoice cost history was not recorded for both receipts';
+  END IF;
+  IF (SELECT old_cost_per_base_unit FROM public.ingredient_cost_history
+      WHERE source_purchase_id = '70000000-0000-0000-0000-000000000004') <> 0.70
+     OR
+     (SELECT new_cost_per_base_unit FROM public.ingredient_cost_history
+      WHERE source_purchase_id = '70000000-0000-0000-0000-000000000004') <> 0.75 THEN
+    RAISE EXCEPTION 'Cost history did not preserve the before/after weighted average';
+  END IF;
+END
+$weighted_average$;
+
+-- Changing the reference estimate after the first invoice must not reset
+-- the actual moving-average cost used by recipes.
+UPDATE public.ingredients
+SET purchase_quantity = 2,
+    purchase_price = 900
+WHERE id = '50000000-0000-0000-0000-000000000003';
+
+DO $reference_priority$
+BEGIN
+  IF abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') - 0.75) > 0.000001 THEN
+    RAISE EXCEPTION 'Reference field edits overwrote the invoice-derived weighted average';
+  END IF;
+END
+$reference_priority$;
+
+-- Litres must normalize to millilitres before the reference unit cost is derived.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000006',
+  '10000000-0000-0000-0000-000000000001',
+  'Milk Volume Conversion Regression',
+  0, 'l', 1, 100, 'ml'
+);
+
+DO $volume_conversion$
+BEGIN
+  IF (SELECT base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000006') <> 'ml'
+     OR
+     abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000006') - 0.10) > 0.000001 THEN
+    RAISE EXCEPTION 'Litre to millilitre reference conversion failed';
+  END IF;
+END
+$volume_conversion$;
+
+-- Invoice reconciliation: a 62 EGP line and a 60 EGP invoice total are valid
+-- only when a 2 EGP invoice-level discount is explicitly recorded.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000004',
+  '10000000-0000-0000-0000-000000000001',
+  'Invoice Reconciliation Regression',
+  0, 'kg', 100, 62, 'g'
+);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000005',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'TEST-ACPT-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost, purchase_total
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000005',
+  '50000000-0000-0000-0000-000000000004',
+  100000,
+  0.00062,
+  62
+);
+
+UPDATE public.purchases
+SET discount_amount = 2
+WHERE id = '70000000-0000-0000-0000-000000000005';
+
+DO $invoice_reconciliation$
+BEGIN
+  IF (SELECT line_total FROM public.purchase_items
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000005') <> 62
+     OR
+     (SELECT unit_cost FROM public.purchase_items
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000005') <> 0.00062
+     OR
+     (SELECT subtotal_amount FROM public.purchases
+      WHERE id = '70000000-0000-0000-0000-000000000005') <> 62
+     OR
+     (SELECT total_amount FROM public.purchases
+      WHERE id = '70000000-0000-0000-0000-000000000005') <> 60 THEN
+    RAISE EXCEPTION 'Invoice totals do not reconcile to 62 - 2 + 0 = 60';
+  END IF;
+END
+$invoice_reconciliation$;
+
+
+
+-- Cancelling an older, untouched receipt after a later receipt must remove
+-- only the cancelled layer and recompute the current cost from remaining stock.
+UPDATE public.purchases
+SET status = 'cancelled',
+    cancellation_reason = 'Cancel earlier receipt after later receipt'
+WHERE id = '70000000-0000-0000-0000-000000000003';
+
+DO $later_invoice_cancellation$
+BEGIN
+  IF abs((SELECT cost_per_base_unit FROM public.ingredients
+          WHERE id = '50000000-0000-0000-0000-000000000003') - 0.80) > 0.000001 THEN
+    RAISE EXCEPTION 'Cancelling the older invoice did not recompute cost from the remaining later receipt';
+  END IF;
+  IF (SELECT COALESCE(MAX(quantity), 0) FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000003') <> 1000 THEN
+    RAISE EXCEPTION 'Cancelling the older invoice did not reverse only its own stock quantity';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ingredient_cost_history
+    WHERE ingredient_id = '50000000-0000-0000-0000-000000000003'
+      AND source_type = 'purchase_cancellation'
+      AND source_purchase_id = '70000000-0000-0000-0000-000000000003'
+      AND new_cost_per_base_unit = 0.80
+  ) THEN
+    RAISE EXCEPTION 'Older invoice cancellation cost history is missing or incorrect';
+  END IF;
+END
+$later_invoice_cancellation$;
+
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;

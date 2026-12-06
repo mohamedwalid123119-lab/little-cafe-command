@@ -77,6 +77,12 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261205100000_supplier_exchange_fifo_cost_layer.sql
 
+      - name: Apply weighted-average ingredient costing migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261206170000_weighted_average_ingredient_cost.sql
+
       - name: Verify invoice, shared stock, expense, payment, and cancellation behavior
         env:
           PGPASSWORD: postgres

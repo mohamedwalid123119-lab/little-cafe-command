@@ -52,12 +52,28 @@ BEGIN
   RETURN NEW;
 END $audit$;
 
+CREATE TABLE public.units (
+  code text PRIMARY KEY,
+  name_ar text,
+  dimension text NOT NULL,
+  factor_to_base numeric NOT NULL,
+  sort_order integer
+);
+INSERT INTO public.units (code, name_ar, dimension, factor_to_base, sort_order) VALUES
+  ('g','جرام','mass',1,1), ('kg','كيلو','mass',1000,2),
+  ('ml','مللي','volume',1,3), ('l','لتر','volume',1000,4),
+  ('pcs','قطعة','count',1,5), ('dozen','دستة','count',12,6);
+
 CREATE TABLE public.ingredients (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.tenants(id),
   name text NOT NULL,
   is_active boolean NOT NULL DEFAULT true,
   cost_per_base_unit numeric(14,4) NOT NULL DEFAULT 0,
+  purchase_unit text NOT NULL DEFAULT 'g',
+  purchase_quantity numeric(14,4) NOT NULL DEFAULT 1,
+  purchase_price numeric(14,4) NOT NULL DEFAULT 0,
+  base_unit text NOT NULL DEFAULT 'g',
   UNIQUE (id, tenant_id)
 );
 CREATE TABLE public.cash_sessions (
@@ -90,6 +106,13 @@ CREATE TABLE public.purchases (
   reference_number text,
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','received','cancelled')),
   total_amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+  invoice_date date NOT NULL DEFAULT CURRENT_DATE,
+  subtotal_amount numeric(14,2) NOT NULL DEFAULT 0,
+  discount_amount numeric(14,2) NOT NULL DEFAULT 0,
+  tax_amount numeric(14,2) NOT NULL DEFAULT 0,
+  paid_amount numeric(14,2) NOT NULL DEFAULT 0,
+  supplier_credit_amount numeric(14,2) NOT NULL DEFAULT 0,
+  cancellation_reason text,
   notes text,
   received_at timestamptz,
   created_by uuid DEFAULT auth.uid(),
