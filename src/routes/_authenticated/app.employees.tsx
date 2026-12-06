@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
-import { MODULES, ROLE_LABELS, roleDefaultModules, type ModuleKey } from "@/lib/permissions";
+import { PERMISSION_KEYS, ROLE_LABELS, roleDefaultModules, type PermissionKey } from "@/lib/permissions";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/app/employees")({ head: () => ({ meta: [{ title: "Employees — CAFE OS" }] }), component: Page });
@@ -14,7 +14,7 @@ type StaffRole = "manager" | "cashier" | "barista" | "captain" | "inventory_mana
 type Draft = { name:string; phone:string; password:string; role:StaffRole; branchId:string; modules:string[]; reason:string };
 type Edit = { id:string; name:string; phone:string; role:StaffRole; branchId:string; modules:string[]; active:boolean; reason:string };
 const roles:Record<StaffRole,string>={manager:ROLE_LABELS.manager,cashier:ROLE_LABELS.cashier,barista:ROLE_LABELS.barista,captain:ROLE_LABELS.captain,inventory_manager:ROLE_LABELS.inventory_manager};
-const allModules = Object.keys(MODULES) as ModuleKey[];
+const allModules = Object.keys(PERMISSION_KEYS) as PermissionKey[];
 function Page(){
  const {user}=authRoute.useRouteContext(); const {data:ms}=useSuspenseQuery(q.myMemberships(user.id)); const m=ms[0]; const {language}=useAppPreferences();
  if(!m)return <ModulePage module="employees">لا يوجد كافيه مرتبط بحسابك.</ModulePage>;
@@ -41,7 +41,7 @@ function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:b
   {!canManage&&<div className="rounded-xl border border-amber-500/40 p-4 text-sm">إدارة الحسابات والصلاحيات متاحة لمالك الكافيه فقط.</div>}
   {creating&&canManage&&<form onSubmit={create} className="space-y-4 rounded-xl border bg-card p-4"><div><h3 className="text-lg font-bold">إضافة موظف جديد</h3><p className="text-sm text-muted-foreground">الموظف هيدخل من نفس رابط CAFE OS برقم الموبايل وكلمة المرور.</p></div>
    <div className="grid gap-3 sm:grid-cols-2"><div><label className={label}>اسم الموظف</label><input className={field} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} required/></div><div><label className={label}>رقم الموبايل</label><input className={field} value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} placeholder="01012345678" inputMode="tel" required/></div><div><label className={label}>كلمة المرور الأولية</label><input className={field} type="password" minLength={8} value={draft.password} onChange={e=>setDraft({...draft,password:e.target.value})} required/></div><div><label className={label}>الوظيفة</label><select className={field} value={draft.role} onChange={e=>{const role=e.target.value as StaffRole;setDraft({...draft,role,modules:roleDefaultModules(role)});}}>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></div><div><label className={label}>الفرع</label><select className={field} value={draft.branchId} onChange={e=>setDraft({...draft,branchId:e.target.value})} required><option value="">اختار الفرع</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></div></div>
-   <div><p className="mb-2 text-sm font-semibold">صلاحيات الوصول</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{allModules.map(k=><label key={k} className="flex items-center gap-2 rounded-lg border p-2.5 text-sm"><input type="checkbox" checked={draft.modules.includes(k)} onChange={()=>setDraft(d=>({...d,modules:toggle(d.modules,k) }))}/>{MODULES[k as ModuleKey]}</label>)}</div></div>
+   <div><p className="mb-2 text-sm font-semibold">صلاحيات الوصول</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{allModules.map(k=><label key={k} className="flex items-center gap-2 rounded-lg border p-2.5 text-sm"><input type="checkbox" checked={draft.modules.includes(k)} onChange={()=>setDraft(d=>({...d,modules:toggle(d.modules,k) }))}/>{PERMISSION_KEYS[k as PermissionKey]}</label>)}</div></div>
    <div><label className={label}>سبب الإجراء</label><input className={field} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})} minLength={5} required/></div><div className="flex justify-end"><button disabled={busy} className="rounded-lg bg-primary px-5 py-2 font-semibold text-primary-foreground">{busy?"جارٍ الإنشاء...":"إنشاء الحساب"}</button></div>
   </form>}
   <div className="grid gap-3 md:grid-cols-3"><input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="بحث بالاسم أو رقم الموبايل"/><select className={field} value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">كل الوظائف</option>{Object.entries(roles).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select><select className={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="all">كل الحالات</option><option value="active">نشط</option><option value="inactive">موقوف</option></select></div>
