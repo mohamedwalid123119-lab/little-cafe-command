@@ -636,9 +636,15 @@ ALTER TABLE public.ingredients
   ALTER COLUMN cost_per_base_unit TYPE numeric(20,8)
   USING cost_per_base_unit::numeric(20,8);
 
+-- line_total is a stored generated column depending on unit_cost; rebuild it
+-- around the precision change so PostgreSQL can recompute it from exact values.
+ALTER TABLE public.purchase_items DROP COLUMN line_total;
 ALTER TABLE public.purchase_items
   ALTER COLUMN unit_cost TYPE numeric(20,8)
   USING unit_cost::numeric(20,8);
+ALTER TABLE public.purchase_items
+  ADD COLUMN line_total numeric(14,2)
+  GENERATED ALWAYS AS (round(quantity * unit_cost, 2)) STORED;
 ALTER TABLE public.inventory_movements
   ALTER COLUMN unit_cost TYPE numeric(20,8)
   USING unit_cost::numeric(20,8);
@@ -655,7 +661,9 @@ BEGIN
     EXECUTE 'ALTER TABLE public.order_items ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
   END IF;
   IF to_regclass('public.supplier_return_items') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.supplier_return_items DROP COLUMN line_total';
     EXECUTE 'ALTER TABLE public.supplier_return_items ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
+    EXECUTE 'ALTER TABLE public.supplier_return_items ADD COLUMN line_total numeric(14,2) GENERATED ALWAYS AS (round(quantity * unit_cost, 2)) STORED';
   END IF;
   IF to_regclass('public.inventory_adjustment_requests') IS NOT NULL THEN
     EXECUTE 'ALTER TABLE public.inventory_adjustment_requests ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
