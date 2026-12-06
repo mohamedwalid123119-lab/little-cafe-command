@@ -193,6 +193,11 @@ export function PurchaseInvoicesPanel() {
       queryClient.invalidateQueries({ queryKey: ["purchase-items", selectedPurchaseId] }),
       queryClient.invalidateQueries({ queryKey: ["inventory-stock"] }),
       queryClient.invalidateQueries({ queryKey: ["ingredients", tenantId] }),
+      queryClient.invalidateQueries({ queryKey: ["costing", tenantId] }),
+      queryClient.invalidateQueries({ queryKey: ["recipes", tenantId] }),
+      queryClient.invalidateQueries({ queryKey: ["recipe-items"] }),
+      queryClient.invalidateQueries({ queryKey: ["recent-price-changes", tenantId] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
     ]);
   };
 
