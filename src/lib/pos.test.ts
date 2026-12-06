@@ -60,12 +60,16 @@ describe("cash", () => {
     expect(changeDue(145.5, 200)).toBe(54.5);
     expect(changeDue(145.5, 100)).toBeNull();
   });
-  it("expected drawer counts only completed cash orders", () => {
+  it("expected drawer includes paid pending cash orders and legacy completed cash orders", () => {
     const orders = [
-      { status: "completed", payment_method: "cash", total: 170 },
-      { status: "completed", payment_method: "card", total: 80 },
-      { status: "cancelled", payment_method: "cash", total: 50 },
+      { status: "completed", payment_status: "paid", payment_method: "cash", total: 170 },
+      { status: "pending", payment_status: "paid", payment_method: "cash", total: 155 },
+      { status: "completed", payment_method: "cash", total: 25 },
+      { status: "completed", payment_status: "paid", payment_method: "card", total: 80 },
+      { status: "pending", payment_status: "unpaid", payment_method: "cash", total: 40 },
+      { status: "cancelled", payment_status: "paid", payment_method: "cash", total: 50 },
+      { status: "refunded", payment_status: "paid", payment_method: "cash", total: 30 },
     ];
-    expect(expectedCash(500, orders)).toBe(670);
+    expect(expectedCash(500, orders)).toBe(850);
   });
 });
