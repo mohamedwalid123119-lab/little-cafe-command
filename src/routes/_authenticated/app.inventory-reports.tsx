@@ -59,7 +59,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const currency = tenant.currency || "EGP";
   const locale = "ar-EG";
   const money = (value: number) => new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 2 }).format(value || 0);
-  const unitCost = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 8, minimumFractionDigits: 0 }).format(value || 0);
+  const unitCost = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 8, minimumFractionDigits: 8 }).format(value || 0);
   const number = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(value || 0);
   const dateStart = new Date(`${from}T00:00:00`).toISOString();
   const dateEnd = new Date(`${to}T23:59:59.999`).toISOString();
