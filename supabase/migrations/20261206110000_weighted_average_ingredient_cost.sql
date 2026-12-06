@@ -17,6 +17,16 @@ INSERT INTO public.units (code, name_ar, dimension, factor_to_base, sort_order) 
   ('pcs','قطعة','count',1,5), ('dozen','دستة','count',12,6)
 ON CONFLICT (code) DO NOTHING;
 
+ALTER TABLE public.purchase_items
+  ADD COLUMN IF NOT EXISTS purchase_total numeric(14,2) NOT NULL DEFAULT 0;
+
+-- Backfill the exact line amount for older rows that predate purchase_total.
+UPDATE public.purchase_items
+SET purchase_total = line_total
+WHERE purchase_total = 0
+  AND line_total IS NOT NULL
+  AND line_total <> 0;
+
 ALTER TABLE public.ingredients
   ADD COLUMN IF NOT EXISTS purchase_unit text NOT NULL DEFAULT 'g',
   ADD COLUMN IF NOT EXISTS purchase_quantity numeric(14,4) NOT NULL DEFAULT 1,
@@ -56,6 +66,53 @@ ALTER TABLE public.ingredient_cost_history
 CREATE INDEX IF NOT EXISTS ingredient_cost_history_purchase_idx
   ON public.ingredient_cost_history(source_purchase_id)
   WHERE source_purchase_id IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.purchase_item_total()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $
+DECLARE
+  v_pid uuid;
+  v_subtotal numeric(14,2);
+  v_discount numeric(14,2);
+  v_tax numeric(14,2);
+BEGIN
+  FOREACH v_pid IN ARRAY ARRAY_REMOVE(ARRAY[
+    CASE WHEN TG_OP <> 'INSERT' THEN OLD.purchase_id END,
+    CASE WHEN TG_OP <> 'DELETE' THEN NEW.purchase_id END
+  ], NULL)
+  LOOP
+    SELECT
+      COALESCE((
+        SELECT SUM(CASE
+          WHEN purchase_total > 0 OR line_total = 0 THEN purchase_total
+          ELSE line_total
+        END)
+        FROM public.purchase_items
+        WHERE purchase_id = v_pid
+      ), 0),
+      p.discount_amount,
+      p.tax_amount
+    INTO v_subtotal, v_discount, v_tax
+    FROM public.purchases p
+    WHERE p.id = v_pid
+    FOR UPDATE;
+
+    IF v_discount > v_subtotal THEN
+      RAISE EXCEPTION 'الخصم لا يمكن أن يتجاوز إجمالي الأصناف';
+    END IF;
+
+    UPDATE public.purchases
+    SET subtotal_amount = v_subtotal,
+        total_amount = round(v_subtotal - v_discount + v_tax, 2)
+    WHERE id = v_pid;
+  END LOOP;
+
+  RETURN NULL;
+END;
+$;
 
 -- Reference quantity/price only initialize a never-purchased ingredient.
 -- Once an invoice has been received, ordinary edits to the reference fields
@@ -476,7 +533,10 @@ BEGIN
         RAISE EXCEPTION 'أضف صنفًا واحدًا على الأقل قبل حفظ الفاتورة';
       END IF;
 
-      SELECT COALESCE(SUM(line_total), 0)
+      SELECT COALESCE(SUM(CASE
+        WHEN purchase_total > 0 OR line_total = 0 THEN purchase_total
+        ELSE line_total
+      END), 0)
         INTO v_items_subtotal
       FROM public.purchase_items
       WHERE purchase_id = OLD.id AND tenant_id = OLD.tenant_id;
