@@ -219,11 +219,11 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     ]);
     if (tab === "low") csvDownload("inventory-low-stock.csv", [
       ["الصنف", "الرصيد الحالي", "حد إعادة الطلب", "الوحدة"],
-      ...visibleLowStock.map((item: any) => [item.name, item.balance, item.reorder_level, item.base_unit]),
+      ...visibleLowStock.map((item: any) => [item.name, item.balance, item.reorder_level, displayUnit(item.base_unit)]),
     ]);
     if (tab === "waste") csvDownload("inventory-waste.csv", [
       ["التاريخ", "الصنف", "النوع", "الكمية", "تكلفة الوحدة", "القيمة", "الحالة", "السبب", "الفرع"],
-      ...visibleWaste.map((item) => [item.created_at, item.ingredient?.name ?? "", item.request_type, item.quantity, item.unit_cost, Number(item.quantity) * Number(item.unit_cost), item.status, item.reason, item.branch?.name ?? ""]),
+      ...visibleWaste.map((item) => [item.created_at, item.ingredient?.name ?? "", item.request_type, `${item.quantity} ${displayUnit(item.ingredient?.base_unit)}`, item.unit_cost, Number(item.quantity) * Number(item.unit_cost), item.status, item.reason, item.branch?.name ?? ""]),
     ]);
     if (tab === "stocktakes") csvDownload("inventory-stocktakes.csv", [
       ["التاريخ", "الفرع", "الحالة", "الصنف", "الرصيد الدفتري", "الفعلي", "الفرق"],
