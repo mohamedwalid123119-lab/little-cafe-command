@@ -1,0 +1,71 @@
+name: Validate purchase reversal and platform member RPC fixes
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/migrations/20261206220000_repair_purchase_reversal_and_platform_member_rpcs.sql"
+      - "supabase/tests/fixtures/platform_member_admin_schema.sql"
+      - "supabase/tests/platform_member_admin_e2e_assertions.sql"
+      - ".github/workflows/validate-platform-member-admin.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/20261206220000_repair_purchase_reversal_and_platform_member_rpcs.sql"
+      - "supabase/tests/fixtures/platform_member_admin_schema.sql"
+      - "supabase/tests/platform_member_admin_e2e_assertions.sql"
+      - ".github/workflows/validate-platform-member-admin.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-member-admin-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-regression-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Create isolated fixture schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/fixtures/platform_member_admin_schema.sql
+
+      - name: Apply repair migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261206220000_repair_purchase_reversal_and_platform_member_rpcs.sql
+
+      - name: Run end-to-end assertions
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/platform_member_admin_e2e_assertions.sql
