@@ -96,12 +96,12 @@ function Page() {
 
   return (
     <ModulePage module="pos" wide>
-      <Cashier tenantId={membership.tenant_id} preferredBranch={membership.branch_id} />
+      <Cashier tenantId={membership.tenant_id} preferredBranch={membership.branch_id} canCollect={membership.role !== "captain"} />
     </ModulePage>
   );
 }
 
-function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBranch: string | null }) {
+function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; preferredBranch: string | null; canCollect: boolean }) {
   const { language } = useAppPreferences();
   const queryClient = useQueryClient();
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
@@ -1249,7 +1249,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                 </button>
               )}
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
-            {!selectedOrder.deleted_at && selectedOrder.status === "pending" && selectedOrder.payment_status === "unpaid" && selectedOrder.barista_status !== "rejected" && (
+            {canCollect && !selectedOrder.deleted_at && selectedOrder.status === "pending" && selectedOrder.payment_status === "unpaid" && selectedOrder.barista_status !== "rejected" && (
               <div className="mt-4 space-y-3 border-t pt-4">
                 <p className="font-bold">طريقة الدفع</p>
                 <div className="grid grid-cols-3 gap-2">
