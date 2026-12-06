@@ -103,6 +103,7 @@ export function PublicMenuManager({ tenantId, branches, enabled = true }: { tena
   return (
     <section dir={isArabic ? "rtl" : "ltr"} className="space-y-4 rounded-xl border bg-card p-4">
       <div className="flex items-center gap-2"><QrCode className="size-5 text-primary" /><div><h3 className="text-lg font-bold">{tr("منيو QR والطلب من الترابيزة", "QR Menu & Table Ordering")}</h3><p className="text-sm text-muted-foreground">{tr("أنشئ رابطًا ورمزًا مستقلًا لكل ترابيزة وفرع.", "Create a separate public menu link and QR code for each table and branch.")}</p></div></div>
+      {!enabled && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">{tr("ميزة منيو QR غير متاحة في اشتراك الكافيه الحالي. يمكنك ترقية الاشتراك لتفعيلها.", "QR menu is not included in the current cafe subscription. Upgrade the plan to enable it.")}</p>}
       <div className="grid gap-3 rounded-xl bg-muted/30 p-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
         <label className="space-y-1 text-sm font-semibold">{tr("الفرع", "Branch")}
           <select value={branchId} onChange={(event) => setBranchId(event.target.value)} disabled={!branches.length} className="h-11 w-full rounded-lg border bg-background px-3">
