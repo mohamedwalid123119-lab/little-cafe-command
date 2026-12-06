@@ -1,9 +1,9 @@
-type PgLikeError = { code?: string; message?: string; details?: string | null };
+type PgLikeError = { code?: string; message?: string; details?: string | null; constraint?: string | null };
 
 /** Turns database errors into short Arabic messages for the user. */
 export function friendlyError(e: unknown): string {
   const err = (e ?? {}) as PgLikeError;
-  const msg = err.message ?? String(e);
+  const msg = err.message ?? String(e);\n  const diagnostic = `${msg} ${err.constraint ?? ""}`.toLowerCase();\n  if (diagnostic.includes("expenses_payment_method_check")) return "طريقة الدفع المختارة غير مدعومة. اختر طريقة دفع متاحة.";\n  if (diagnostic.includes("orders_payment_method_check")) return "طريقة تحصيل الطلب غير مدعومة.";
   switch (err.code) {
     case "23505":
       return "الاسم مستخدم بالفعل، اختر اسماً آخر";
