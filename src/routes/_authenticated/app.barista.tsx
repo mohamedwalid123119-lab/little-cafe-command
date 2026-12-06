@@ -278,7 +278,7 @@ function Page() {
             onClick={() => respondMutation.mutate(order.id)}
             className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-bold text-white hover:bg-sky-800 disabled:opacity-50"
           >
-            <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("بدء التحضير", "Start preparation")}
+            <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("استلام الطلب وبدء التحضير", "Accept order & start preparation")}
           </button>
         )}
 
