@@ -274,7 +274,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       cafeName: tenant.name,
       currency: tenant.currency,
       order: {
-        orderNumber: selectedOrder.order_number ?? selectedOrder.id.slice(0, 8),
+        orderNumber: selectedOrder.order_number ?? "—",
         orderType: selectedOrder.order_type,
         tableLabel: selectedOrder.table_label ?? null,
         createdAt: selectedOrder.created_at,
@@ -370,7 +370,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       return orderId as string;
     },
     onSuccess: async (id) => {
-      setMessage(`تم إرسال الطلب للباريستا. رقم الطلب: ${id}`);
+      setMessage("تم إرسال الطلب للباريستا بنجاح.");
       setCart([]);
       setDiscount("0");
       setTableLabel("");
