@@ -561,7 +561,7 @@ VALUES (
   '50000000-0000-0000-0000-000000000004',
   '10000000-0000-0000-0000-000000000001',
   'Invoice Reconciliation Regression',
-  1, 'pcs', 1, 1, 'pcs'
+  0, 'kg', 100, 62, 'g'
 );
 
 INSERT INTO public.purchases (
@@ -583,8 +583,8 @@ VALUES (
   '10000000-0000-0000-0000-000000000001',
   '70000000-0000-0000-0000-000000000005',
   '50000000-0000-0000-0000-000000000004',
-  1,
-  62,
+  100000,
+  0.00062,
   62
 );
 
@@ -594,7 +594,13 @@ WHERE id = '70000000-0000-0000-0000-000000000005';
 
 DO $invoice_reconciliation$
 BEGIN
-  IF (SELECT subtotal_amount FROM public.purchases
+  IF (SELECT line_total FROM public.purchase_items
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000005') <> 62
+     OR
+     (SELECT unit_cost FROM public.purchase_items
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000005') <> 0.00062
+     OR
+     (SELECT subtotal_amount FROM public.purchases
       WHERE id = '70000000-0000-0000-0000-000000000005') <> 62
      OR
      (SELECT total_amount FROM public.purchases
