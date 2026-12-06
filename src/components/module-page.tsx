@@ -15,10 +15,14 @@ export function ModulePage({
   module,
   children,
   wide,
+  titleOverride,
+  descriptionOverride,
 }: {
   module: ModuleKey;
   children?: ReactNode;
   wide?: boolean;
+  titleOverride?: string;
+  descriptionOverride?: string;
 }) {
   const { user } = authRoute.useRouteContext();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -49,10 +53,10 @@ export function ModulePage({
         <item.icon className="mt-1 size-6 shrink-0 text-primary" />
         <div>
           <h1 className="text-2xl font-bold text-foreground">
-            {isArabic ? item.title : item.titleEn}
+            {titleOverride ?? (isArabic ? item.title : item.titleEn)}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {isArabic ? item.description : item.descriptionEn}
+            {descriptionOverride ?? (isArabic ? item.description : item.descriptionEn)}
           </p>
         </div>
       </div>
