@@ -8,6 +8,7 @@ import { useAppPreferences } from "@/components/app-preferences";
 import { PublicMenuManager } from "@/components/settings/PublicMenuManager";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
+import { isFeatureEnabled } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/app/menu")({
   head: () => ({ meta: [{ title: "Menu Management — CAFE OS" }] }),
@@ -45,6 +46,9 @@ function MenuPage({ tenantId }: { tenantId: string }) {
   const { data: products } = useSuspenseQuery(q.products(tenantId));
   const { data: categories } = useSuspenseQuery(q.categories(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
+  const subscription = useQuery(q.subscription(tenantId));
+  const qrFeatures = (subscription.data?.plan as { features?: Record<string, boolean> | string[] | null } | null)?.features;
+  const qrEnabled = Boolean(subscription.data && isFeatureEnabled(qrFeatures, "qr_menu"));
   const setting = useQuery({
     queryKey: ["tenant-menu-settings", tenantId],
     queryFn: async () => {
@@ -120,7 +124,7 @@ function MenuPage({ tenantId }: { tenantId: string }) {
       </div>
       <div className="mt-3 flex items-center justify-between gap-2"><b>{ar?t.ar:t.en}</b>{selected===t.id&&<span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">{tr("مُفعّل","Active")}</span>}</div>
       <p className="mt-1 text-xs text-muted-foreground">{t.description}</p></button>)}</div></section>}
-    {tab==="qr" && <PublicMenuManager tenantId={tenantId} branches={branches}/>}
+    {tab==="qr" && <PublicMenuManager tenantId={tenantId} branches={branches} enabled={qrEnabled && !subscription.isLoading}/>}
     {tab==="stats" && <section className="rounded-xl border bg-card p-4"><h2 className="mb-3 font-bold">{tr("الأكثر طلبًا ومبيعات","Most ordered & sales")}</h2>{stats.isLoading?<p className="text-sm text-muted-foreground">{tr("جارٍ التحميل...","Loading...")}</p>:stats.isError?<p className="text-sm text-destructive">{stats.error.message}</p>:stats.data?.length?<div className="divide-y">{stats.data.map((x,i)=><div key={x.name} className="flex justify-between gap-3 py-3"><div><b>{i+1}. {x.name}</b><p className="text-xs text-muted-foreground">{x.quantity} {tr("وحدة","units")}</p></div><b>{x.revenue.toFixed(2)} EGP</b></div>)}</div>:<p className="text-sm text-muted-foreground">{tr("لا توجد مبيعات محصلة بعد.","No paid sales yet.")}</p>}</section>}
   </div>;
 }
