@@ -86,6 +86,9 @@ BEGIN
     FROM public.units WHERE code = OLD.base_unit;
 
     IF v_old_dim IS DISTINCT FROM v_dim THEN
+      IF OLD.has_received_purchase THEN
+        RAISE EXCEPTION 'لا يمكن تغيير نوع وحدة الخامة بعد تسجيل مشتريات فعلية';
+      END IF;
       IF to_regclass('public.recipe_items') IS NOT NULL THEN
         EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.recipe_items WHERE ingredient_id = $1)'
           INTO v_has_recipe_usage USING NEW.id;
