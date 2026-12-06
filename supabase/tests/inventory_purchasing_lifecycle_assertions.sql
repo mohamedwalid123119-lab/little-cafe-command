@@ -345,6 +345,14 @@ BEGIN
   IF (SELECT amount_due_to_supplier FROM public.supplier_returns WHERE id = '80000000-0000-0000-0000-000000000001') <> 0.10 THEN
     RAISE EXCEPTION 'Supplier exchange price difference was not recorded';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.expenses
+    WHERE supplier_return_id = '80000000-0000-0000-0000-000000000001'
+      AND amount = -0.08
+      AND reversal_of IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Supplier return expense was not linked to its approved supplier return';
+  END IF;
   IF (SELECT quantity FROM public.v_ingredient_stock
       WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
         AND branch_id = '20000000-0000-0000-0000-000000000001'
