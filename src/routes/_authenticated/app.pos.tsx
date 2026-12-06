@@ -757,11 +757,11 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
             <label className="min-w-44 flex-1 text-sm font-semibold">النقد الفعلي عند الإغلاق بالجنيه
               <input type="number" min="0" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} placeholder="أدخل المبلغ بعد العد" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
             </label>
-            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
           </div>
-          {orders.some((o) => (o.status === "pending" || o.status === "draft") && !o.deleted_at) && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل إنهاء أو إلغاء الطلبات غير المحصلة.</p>}
+          {orders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled") && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل تحصيل أو إلغاء الطلبات غير المدفوعة.</p>}
 
           <div className="mt-4 space-y-3 border-t pt-4">
             <h4 className="font-black">حركة الخزنة</h4>
