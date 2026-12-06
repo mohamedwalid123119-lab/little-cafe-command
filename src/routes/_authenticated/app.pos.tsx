@@ -703,11 +703,11 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       if (order.barista_status === "accepted") return "منتظر التحصيل · قيد التحضير";
       return "منتظر التحصيل · تم الإرسال للباريستا";
     }
-    if (order.payment_status === "paid" && order.barista_status === "sent") return "مدفوع — بانتظار قبول الباريستا";
-    if (order.barista_status === "sent") return "بانتظار قبول الباريستا";
+    if (order.payment_status === "paid" && order.barista_status === "sent") return "مدفوع — تم الإرسال للباريستا";
+    if (order.barista_status === "sent") return "تم الإرسال للباريستا — لم يستلمه الباريستا بعد";
     if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return order.payment_status === "paid" ? "مدفوع — جاهز" : "جاهز للتحصيل";
     if (order.barista_status === "accepted") return order.payment_status === "paid" ? "مدفوع — قيد التحضير" : "قيد التحضير";
-    return "بانتظار الباريستا";
+    return "لم يُرسل للباريستا بعد";
   }
 
   return (
