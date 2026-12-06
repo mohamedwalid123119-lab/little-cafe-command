@@ -78,12 +78,6 @@ function Page() {
   const branches = branchesQuery.data ?? [];
   const activeBranchId = membership?.branch_id || selectedBranchId || "";
 
-  useEffect(() => {
-    if (!membership?.branch_id && !selectedBranchId && branches.length) {
-      setSelectedBranchId(branches[0].id);
-    }
-  }, [membership?.branch_id, selectedBranchId, branches]);
-
   const ordersQuery = useQuery({
     queryKey: ["barista-station-orders", tenantId, activeBranchId],
     enabled: Boolean(tenantId && canUseStation),
@@ -308,7 +302,7 @@ function Page() {
         <div className="flex flex-wrap items-center gap-2">
           {!membership.branch_id && branches.length > 0 && (
             <select value={activeBranchId} onChange={(event) => setSelectedBranchId(event.target.value)} className="h-10 rounded-lg border bg-background px-3 text-sm">
-              <option value="">{tr("كل فروع الكافيه", "All cafe branches")}</option>\n              <option value="">{tr("كل فروع الكافيه", "All cafe branches")}</option>
+              <option value="">{tr("كل فروع الكافيه", "All cafe branches")}</option>
               {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
           )}
