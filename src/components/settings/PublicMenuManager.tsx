@@ -72,10 +72,6 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : "";
-      if (message.includes("ميزة منيو QR غير متاحة")) {
-        toast.error(tr("ميزة منيو QR غير متاحة في اشتراك الكافيه الحالي. تواصل مع إدارة CAFE OS لتفعيلها.", "QR Menu is not included in the cafe's current subscription. Contact CAFE OS support to enable it."));
-        return;
-      }
       toast.error(message || tr("تعذر إنشاء رابط المنيو. حاول مرة أخرى.", "Could not create the menu link. Please try again."));
     },
   });
