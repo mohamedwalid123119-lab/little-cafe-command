@@ -97,6 +97,13 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261206210000_purchase_cancellation_discount_member_rpc_fix.sql
 
+      - name: Apply linked expense reversal constraint fix
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261206220000_purchase_expense_reversal_constraint_fix.sql
+
       - name: Verify invoice, shared stock, expense, payment, and cancellation behavior
         env:
           PGPASSWORD: postgres
