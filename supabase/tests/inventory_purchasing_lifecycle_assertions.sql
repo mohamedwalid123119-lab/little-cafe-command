@@ -643,3 +643,120 @@ END
 $later_invoice_cancellation$;
 
 SELECT 'inventory purchasing lifecycle assertions passed' AS result;
+
+
+-- Invoice-level discount must flow into movement cost, weighted average and recipes.
+INSERT INTO public.ingredients (
+  id, tenant_id, name, cost_per_base_unit,
+  purchase_unit, purchase_quantity, purchase_price, base_unit
+)
+VALUES (
+  '50000000-0000-0000-0000-000000000007',
+  '10000000-0000-0000-0000-000000000001',
+  'Discounted Purchase Cost Regression',
+  0.12, 'kg', 1, 120, 'g'
+);
+
+INSERT INTO public.purchases (
+  id, tenant_id, branch_id, supplier_id, reference_number, status
+)
+VALUES (
+  '70000000-0000-0000-0000-000000000006',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  'DISCOUNT-CANCEL-001',
+  'draft'
+);
+
+INSERT INTO public.purchase_items (
+  tenant_id, purchase_id, ingredient_id, quantity, unit_cost, purchase_total
+)
+VALUES (
+  '10000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000006',
+  '50000000-0000-0000-0000-000000000007',
+  1000,
+  0.60,
+  600
+);
+
+UPDATE public.purchases
+SET discount_amount = 50
+WHERE id = '70000000-0000-0000-0000-000000000006';
+
+UPDATE public.purchases
+SET status = 'received'
+WHERE id = '70000000-0000-0000-0000-000000000006';
+
+DO $discounted_purchase_cost$
+BEGIN
+  IF (SELECT unit_cost FROM public.inventory_movements
+      WHERE reference_id = '70000000-0000-0000-0000-000000000006'
+        AND movement_type = 'purchase') <> 0.55 THEN
+    RAISE EXCEPTION 'Inventory movement unit cost did not include the invoice discount';
+  END IF;
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000007') <> 0.55 THEN
+    RAISE EXCEPTION 'Weighted average did not use the net discounted purchase cost';
+  END IF;
+  IF (SELECT amount FROM public.expenses
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000006') <> 550 THEN
+    RAISE EXCEPTION 'Purchase expense did not equal the invoice net total';
+  END IF;
+END
+$discounted_purchase_cost$;
+
+UPDATE public.purchases
+SET status = 'cancelled',
+    cancellation_reason = 'Discounted invoice cancellation regression'
+WHERE id = '70000000-0000-0000-0000-000000000006';
+
+DO $discounted_purchase_cancellation$
+BEGIN
+  IF (SELECT status FROM public.purchases
+      WHERE id = '70000000-0000-0000-0000-000000000006') <> 'cancelled' THEN
+    RAISE EXCEPTION 'Received invoice did not transition to cancelled';
+  END IF;
+  IF (SELECT quantity FROM public.v_ingredient_stock
+      WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
+        AND ingredient_id = '50000000-0000-0000-0000-000000000007') <> 0 THEN
+    RAISE EXCEPTION 'Cancellation did not reverse the complete received quantity';
+  END IF;
+  IF (SELECT cost_per_base_unit FROM public.ingredients
+      WHERE id = '50000000-0000-0000-0000-000000000007') <> 0.12 THEN
+    RAISE EXCEPTION 'Cancellation did not restore the pre-invoice weighted cost';
+  END IF;
+  IF (SELECT SUM(amount) FROM public.expenses
+      WHERE purchase_id = '70000000-0000-0000-0000-000000000006'
+         OR reversal_of IN (SELECT id FROM public.expenses WHERE purchase_id = '70000000-0000-0000-0000-000000000006')) <> 0 THEN
+    RAISE EXCEPTION 'Cancellation expense reversal did not offset the net invoice expense';
+  END IF;
+END
+$discounted_purchase_cancellation$;
+
+-- Private member RPCs must be called through SECURITY DEFINER public wrappers,
+-- while remaining executable only by authenticated users.
+DO $platform_member_rpc_wrappers$
+BEGIN
+  IF NOT (
+    SELECT prosecdef FROM pg_proc
+    WHERE oid = 'public.platform_admin_list_tenant_members(uuid)'::regprocedure
+  ) OR NOT (
+    SELECT prosecdef FROM pg_proc
+    WHERE oid = 'public.platform_admin_update_tenant_member(uuid,public.tenant_role,uuid,text[],boolean,text)'::regprocedure
+  ) THEN
+    RAISE EXCEPTION 'Platform member RPC wrappers must run as SECURITY DEFINER';
+  END IF;
+
+  IF NOT has_function_privilege('authenticated', 'public.platform_admin_list_tenant_members(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.platform_admin_update_tenant_member(uuid,public.tenant_role,uuid,text[],boolean,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Authenticated role cannot execute the platform member RPC wrappers';
+  END IF;
+
+  IF has_function_privilege('anon', 'public.platform_admin_list_tenant_members(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.platform_admin_update_tenant_member(uuid,public.tenant_role,uuid,text[],boolean,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Anonymous role must not execute the platform member RPC wrappers';
+  END IF;
+END
+$platform_member_rpc_wrappers$;
