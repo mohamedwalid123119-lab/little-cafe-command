@@ -43,7 +43,7 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
   const qrFeatures = accessState.data?.features;
   const qrEnabled = Array.isArray(qrFeatures)
     ? qrFeatures.includes("all") || qrFeatures.includes("qr_menu")
-    : Boolean(qrFeatures && typeof qrFeatures === "object" && qrFeatures.qr_menu !== false);
+    : Boolean(qrFeatures && typeof qrFeatures === "object" && qrFeatures.qr_menu === true);
 
   const tokensQuery = useQuery({
     queryKey: ["public-menu-tokens", tenantId],
