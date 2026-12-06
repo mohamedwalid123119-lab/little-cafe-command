@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { ModulePage } from "@/components/module-page";
+import { useAppPreferences } from "@/components/app-preferences";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/app/account")({
@@ -13,6 +14,7 @@ const authRoute = getRouteApi("/_authenticated");
 
 function AccountPage() {
   const { user } = authRoute.useRouteContext();
+  const { language } = useAppPreferences();
   const hasEmailPassword = Boolean(user.identities?.some((identity) => identity.provider === "email"));
   const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +40,7 @@ function AccountPage() {
   }
 
   return (
-    <ModulePage module="settings" wide>
+    <ModulePage module="settings" wide titleOverride={language === "ar" ? "حسابي" : "My Account"} descriptionOverride={language === "ar" ? "إعدادات دخولك الشخصية وأمان حسابك." : "Your personal sign-in and account security settings."}>
       <div dir="rtl" className="mx-auto max-w-2xl space-y-6">
         <div>
           <h2 className="text-2xl font-bold">حسابي</h2>

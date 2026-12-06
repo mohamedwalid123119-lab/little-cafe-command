@@ -51,6 +51,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: ingredients = [] } = useQuery({ ...q.ingredients(tenantId), enabled: Boolean(tenantId) });
   const { data: branches = [] } = useQuery({ ...q.branches(tenantId), enabled: Boolean(tenantId) });
+  const { data: members = [] } = useQuery({ ...q.members(tenantId), enabled: Boolean(tenantId) });
   const [tab, setTab] = useState<Tab>("movements");
   const [branch, setBranch] = useState(preferredBranch ?? "all");
   const [from, setFrom] = useState(() => localDateInput());
@@ -60,6 +61,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const locale = "ar-EG";
   const money = (value: number) => new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 2 }).format(value || 0);
   const unitCost = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 8, minimumFractionDigits: 0 }).format(value || 0);
+  const displayUnit = (unit?: string | null) => ({ g: "جم", ml: "مللي", pcs: "قطعة" }[unit ?? ""] ?? unit ?? "");
   const number = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(value || 0);
   const dateStart = new Date(`${from}T00:00:00`).toISOString();
   const dateEnd = new Date(`${to}T23:59:59.999`).toISOString();
@@ -131,7 +133,28 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       if (branch !== "all") request = request.eq("branch_id", branch);
       const { data, error } = await request;
       if (error) throw error;
-      return data ?? [];
+
+      const requests = data ?? [];
+      const requestIds = requests.map((row: any) => row.id);
+      if (requestIds.length === 0) return [];
+
+      // Approved waste is costed by the FIFO movement actually posted to stock,
+      // not by the request-time estimate captured before approval.
+      const { data: postedMovements, error: movementError } = await (supabase as any)
+        .from("inventory_movements")
+        .select("reference_id, unit_cost")
+        .eq("tenant_id", tenantId)
+        .eq("movement_type", "waste")
+        .in("reference_id", requestIds);
+      if (movementError) throw movementError;
+
+      const actualCostByRequest = new Map(
+        (postedMovements ?? []).map((movement: any) => [movement.reference_id, Number(movement.unit_cost)]),
+      );
+      return requests.map((row: any) => ({
+        ...row,
+        actual_unit_cost: actualCostByRequest.get(row.id) ?? null,
+      }));
     },
   });
 
@@ -153,6 +176,8 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     },
   });
 
+  const creatorNames = useMemo(() => new Map((members as any[]).map((member) => [member.user_id, member.profile?.full_name?.trim() || member.profile?.phone || "مستخدم غير معروف"])), [members]);
+
   const stockMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const row of stockRows as any[]) if (!map.has(row.ingredient_id)) map.set(row.ingredient_id, Number(row.quantity || 0));
@@ -165,7 +190,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       const id = layer.ingredient_id;
       const current = byIngredient.get(id) ?? {
         name: layer.ingredient?.name ?? "صنف غير معروف",
-        unit: layer.ingredient?.base_unit ?? "",
+        unit: displayUnit(layer.ingredient?.base_unit),
         quantity: 0,
         value: 0,
         batches: 0,
@@ -185,8 +210,8 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   }).map((item: any) => ({ ...item, balance: stockMap.get(item.id) ?? 0 })), [ingredients, stockMap]);
 
   const totalStockValue = valuation.reduce((sum, item) => sum + item.value, 0);
-  const totalWasteValue = (waste as any[]).filter((item) => item.status === "approved")
-    .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_cost || 0), 0);
+  const totalWasteValue = (waste as any[]).filter((item) => item.status === "approved" && item.actual_unit_cost != null)
+    .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.actual_unit_cost), 0);
 
   const visibleMovements = (movements as any[]).filter((item) =>
     `${item.ingredient?.name ?? ""} ${item.movement_type} ${item.notes ?? ""} ${item.branch?.name ?? ""}`.toLowerCase().includes(search.toLowerCase().trim()),
@@ -207,7 +232,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const exportCurrent = () => {
     if (tab === "movements") csvDownload("inventory-movements.csv", [
       ["التاريخ", "الصنف", "نوع الحركة", "الكمية", "تكلفة الوحدة", "الفرع", "المستخدم", "السبب", "مرجع"],
-      ...visibleMovements.map((m: any) => [m.created_at, m.ingredient?.name ?? "", m.movement_type, m.quantity, m.unit_cost, m.branch?.name ?? "", m.created_by ?? "", m.notes ?? "", m.reference_id ?? ""]),
+      ...visibleMovements.map((m: any) => [m.created_at, m.ingredient?.name ?? "", movementLabel(m.movement_type), m.quantity, m.unit_cost, m.branch?.name ?? "", creatorNames.get(m.created_by) ?? "مستخدم غير معروف", m.notes ?? (m.reference_id ? "مرجع مسجل" : "—")]),
     ]);
     if (tab === "valuation") csvDownload("inventory-valuation.csv", [
       ["الصنف", "الرصيد", "الوحدة", "قيمة FIFO", "عدد الدفعات"],
@@ -215,11 +240,11 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     ]);
     if (tab === "low") csvDownload("inventory-low-stock.csv", [
       ["الصنف", "الرصيد الحالي", "حد إعادة الطلب", "الوحدة"],
-      ...visibleLowStock.map((item: any) => [item.name, item.balance, item.reorder_level, item.base_unit]),
+      ...visibleLowStock.map((item: any) => [item.name, item.balance, item.reorder_level, displayUnit(item.base_unit)]),
     ]);
     if (tab === "waste") csvDownload("inventory-waste.csv", [
-      ["التاريخ", "الصنف", "النوع", "الكمية", "تكلفة الوحدة", "القيمة", "الحالة", "السبب", "الفرع"],
-      ...visibleWaste.map((item) => [item.created_at, item.ingredient?.name ?? "", item.request_type, item.quantity, item.unit_cost, Number(item.quantity) * Number(item.unit_cost), item.status, item.reason, item.branch?.name ?? ""]),
+      ["التاريخ", "الصنف", "النوع", "الكمية", "تكلفة FIFO الفعلية", "القيمة", "الحالة", "السبب", "الفرع"],
+      ...visibleWaste.map((item) => [item.created_at, item.ingredient?.name ?? "", item.request_type, `${item.quantity} ${displayUnit(item.ingredient?.base_unit)}`, item.actual_unit_cost ?? "غير متاح", item.actual_unit_cost == null ? "غير متاح" : Number(item.quantity) * Number(item.actual_unit_cost), item.status, item.reason, item.branch?.name ?? ""]),
     ]);
     if (tab === "stocktakes") csvDownload("inventory-stocktakes.csv", [
       ["التاريخ", "الفرع", "الحالة", "الصنف", "الرصيد الدفتري", "الفعلي", "الفرق"],
@@ -276,18 +301,18 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
          error ? <div className="rounded-xl border border-destructive p-4 text-sm text-destructive">تعذر تحميل التقرير: {(error as Error).message}</div> :
          tab === "movements" ? (
           <section className="overflow-hidden rounded-xl border bg-card">
-            <div className="border-b p-4"><h2 className="font-bold">دفتر حركة الخامات</h2><p className="mt-1 text-xs text-muted-foreground">آخر 500 حركة في الفترة المحددة، مع اسم منفذ الحركة ومعرفه.</p></div>
+            <div className="border-b p-4"><h2 className="font-bold">دفتر حركة الخامات</h2><p className="mt-1 text-xs text-muted-foreground">آخر 500 حركة في الفترة المحددة، مع اسم منفذ الحركة دون إظهار المعرفات الداخلية.</p></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[950px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["التاريخ والوقت","الخامة","نوع الحركة","الكمية","تكلفة الوحدة","الفرع","منفذ الحركة","السبب / المرجع"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>
-              {visibleMovements.map((m: any) => <tr key={m.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(m.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{m.ingredient?.name ?? "—"}</td><td className="p-3">{movementLabel(m.movement_type)}</td><td className={`p-3 font-semibold ${Number(m.quantity) < 0 ? "text-destructive" : "text-emerald-600"}`}>{number(m.quantity)} {m.ingredient?.base_unit ?? ""}</td><td className="p-3">{unitCost(Number(m.unit_cost))}</td><td className="p-3">{m.branch?.name ?? "—"}</td><td className="p-3 font-mono text-xs">{m.created_by ?? "غير مسجل"}</td><td className="p-3">{m.notes || m.reference_id || "—"}</td></tr>)}
+              {visibleMovements.map((m: any) => <tr key={m.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(m.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{m.ingredient?.name ?? "—"}</td><td className="p-3">{movementLabel(m.movement_type)}</td><td className={`p-3 font-semibold ${Number(m.quantity) < 0 ? "text-destructive" : "text-emerald-600"}`}>{number(m.quantity)} {displayUnit(m.ingredient?.base_unit)}</td><td className="p-3">{unitCost(Number(m.unit_cost))}</td><td className="p-3">{m.branch?.name ?? "—"}</td><td className="p-3">{creatorNames.get(m.created_by) ?? "مستخدم غير معروف"}</td><td className="p-3">{m.notes || (m.reference_id ? "مرجع مسجل" : "—")}</td></tr>)}
               {!visibleMovements.length && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">لا توجد حركات في الفترة المحددة.</td></tr>}
             </tbody></table></div>
           </section>
          ) : tab === "valuation" ? (
           <section className="overflow-hidden rounded-xl border bg-card"><div className="border-b p-4"><h2 className="font-bold">تقييم المخزون بطبقات FIFO</h2><p className="mt-1 text-xs text-muted-foreground">القيمة محسوبة من جميع طبقات FIFO المتبقية، وليست من آخر سعر شراء.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["الخامة","الرصيد في طبقات التكلفة","الوحدة","قيمة الرصيد","عدد الدفعات المتبقية"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{visibleValuation.map(item => <tr key={item.id} className="border-b last:border-0"><td className="p-3 font-medium">{item.name}</td><td className="p-3">{number(item.quantity)}</td><td className="p-3">{item.unit}</td><td className="p-3 font-semibold">{money(item.value)}</td><td className="p-3">{number(item.batches)}</td></tr>)}{!visibleValuation.length && <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">لا توجد طبقات تكلفة متبقية.</td></tr>}</tbody></table></div><div className="border-t p-4 text-left font-bold">إجمالي القيمة: {money(totalStockValue)}</div></section>
          ) : tab === "low" ? (
-          <section className="overflow-hidden rounded-xl border bg-card"><div className="border-b p-4"><h2 className="font-bold">قائمة إعادة الطلب</h2><p className="mt-1 text-xs text-muted-foreground">الأصناف النشطة التي وصلت إلى حد إعادة الطلب أو انخفضت عنه، على مستوى مخزون الكافيه المشترك بين الفروع.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["الخامة","الرصيد الحالي","حد إعادة الطلب","الوحدة","المجموعة"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{visibleLowStock.map((item: any) => <tr key={item.id} className="border-b last:border-0"><td className="p-3 font-medium">{item.name}</td><td className="p-3 font-semibold text-amber-600">{number(item.balance)}</td><td className="p-3">{number(Number(item.reorder_level))}</td><td className="p-3">{item.base_unit}</td><td className="p-3">{item.group_name || "—"}</td></tr>)}{!visibleLowStock.length && <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">لا توجد أصناف ناقصة حالياً.</td></tr>}</tbody></table></div></section>
+          <section className="overflow-hidden rounded-xl border bg-card"><div className="border-b p-4"><h2 className="font-bold">قائمة إعادة الطلب</h2><p className="mt-1 text-xs text-muted-foreground">الأصناف النشطة التي وصلت إلى حد إعادة الطلب أو انخفضت عنه، على مستوى مخزون الكافيه المشترك بين الفروع.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["الخامة","الرصيد الحالي","حد إعادة الطلب","الوحدة","المجموعة"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{visibleLowStock.map((item: any) => <tr key={item.id} className="border-b last:border-0"><td className="p-3 font-medium">{item.name}</td><td className="p-3 font-semibold text-amber-600">{number(item.balance)}</td><td className="p-3">{number(Number(item.reorder_level))}</td><td className="p-3">{displayUnit(item.base_unit)}</td><td className="p-3">{item.group_name || "—"}</td></tr>)}{!visibleLowStock.length && <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">لا توجد أصناف ناقصة حالياً.</td></tr>}</tbody></table></div></section>
          ) : tab === "waste" ? (
-          <section className="overflow-hidden rounded-xl border bg-card"><div className="border-b p-4"><h2 className="font-bold">طلبات الهالك والتالف والاستخدامات الأخرى</h2><p className="mt-1 text-xs text-muted-foreground">يعرض آخر 500 طلب في الفترة المحددة؛ وإجمالي الهالك المعتمد أعلى الصفحة محسوب من الطلبات المعروضة فقط.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[850px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["التاريخ","الخامة","النوع","الكمية","تكلفة الوحدة","القيمة","الحالة","السبب","الفرع"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{visibleWaste.map((item) => <tr key={item.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{item.ingredient?.name ?? "—"}</td><td className="p-3">{item.request_type === "waste" ? "هالك" : item.request_type === "damage" ? "تالف" : "استخدام آخر"}</td><td className="p-3">{number(Number(item.quantity))} {item.ingredient?.base_unit ?? ""}</td><td className="p-3">{money(Number(item.unit_cost))}</td><td className="p-3 font-semibold">{money(Number(item.quantity) * Number(item.unit_cost))}</td><td className="p-3">{statusLabel(item.status)}</td><td className="p-3">{item.reason}</td><td className="p-3">{item.branch?.name ?? "—"}</td></tr>)}{!visibleWaste.length && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">لا توجد طلبات هالك في الفترة.</td></tr>}</tbody></table></div></section>
+          <section className="overflow-hidden rounded-xl border bg-card"><div className="border-b p-4"><h2 className="font-bold">طلبات الهالك والتالف والاستخدامات الأخرى</h2><p className="mt-1 text-xs text-muted-foreground">يعرض آخر 500 طلب في الفترة المحددة؛ وإجمالي الهالك المعتمد أعلى الصفحة محسوب من الطلبات المعروضة فقط.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[850px] text-sm"><thead><tr className="border-b text-right text-muted-foreground">{["التاريخ","الخامة","النوع","الكمية","تكلفة FIFO الفعلية","القيمة","الحالة","السبب","الفرع"].map(x => <th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{visibleWaste.map((item) => <tr key={item.id} className="border-b last:border-0"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString(locale)}</td><td className="p-3 font-medium">{item.ingredient?.name ?? "—"}</td><td className="p-3">{item.request_type === "waste" ? "هالك" : item.request_type === "damage" ? "تالف" : "استخدام آخر"}</td><td className="p-3">{number(Number(item.quantity))} {displayUnit(item.ingredient?.base_unit)}</td><td className="p-3">{item.actual_unit_cost == null ? "غير متاح" : money(Number(item.actual_unit_cost))}</td><td className="p-3 font-semibold">{item.actual_unit_cost == null ? "غير متاح" : money(Number(item.quantity) * Number(item.actual_unit_cost))}</td><td className="p-3">{statusLabel(item.status)}</td><td className="p-3">{item.reason}</td><td className="p-3">{item.branch?.name ?? "—"}</td></tr>)}{!visibleWaste.length && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">لا توجد طلبات هالك في الفترة.</td></tr>}</tbody></table></div></section>
          ) : (
           <section className="space-y-3">{visibleStocktakes.map((take) => <details key={take.id} className="rounded-xl border bg-card"><summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 p-4"><span className="font-semibold">{new Date(take.created_at).toLocaleString(locale)} · {take.branch?.name ?? "فرع"}</span><span className="rounded-md bg-muted px-2 py-1 text-xs">{statusLabel(take.status)}</span></summary><div className="overflow-x-auto border-t p-3"><p className="mb-3 text-sm text-muted-foreground">{take.notes || take.review_notes || "لا توجد ملاحظات"}</p><table className="w-full min-w-[500px] text-sm"><thead><tr className="border-b text-right text-muted-foreground"><th className="p-2">الصنف</th><th className="p-2">الدفتري</th><th className="p-2">الفعلي</th><th className="p-2">الفرق</th></tr></thead><tbody>{(take.items ?? []).map((item: any) => <tr key={item.id} className="border-b last:border-0"><td className="p-2">{item.ingredient?.name ?? "—"}</td><td className="p-2">{number(Number(item.expected_quantity))}</td><td className="p-2">{number(Number(item.counted_quantity))}</td><td className={`p-2 font-semibold ${Number(item.variance) === 0 ? "" : "text-amber-600"}`}>{number(Number(item.variance))}</td></tr>)}</tbody></table></div></details>)}{!visibleStocktakes.length && <div className="rounded-xl border bg-card p-8 text-center text-muted-foreground">لا توجد جلسات جرد مطابقة للبحث والفترة.</div>}</section>
          )}

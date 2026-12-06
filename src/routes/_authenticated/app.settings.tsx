@@ -11,7 +11,6 @@ import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
-import { PublicMenuManager } from "@/components/settings/PublicMenuManager";
 import { PrinterSettings } from "@/components/settings/PrinterSettings";
 import { CategoryPrinterRouting } from "@/components/settings/CategoryPrinterRouting";
 
@@ -619,7 +618,6 @@ function Settings({ tenantId }: { tenantId: string }) {
       <PrinterSettings tenantId={tenantId} language={language} />
       <CategoryPrinterRouting tenantId={tenantId} categories={categories} language={language} />
 
-      <PublicMenuManager tenantId={tenantId} branches={branches.filter((branch) => branch.is_active)} />
 
       <section className="rounded-xl border bg-card p-4">
         <h3 className="text-lg font-bold">

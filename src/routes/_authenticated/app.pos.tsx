@@ -102,10 +102,13 @@ function Page() {
 }
 
 function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBranch: string | null }) {
+  const { language } = useAppPreferences();
   const queryClient = useQueryClient();
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
   const { data: catalog } = useSuspenseQuery(q.posCatalog(tenantId));
+  const { data: members = [] } = useQuery({ ...q.members(tenantId), enabled: Boolean(tenantId) });
+  const actorNames = useMemo(() => new Map((members as any[]).map((member) => [member.user_id, member.profile?.full_name?.trim() || member.profile?.phone || "مستخدم غير معروف"])), [members]);
 
   const [branchId, setBranchId] = useState(
     preferredBranch ?? branches.find((b) => b.is_main)?.id ?? branches[0]?.id ?? "",
@@ -273,7 +276,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       cafeName: tenant.name,
       currency: tenant.currency,
       order: {
-        orderNumber: selectedOrder.order_number ?? selectedOrder.id.slice(0, 8),
+        orderNumber: selectedOrder.order_number ?? "—",
         orderType: selectedOrder.order_type,
         tableLabel: selectedOrder.table_label ?? null,
         createdAt: selectedOrder.created_at,
@@ -369,7 +372,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
       return orderId as string;
     },
     onSuccess: async (id) => {
-      setMessage(`تم إرسال الطلب للباريستا. رقم الطلب: ${id}`);
+      setMessage("تم إرسال الطلب للباريستا بنجاح.");
       setCart([]);
       setDiscount("0");
       setTableLabel("");
@@ -1202,7 +1205,7 @@ function Cashier({ tenantId, preferredBranch }: { tenantId: string; preferredBra
                           {String(event.details.old_quantity ?? "")} ← {String(event.details.new_quantity ?? "")} · {String(event.details.new_product_name ?? event.details.old_product_name ?? "")}
                         </p>
                       )}
-                      <p className="mt-1 text-[11px] text-muted-foreground">المنفذ: {event.actor_id ?? "النظام"}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">المنفذ: {event.actor_id ? actorNames.get(event.actor_id) ?? "مستخدم غير معروف" : "النظام"}</p>
                     </div>
                   ))}
                 </div>
