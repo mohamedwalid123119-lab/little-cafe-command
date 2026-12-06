@@ -97,7 +97,7 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261206210000_purchase_cancellation_discount_member_rpc_fix.sql
 
-      - name: Apply signed purchase reversal and platform member RPC repair
+      - name: Apply signed purchase expense reversal repair
         env:
           PGPASSWORD: postgres
         run: |
