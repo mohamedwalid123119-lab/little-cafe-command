@@ -40,9 +40,9 @@ function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:b
  async function create(e:React.FormEvent){
   e.preventDefault();
   if(createInFlight.current)return;
-  const digits=draft.phone.replace(/\\D/g,"");
+  const digits=draft.phone.replace(/\D/g,"");
   const localPhone=digits.startsWith("0020")?digits.slice(2):digits.startsWith("20")?digits.slice(2):digits;
-  if(!/^01[0125]\\d{8}$/.test(localPhone)){toast.error("رقم الموبايل المصري غير صحيح");return;}
+  if(!/^01[0125]\d{8}$/.test(localPhone)){toast.error("رقم الموبايل المصري غير صحيح");return;}
   if(!draft.branchId){toast.error("اختار الفرع قبل إنشاء حساب الموظف.");return;}
   createInFlight.current=true;
   setBusy(true);
