@@ -9,7 +9,10 @@ ALTER TABLE public.expenses
 ALTER TABLE public.expenses
   ADD CONSTRAINT expenses_amount_sign_check
   CHECK (
-    (reversal_of IS NULL AND amount > 0)
-    OR (reversal_of IS NOT NULL AND amount < 0)
+    (reversal_of IS NOT NULL AND amount < 0)
+    OR (reversal_of IS NULL AND (
+      amount > 0
+      OR (category = 'مرتجع مشتريات' AND amount < 0)
+    ))
   );
 
