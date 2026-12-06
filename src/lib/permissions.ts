@@ -8,18 +8,25 @@ export const MODULES = {
   recipes: "الريسبيات",
   cost: "التكلفة والأرباح",
   inventory: "المخزون",
-  purchasing: "المشتريات",
   suppliers: "الموردين",
   expenses: "المصروفات",
   reports: "التقارير",
   employees: "الموظفين",
   settings: "الإعدادات",
+} as const;
+
+export type ModuleKey = keyof typeof MODULES;
+
+/** All assignable permission keys, including capabilities that do not have their own sidebar route. */
+export const PERMISSION_KEYS = {
+  ...MODULES,
+  purchasing: "المشتريات",
   multi_branch: "تعدد الفروع",
   qr_menu: "قائمة QR",
   advanced_analytics: "التحليلات المتقدمة",
 } as const;
 
-export type ModuleKey = keyof typeof MODULES;
+export type PermissionKey = keyof typeof PERMISSION_KEYS;
 
 export const ROLE_LABELS: Record<TenantRole, string> = {
   owner: "المالك",
@@ -30,12 +37,12 @@ export const ROLE_LABELS: Record<TenantRole, string> = {
   inventory_manager: "مسؤول مخزون",
 };
 
-const ALL_MODULE_KEYS = Object.keys(MODULES) as ModuleKey[];
+const ALL_PERMISSION_KEYS = Object.keys(PERMISSION_KEYS) as PermissionKey[];
 
-export function roleDefaultModules(role: TenantRole): ModuleKey[] {
+export function roleDefaultModules(role: TenantRole): PermissionKey[] {
   switch (role) {
     case "owner":
-      return [...ALL_MODULE_KEYS];
+      return [...ALL_PERMISSION_KEYS];
     case "manager":
       return ["dashboard", "pos", "products", "menu", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"];
     case "cashier":
@@ -47,7 +54,7 @@ export function roleDefaultModules(role: TenantRole): ModuleKey[] {
   }
 }
 
-export function hasModule(m: { role: TenantRole; modules: string[] | null }, module: ModuleKey) {
+export function hasModule(m: { role: TenantRole; modules: string[] | null }, module: ModuleKey | PermissionKey) {
   if (m.role === "owner") return true;
   const allowed = m.modules ?? roleDefaultModules(m.role);
   if (module === "menu" && allowed.includes("products")) return true;
@@ -56,7 +63,6 @@ export function hasModule(m: { role: TenantRole; modules: string[] | null }, mod
 
 export type PlanFeatureSet = Record<string, boolean> | string[] | null | undefined;
 
-/** Mirrors public.has_module() when deciding which plan-gated modules to show. */
 export function isFeatureEnabled(features: PlanFeatureSet, feature: string): boolean {
   if (Array.isArray(features)) return features.includes("all") || features.includes(feature);
   if (features && typeof features === "object") return features[feature] !== false;
