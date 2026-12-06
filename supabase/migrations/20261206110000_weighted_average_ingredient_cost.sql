@@ -72,7 +72,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $
+AS $purchase_total$
 DECLARE
   v_pid uuid;
   v_subtotal numeric(14,2);
@@ -112,7 +112,7 @@ BEGIN
 
   RETURN NULL;
 END;
-$;
+$purchase_total$;
 
 -- Reference quantity/price only initialize a never-purchased ingredient.
 -- Once an invoice has been received, ordinary edits to the reference fields
