@@ -934,7 +934,7 @@ function Inventory({
                 </div>
 
                 <div>
-                  <label className={labelClass}>{t.notes}</label>
+                  <label className={labelClass}>{direction === "remove" ? (isArabic ? "سبب الهالك/التالف (إجباري)" : "Waste/damage reason (required)") : t.notes}</label>
                   <input
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
@@ -958,7 +958,7 @@ function Inventory({
 
               <button
                 type="button"
-                disabled={!selectedIngredient || !amount || !branchId || movementMutation.isPending}
+                disabled={!selectedIngredient || !amount || !branchId || (direction === "remove" && note.trim().length < 3) || movementMutation.isPending}
                 onClick={() => {
                   setMessage("");
                   movementMutation.mutate();
