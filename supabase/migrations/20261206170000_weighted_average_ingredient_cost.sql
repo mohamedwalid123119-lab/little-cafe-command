@@ -627,3 +627,225 @@ CREATE TRIGGER trg_purchase_invoice_guard
 BEFORE UPDATE ON public.purchases
 FOR EACH ROW EXECUTE FUNCTION public.purchase_invoice_guard();
 
+
+
+-- Monetary unit costs must retain enough precision for base units such as grams
+-- and millilitres. Four decimals turns 62 EGP / 100,000 g (0.00062 EGP/g)
+-- into 0.0006 and silently changes the line amount to 60 EGP.
+ALTER TABLE public.ingredients
+  ALTER COLUMN cost_per_base_unit TYPE numeric(20,8)
+  USING cost_per_base_unit::numeric(20,8);
+
+ALTER TABLE public.purchase_items
+  ALTER COLUMN unit_cost TYPE numeric(20,8)
+  USING unit_cost::numeric(20,8);
+ALTER TABLE public.inventory_movements
+  ALTER COLUMN unit_cost TYPE numeric(20,8)
+  USING unit_cost::numeric(20,8);
+ALTER TABLE public.inventory_cost_layers
+  ALTER COLUMN unit_cost TYPE numeric(20,8)
+  USING unit_cost::numeric(20,8);
+ALTER TABLE public.inventory_cost_allocations
+  ALTER COLUMN unit_cost TYPE numeric(20,8)
+  USING unit_cost::numeric(20,8);
+
+DO $precision_optional_columns$
+BEGIN
+  IF to_regclass('public.order_items') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.order_items ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
+  END IF;
+  IF to_regclass('public.supplier_return_items') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.supplier_return_items ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
+  END IF;
+  IF to_regclass('public.inventory_adjustment_requests') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.inventory_adjustment_requests ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
+  END IF;
+  IF to_regclass('public.inventory_stocktake_items') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.inventory_stocktake_items ALTER COLUMN unit_cost TYPE numeric(20,8) USING unit_cost::numeric(20,8)';
+  END IF;
+  IF to_regclass('public.legacy_ingredients') IS NOT NULL THEN
+    EXECUTE 'ALTER TABLE public.legacy_ingredients ALTER COLUMN cost_per_unit TYPE numeric(20,8) USING cost_per_unit::numeric(20,8)';
+  END IF;
+END;
+$precision_optional_columns$;
+
+-- purchase_total is the exact amount entered on the invoice. Recover the
+-- unrounded per-base-unit cost from it before rebuilding the stock cost ledger.
+ALTER TABLE public.purchase_items DISABLE TRIGGER trg_purchase_item_guard;
+UPDATE public.purchase_items
+SET unit_cost = round(purchase_total / NULLIF(quantity, 0), 8)
+WHERE purchase_total > 0
+  AND quantity > 0;
+ALTER TABLE public.purchase_items ENABLE TRIGGER trg_purchase_item_guard;
+
+-- Reconcile received purchase movements and FIFO layers with the exact invoice
+-- unit price; existing allocations retain the exact layer cost they consumed.
+UPDATE public.inventory_movements m
+SET unit_cost = round(pi.purchase_total / NULLIF(pi.quantity, 0), 8)
+FROM public.purchase_items pi
+JOIN public.purchases p
+  ON p.id = pi.purchase_id
+ AND p.tenant_id = pi.tenant_id
+WHERE m.reference_id = pi.purchase_id
+  AND m.tenant_id = pi.tenant_id
+  AND m.ingredient_id = pi.ingredient_id
+  AND m.quantity = pi.quantity
+  AND m.movement_type = 'purchase'
+  AND p.status = 'received'
+  AND pi.purchase_total > 0
+  AND pi.quantity > 0;
+
+UPDATE public.inventory_cost_layers l
+SET unit_cost = m.unit_cost
+FROM public.inventory_movements m
+WHERE l.source_movement_id = m.id
+  AND l.tenant_id = m.tenant_id
+  AND l.ingredient_id = m.ingredient_id;
+
+UPDATE public.inventory_cost_allocations a
+SET unit_cost = l.unit_cost
+FROM public.inventory_cost_layers l
+WHERE a.cost_layer_id = l.id
+  AND a.tenant_id = l.tenant_id
+  AND a.ingredient_id = l.ingredient_id;
+
+-- Keep historical invoice headers consistent with their exact item amounts.
+UPDATE public.purchases p
+SET subtotal_amount = totals.subtotal,
+    total_amount = round(totals.subtotal - p.discount_amount + p.tax_amount, 2)
+FROM (
+  SELECT purchase_id, COALESCE(SUM(purchase_total), 0)::numeric(14,2) AS subtotal
+  FROM public.purchase_items
+  GROUP BY purchase_id
+) totals
+WHERE p.id = totals.purchase_id
+  AND p.status <> 'cancelled';
+
+-- Rebuild weighted-average ingredient costs after restoring full invoice precision.
+DO $precision_cost_backfill$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT i.id, i.tenant_id, i.cost_per_base_unit AS old_cost,
+           SUM(m.quantity) AS received_quantity,
+           SUM(m.quantity * m.unit_cost) / NULLIF(SUM(m.quantity), 0) AS weighted_cost
+    FROM public.ingredients i
+    JOIN public.inventory_movements m
+      ON m.tenant_id = i.tenant_id
+     AND m.ingredient_id = i.id
+     AND m.movement_type = 'purchase'
+     AND m.quantity > 0
+    JOIN public.purchases p
+      ON p.id = m.reference_id
+     AND p.tenant_id = m.tenant_id
+     AND p.status = 'received'
+    GROUP BY i.id, i.tenant_id, i.cost_per_base_unit
+    HAVING SUM(m.quantity) > 0
+  LOOP
+    PERFORM set_config('cafeos.purchase_cost_write', 'on', true);
+    UPDATE public.ingredients
+    SET cost_per_base_unit = r.weighted_cost,
+        has_received_purchase = true
+    WHERE id = r.id AND tenant_id = r.tenant_id;
+    PERFORM set_config('cafeos.purchase_cost_write', 'off', true);
+
+    IF r.old_cost IS DISTINCT FROM r.weighted_cost THEN
+      INSERT INTO public.ingredient_cost_history (
+        tenant_id, ingredient_id,
+        old_purchase_price, new_purchase_price,
+        old_purchase_quantity, new_purchase_quantity,
+        old_purchase_unit, new_purchase_unit,
+        old_cost_per_base_unit, new_cost_per_base_unit, changed_by,
+        source_type, purchase_unit_cost, received_quantity_base
+      )
+      SELECT r.tenant_id, r.id,
+             i.purchase_price, i.purchase_price,
+             i.purchase_quantity, i.purchase_quantity,
+             i.purchase_unit, i.base_unit,
+             r.old_cost, r.weighted_cost, auth.uid(),
+             'purchase_ledger_precision_backfill',
+             r.weighted_cost, r.received_quantity
+      FROM public.ingredients i
+      WHERE i.id = r.id AND i.tenant_id = r.tenant_id;
+    END IF;
+  END LOOP;
+END;
+$precision_cost_backfill$;
+
+-- FIFO consumption must not round the weighted issue cost back to four decimals.
+CREATE OR REPLACE FUNCTION public.consume_inventory_cost_layers()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_layer record;
+  v_need numeric(14,3);
+  v_take numeric(14,3);
+  v_total_cost numeric := 0;
+  v_total_quantity numeric := 0;
+BEGIN
+  IF NEW.quantity >= 0 THEN
+    RETURN NEW;
+  END IF;
+
+  PERFORM 1
+  FROM public.ingredients i
+  WHERE i.id = NEW.ingredient_id
+    AND i.tenant_id = NEW.tenant_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'المكوّن غير موجود';
+  END IF;
+
+  v_need := abs(NEW.quantity);
+
+  FOR v_layer IN
+    SELECT l.id, l.remaining_quantity, l.unit_cost
+    FROM public.inventory_cost_layers l
+    WHERE l.tenant_id = NEW.tenant_id
+      AND l.ingredient_id = NEW.ingredient_id
+      AND l.remaining_quantity > 0
+    ORDER BY l.received_at, l.source_movement_id
+    FOR UPDATE
+  LOOP
+    EXIT WHEN v_need <= 0;
+    v_take := least(v_need, v_layer.remaining_quantity);
+
+    INSERT INTO public.inventory_cost_allocations (
+      tenant_id, branch_id, ingredient_id, movement_id,
+      cost_layer_id, quantity, unit_cost
+    )
+    VALUES (
+      NEW.tenant_id, NEW.branch_id, NEW.ingredient_id, NEW.id,
+      v_layer.id, v_take, v_layer.unit_cost
+    );
+
+    UPDATE public.inventory_cost_layers
+    SET remaining_quantity = remaining_quantity - v_take
+    WHERE id = v_layer.id;
+
+    v_total_cost := v_total_cost + (v_take * v_layer.unit_cost);
+    v_total_quantity := v_total_quantity + v_take;
+    v_need := v_need - v_take;
+  END LOOP;
+
+  IF v_need > 0 THEN
+    RAISE EXCEPTION
+      'طبقات تكلفة المخزون غير كافية للصنف %، الكمية الناقصة %',
+      NEW.ingredient_id, v_need;
+  END IF;
+
+  IF v_total_quantity > 0 THEN
+    UPDATE public.inventory_movements
+    SET unit_cost = round(v_total_cost / v_total_quantity, 8)
+    WHERE id = NEW.id;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
