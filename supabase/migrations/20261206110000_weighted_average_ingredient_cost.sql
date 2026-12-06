@@ -148,13 +148,17 @@ BEGIN
       );
     END IF;
 
-    FOR v_recipe IN
-      SELECT DISTINCT recipe_id
-      FROM public.recipe_items
-      WHERE ingredient_id = NEW.id
-    LOOP
-      PERFORM public.recalc_recipe(v_recipe, 'ingredient_price_changed');
-    END LOOP;
+    IF to_regclass('public.recipe_items') IS NOT NULL THEN
+      FOR v_recipe IN
+        SELECT DISTINCT recipe_id
+        FROM public.recipe_items
+        WHERE ingredient_id = NEW.id
+      LOOP
+        IF to_regprocedure('public.recalc_recipe(uuid,text)') IS NOT NULL THEN
+          EXECUTE 'SELECT public.recalc_recipe($1, $2)' USING v_recipe, 'ingredient_price_changed';
+        END IF;
+      END LOOP;
+    END IF;
   END IF;
 
   RETURN NULL;
@@ -544,4 +548,9 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+DROP TRIGGER IF EXISTS trg_purchase_invoice_guard ON public.purchases;
+CREATE TRIGGER trg_purchase_invoice_guard
+BEFORE UPDATE ON public.purchases
+FOR EACH ROW EXECUTE FUNCTION public.purchase_invoice_guard();
 
