@@ -4,6 +4,7 @@ import { Copy, ExternalLink, Loader2, Plus, Power, Printer, QrCode } from "lucid
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { friendlyError } from "@/lib/errors";
 import { useAppPreferences } from "@/components/app-preferences";
 
 type BranchOption = { id: string; name: string; is_active: boolean };
@@ -18,7 +19,7 @@ type PublicMenuToken = {
   last_order_at: string | null;
 };
 
-export function PublicMenuManager({ tenantId, branches }: { tenantId: string; branches: BranchOption[] }) {
+export function PublicMenuManager({ tenantId, branches, enabled = true }: { tenantId: string; branches: BranchOption[]; enabled?: boolean }) {
   const queryClient = useQueryClient();
   const { language } = useAppPreferences();
   const isArabic = language === "ar";
@@ -43,6 +44,7 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
 
   const createToken = useMutation({
     mutationFn: async () => {
+      if (!enabled) throw new Error("ميزة منيو QR غير متاحة في اشتراك الكافيه الحالي.");
       const cleanLabel = tableLabel.trim();
       if (!branchId) throw new Error("اختر الفرع أولاً.");
       if (cleanLabel.length < 1 || cleanLabel.length > 80) throw new Error("اكتب رقم أو اسم الترابيزة (حتى 80 حرفًا).");
@@ -57,7 +59,7 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
       toast.success(tr("تم إنشاء رابط المنيو ورمز QR.", "Menu link and QR code created."));
       await queryClient.invalidateQueries({ queryKey: ["public-menu-tokens", tenantId] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر إنشاء رابط المنيو."),
+    onError: (error) => toast.error(friendlyError(error) || "تعذر إنشاء رابط المنيو."),
   });
 
   const toggleToken = useMutation({
@@ -110,7 +112,7 @@ export function PublicMenuManager({ tenantId, branches }: { tenantId: string; br
         <label className="space-y-1 text-sm font-semibold">{tr("رقم / اسم الترابيزة", "Table number / name")}
           <input value={tableLabel} onChange={(event) => setTableLabel(event.target.value)} maxLength={80} placeholder={tr("مثال: T-01", "Example: T-01")} className="h-11 w-full rounded-lg border bg-background px-3" />
         </label>
-        <button type="button" disabled={!branches.length || createToken.isPending || !tableLabel.trim()} onClick={() => createToken.mutate()} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 font-bold text-primary-foreground disabled:opacity-50">
+        <button type="button" disabled={!enabled || !branches.length || createToken.isPending || !tableLabel.trim()} onClick={() => createToken.mutate()} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 font-bold text-primary-foreground disabled:opacity-50">
           {createToken.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} {tr("إنشاء QR", "Create QR")}
         </button>
       </div>
