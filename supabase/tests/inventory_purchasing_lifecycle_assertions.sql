@@ -642,7 +642,7 @@ BEGIN
 END
 $later_invoice_cancellation$;
 
-SELECT 'inventory purchasing lifecycle assertions passed' AS result;
+SELECT 'baseline inventory purchasing assertions passed' AS result;
 
 
 -- Invoice-level discount must flow into movement cost, weighted average and recipes.
@@ -718,7 +718,7 @@ BEGIN
       WHERE id = '70000000-0000-0000-0000-000000000006') <> 'cancelled' THEN
     RAISE EXCEPTION 'Received invoice did not transition to cancelled';
   END IF;
-  IF (SELECT quantity FROM public.v_ingredient_stock
+  IF (SELECT COALESCE(SUM(quantity), 0) FROM public.v_ingredient_stock
       WHERE tenant_id = '10000000-0000-0000-0000-000000000001'
         AND ingredient_id = '50000000-0000-0000-0000-000000000007') <> 0 THEN
     RAISE EXCEPTION 'Cancellation did not reverse the complete received quantity';
@@ -735,3 +735,5 @@ BEGIN
 END
 $discounted_purchase_cancellation$;
 
+
+SELECT 'inventory purchasing and discount cancellation assertions passed' AS result;
