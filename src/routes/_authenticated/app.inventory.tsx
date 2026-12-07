@@ -381,6 +381,30 @@ function Inventory({
     return isArabic ? unit.name_ar : unit.name_en || unit.name_ar;
   };
 
+  const purchasePreview = useMemo(() => {
+    const purchaseUnit = units.find((item) => item.code === form.purchase_unit);
+    if (!purchaseUnit) return null;
+    const quantity = Number(form.purchase_quantity);
+    const price = Number(form.purchase_price);
+    if (!Number.isFinite(quantity) || quantity <= 0) return null;
+    const baseCode =
+      purchaseUnit.dimension === "mass" ? "g" : purchaseUnit.dimension === "volume" ? "ml" : "pcs";
+    const baseUnit = units.find((item) => item.code === baseCode);
+    if (!baseUnit) return null;
+    const baseQuantity = Number(
+      ((quantity * Number(purchaseUnit.factor_to_base)) / Number(baseUnit.factor_to_base)).toFixed(3),
+    );
+    if (!Number.isFinite(baseQuantity) || baseQuantity <= 0) return null;
+    return {
+      baseLabel: `${baseQuantity.toLocaleString(locale)} ${unitName(baseUnit.code)}`,
+      baseUnitName: unitName(baseUnit.code),
+      costLabel:
+        Number.isFinite(price) && price > 0
+          ? Number((price / baseQuantity).toFixed(6)).toLocaleString(locale)
+          : "",
+    };
+  }, [units, form.purchase_unit, form.purchase_quantity, form.purchase_price, locale]);
+
   const invalidateInventory = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["ingredients", tenantId] }),
@@ -842,6 +866,31 @@ function Inventory({
                         onChange={(event) => setForm({ ...form, purchase_price: event.target.value })}
                         className={inputClass}
                       />
+                    </div>
+
+                    <div className="rounded-lg bg-muted/50 p-3 text-sm sm:col-span-2">
+                      {purchasePreview ? (
+                        <>
+                          <p className="font-medium">
+                            {isArabic
+                              ? `هيتسجل في المخزون: ${purchasePreview.baseLabel}`
+                              : `Will be stored in inventory as: ${purchasePreview.baseLabel}`}
+                          </p>
+                          {purchasePreview.costLabel && (
+                            <p className="mt-1 text-muted-foreground">
+                              {isArabic
+                                ? `التكلفة: ${purchasePreview.costLabel} لكل ${purchasePreview.baseUnitName}`
+                                : `Cost: ${purchasePreview.costLabel} per ${purchasePreview.baseUnitName}`}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-muted-foreground">
+                          {isArabic
+                            ? "اكتب الكمية والسعر لعرض التحويل لوحدة المخزون."
+                            : "Enter the quantity and price to see the inventory conversion."}
+                        </p>
+                      )}
                     </div>
 
                     <div>

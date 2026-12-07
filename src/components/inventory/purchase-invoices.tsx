@@ -76,6 +76,7 @@ export function PurchaseInvoicesPanel() {
   const [ingredientId, setIngredientId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [unit, setUnit] = useState("kg");
+  const [confirmBigQuantity, setConfirmBigQuantity] = useState(false);
   const [totalPrice, setTotalPrice] = useState("");
   const [message, setMessage] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
@@ -179,6 +180,27 @@ export function PurchaseInvoicesPanel() {
     const found = units.find((u) => u.code === code);
     return found ? (en ? found.name_en || found.name_ar : found.name_ar) : code;
   };
+
+  const conversionPreview = useMemo(() => {
+    if (!selectedIngredient) return null;
+    const selectedUnit = units.find((u) => u.code === unit);
+    const baseUnit = units.find((u) => u.code === selectedIngredient.base_unit);
+    const amount = Number(quantity);
+    if (!selectedUnit || !baseUnit || !Number.isFinite(amount) || amount <= 0) return null;
+    const baseQuantity = Number(
+      ((amount * Number(selectedUnit.factor_to_base)) / Number(baseUnit.factor_to_base)).toFixed(3),
+    );
+    if (!Number.isFinite(baseQuantity) || baseQuantity <= 0) return null;
+    const price = Number(totalPrice);
+    const baseLabel = `${baseQuantity.toLocaleString(numberLocale)} ${unitName(baseUnit.code)}`;
+    const costLabel =
+      totalPrice !== "" && Number.isFinite(price) && price > 0
+        ? `${t("التكلفة:", "Cost:")} ${Number((price / baseQuantity).toFixed(6)).toLocaleString(numberLocale)} ${t("لكل", "per")} ${unitName(baseUnit.code)}`
+        : "";
+    const needsConfirm =
+      Number(selectedUnit.factor_to_base) > Number(baseUnit.factor_to_base) && amount >= 50;
+    return { baseQuantity, baseLabel, costLabel, needsConfirm };
+  }, [selectedIngredient, units, unit, quantity, totalPrice, numberLocale, en]);
 
   const statusName = (status: string) =>
     status === "draft"
@@ -287,11 +309,30 @@ export function PurchaseInvoicesPanel() {
     onSuccess: async () => {
       setQuantity("");
       setTotalPrice("");
+      setConfirmBigQuantity(false);
       setMessage(t("تمت إضافة الخامة للفاتورة", "Ingredient added to invoice"));
       await refresh();
     },
     onError: (error: Error) => setMessage(error.message),
   });
+
+  const submitLine = () => {
+    setMessage("");
+
+    if (conversionPreview?.needsConfirm && !confirmBigQuantity) {
+      setConfirmBigQuantity(true);
+      setMessage(
+        t(
+          `الكمية كبيرة بالنسبة لوحدة ${unitName(unit)}: هتتسجل في المخزون ${conversionPreview.baseLabel}. راجع الوحدة، ولو الكمية صح اضغط تأكيد الإضافة.`,
+          `This quantity is large for ${unitName(unit)}: it will be stored as ${conversionPreview.baseLabel}. Check the unit, then press Confirm Add if it is right.`,
+        ),
+      );
+      return;
+    }
+
+    setConfirmBigQuantity(false);
+    addItemMutation.mutate();
+  };
 
   const receiveMutation = useMutation({
     mutationFn: async () => {
@@ -615,6 +656,7 @@ export function PurchaseInvoicesPanel() {
                           setIngredientId(id);
                           const item = ingredients.find((i) => i.id === id);
                           if (item) setUnit(item.purchase_unit || item.base_unit);
+                          setConfirmBigQuantity(false);
                         }} className="w-full rounded-lg border bg-background p-3">
                           <option value="">{t("اختار الخامة", "Select ingredient")}</option>
                           {ingredients.filter((i) => i.is_active).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
@@ -622,20 +664,38 @@ export function PurchaseInvoicesPanel() {
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-sm font-medium">{t("الكمية المشتراة", "Purchased Quantity")}</label>
-                        <input type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder={t("مثال: 2", "Example: 2")} className="w-full rounded-lg border bg-background p-3" />
+                        <label className="mb-2 block text-sm font-medium">{t(`الكمية المشتراة (${unitName(unit)})`, `Purchased Quantity (${unitName(unit)})`)}</label>
+                        <input type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => { setQuantity(e.target.value); setConfirmBigQuantity(false); }} placeholder={t("مثال: 2", "Example: 2")} className="w-full rounded-lg border bg-background p-3" />
                       </div>
 
                       <div>
                         <label className="mb-2 block text-sm font-medium">{t("وحدة الشراء", "Purchase Unit")}</label>
-                        <select value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full rounded-lg border bg-background p-3">
+                        <select value={unit} onChange={(e) => { setUnit(e.target.value); setConfirmBigQuantity(false); }} className="w-full rounded-lg border bg-background p-3">
                           {compatibleUnits.map((u) => <option key={u.code} value={u.code}>{unitName(u.code)}</option>)}
                         </select>
                       </div>
 
                       <div className="sm:col-span-2">
                         <label className="mb-2 block text-sm font-medium">{t("إجمالي سعر الكمية بالجنيه", "Total Quantity Price (EGP)")}</label>
-                        <input type="number" min="0" step="0.01" value={totalPrice} onChange={(e) => setTotalPrice(e.target.value)} placeholder="720" className="w-full rounded-lg border bg-background p-3" />
+                        <input type="number" min="0" step="0.01" value={totalPrice} onChange={(e) => { setTotalPrice(e.target.value); setConfirmBigQuantity(false); }} placeholder="720" className="w-full rounded-lg border bg-background p-3" />
+                      </div>
+
+                      <div className="rounded-lg bg-muted/50 p-3 text-sm sm:col-span-2">
+                        {conversionPreview ? (
+                          <>
+                            <p className="font-medium">
+                              {t("هيتسجل في المخزون:", "Will be stored in inventory as:")}{" "}
+                              {conversionPreview.baseLabel}
+                            </p>
+                            {conversionPreview.costLabel && (
+                              <p className="mt-1 text-muted-foreground">{conversionPreview.costLabel}</p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-muted-foreground">
+                            {t("اختار الخامة والكمية لعرض التحويل لوحدة المخزون.", "Pick the ingredient and quantity to see the inventory conversion.")}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -645,8 +705,12 @@ export function PurchaseInvoicesPanel() {
                       </p>
                     )}
 
-                    <button type="button" disabled={!ingredientId || !quantity || totalPrice === "" || addItemMutation.isPending} onClick={() => { setMessage(""); addItemMutation.mutate(); }} className="mt-3 w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
-                      {addItemMutation.isPending ? t("جارٍ الإضافة...", "Adding...") : t("إضافة الخامة", "Add Ingredient")}
+                    <button type="button" disabled={!ingredientId || !quantity || totalPrice === "" || addItemMutation.isPending} onClick={submitLine} className="mt-3 w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
+                      {addItemMutation.isPending
+                        ? t("جارٍ الإضافة...", "Adding...")
+                        : confirmBigQuantity
+                          ? t("تأكيد الإضافة", "Confirm Add")
+                          : t("إضافة الخامة", "Add Ingredient")}
                     </button>
                   </div>
                 )}
