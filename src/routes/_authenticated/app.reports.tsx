@@ -7,6 +7,7 @@ import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { todayIn } from "@/lib/dashboard";
+import { canSeeCosts, type TenantRole } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/app/reports")({
   head: () => ({
@@ -95,6 +96,8 @@ function Page() {
         <Reports
           tenantId={membership.tenant_id}
           preferredBranch={membership.branch_id}
+          role={membership.role as TenantRole}
+          modules={membership.modules}
         />
       ) : null}
     </ModulePage>
@@ -104,9 +107,13 @@ function Page() {
 function Reports({
   tenantId,
   preferredBranch,
+  role,
+  modules,
 }: {
   tenantId: string;
   preferredBranch: string | null;
+  role: TenantRole;
+  modules: string[] | null;
 }) {
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
@@ -152,16 +159,46 @@ function Reports({
     return (value ?? 0).toLocaleString("ar-EG");
   }
 
-  const cards = data
+  const showCosts = canSeeCosts({ role, modules });
+
+  // The database returns null profit when costing is incomplete, which used to show as
+  // "غير متاح" for every profit line. The same numbers are computable from the payload, so
+  // show them labelled as estimates instead of hiding them, and say what is missing.
+  const netSales = Number(data?.sales.net_sales ?? 0);
+  const fifoCogs = Number(data?.costs.fifo_cogs ?? 0);
+  const expensesTotal = Number(data?.expenses.total ?? 0);
+  const wasteEstimate = Number(data?.costs.waste_cost_estimate ?? 0);
+  const uncostedItems = Number(data?.costs.uncosted_items ?? 0);
+  const uncoveredOrders = Number(data?.costs.uncovered_orders ?? 0);
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const grossProfit = data
+    ? data.profit.gross_profit ?? round2(netSales - fifoCogs)
+    : null;
+  const netProfit = data
+    ? data.profit.net_profit ?? round2((grossProfit ?? 0) - expensesTotal)
+    : null;
+  const netAfterWaste = netProfit == null ? null : round2(netProfit - wasteEstimate);
+  const profitIsEstimated = Boolean(data && data.profit.gross_profit == null);
+
+  const cards: [string, string][] = data
     ? [
         ["إجمالي المبيعات", money(data.sales.total_sales)],
         ["صافي المبيعات", money(data.sales.net_sales)],
-        ["تكلفة الخامات FIFO", money(data.costs.fifo_cogs)],
-        ["مجمل الربح", money(data.profit.gross_profit)],
-        ["إجمالي المصروفات", money(data.expenses.total)],
-        ["صافي الربح قبل الهالك", money(data.profit.net_profit)],
-        ["تكلفة الهالك التقديرية", money(data.costs.waste_cost_estimate)],
-        ["صافي الربح بعد خصم الهالك التقديري", money(data.profit.net_profit === null ? null : data.profit.net_profit - data.costs.waste_cost_estimate)],
+        ...(showCosts
+          ? ([
+              ["تكلفة الخامات FIFO", money(data.costs.fifo_cogs)],
+              [profitIsEstimated ? "مجمل الربح (تقديري)" : "مجمل الربح", money(grossProfit)],
+              ["إجمالي المصروفات", money(data.expenses.total)],
+              [profitIsEstimated ? "صافي الربح قبل الهالك (تقديري)" : "صافي الربح قبل الهالك", money(netProfit)],
+              ["تكلفة الهالك التقديرية", money(data.costs.waste_cost_estimate)],
+              [
+                profitIsEstimated
+                  ? "صافي الربح بعد خصم الهالك (تقديري)"
+                  : "صافي الربح بعد خصم الهالك التقديري",
+                money(netAfterWaste),
+              ],
+            ] as [string, string][])
+          : []),
         ["عدد الطلبات", num(data.sales.orders_count)],
         ["الخصومات", money(data.sales.discounts)],
         ["الضرائب", money(data.sales.taxes)],
@@ -262,9 +299,21 @@ function Reports({
                 </article>
               ))}
             </div>
+
+            {showCosts && profitIsEstimated && (
+              <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+                الأرباح هنا تقديرية: التكلفة ناقصة لـ{uncostedItems} صنف و{uncoveredOrders} طلب، فالتكلفة المسجلة أقل من الحقيقية والربح المعروض أعلى من الفعلي. سجّل وصفة أو فاتورة شراء للأصناف الناقصة عشان الرقم يبقى دقيق.
+              </p>
+            )}
+
+            {!showCosts && (
+              <p className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+                أنت بتشوف المبيعات فقط. التكلفة والأرباح والمصروفات متاحة للمالك أو المدير.
+              </p>
+            )}
           </section>
 
-          <section className="rounded-xl border bg-card p-4">
+          <section className="rounded-xl border bg-card p-4" hidden={!showCosts}>
             <h2 className="mb-3 font-bold">حالة دقة التكلفة والأرباح</h2>
 
             <div className="flex flex-wrap gap-2 text-sm">

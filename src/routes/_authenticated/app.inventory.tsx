@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
+import { canEditInventory, type TenantRole } from "@/lib/permissions";
 import { supabase } from "@/integrations/supabase/client";
 import { PurchaseInvoicesPanel } from "@/components/inventory/purchase-invoices";
 
@@ -271,6 +272,9 @@ function Inventory({
   const t = isArabic ? categories.ar : categories.en;
   const locale = isArabic ? "ar-EG" : "en-US";
   const isApprover = role === "owner" || role === "manager";
+  // Barista and any role outside inventory management gets a read-only stock view:
+  // no cost columns, no add/edit, no movements, no stocktake, no waste, no receiving.
+  const canEdit = canEditInventory(role as TenantRole);
   const queryClient = useQueryClient();
 
   const { data: ingredients = [], isLoading: ingredientsLoading } = useQuery({
@@ -663,25 +667,31 @@ function Inventory({
           >
             تقارير المخزون
           </a>
-          <button
-            type="button"
-            onClick={openNewIngredient}
-            className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground"
-          >
-            + {t.add}
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={openNewIngredient}
+              className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground"
+            >
+              + {t.add}
+            </button>
+          )}
         </div>
 
         <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="أقسام المخزون">
-          {[
+          {([
             ["/app/inventory", "الرئيسية"],
             ["/app/inventory-items", "الأصناف"],
-            ["/app/inventory-receiving", "الاستلام"],
-            ["/app/inventory-movements", "الحركات"],
-            ["/app/inventory-stocktake", "الجرد"],
-            ["/app/inventory-waste", "الهالك والتالف"],
-            ["/app/inventory-reports", "التقارير"],
-          ].map(([href, label]) => (
+            ...(canEdit
+              ? [
+                  ["/app/inventory-receiving", "الاستلام"],
+                  ["/app/inventory-movements", "الحركات"],
+                  ["/app/inventory-stocktake", "الجرد"],
+                  ["/app/inventory-waste", "الهالك والتالف"],
+                  ["/app/inventory-reports", "التقارير"],
+                ]
+              : []),
+          ] as string[][]).map(([href, label]) => (
             <a key={href} href={href} aria-current={pathname === href ? "page" : undefined} className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${pathname === href ? "border-primary bg-primary/10 text-primary" : "bg-card"}`}>{label}</a>
           ))}
         </nav>
@@ -891,7 +901,7 @@ function Inventory({
               </section>
             )}
 
-            <section hidden={section !== "movements"} className="rounded-xl border bg-card p-4">
+            <section hidden={!canEdit || section !== "movements"} className="rounded-xl border bg-card p-4">
               <h2 id="inventory-movements" className="mb-4 scroll-mt-20 text-lg font-bold">{t.movement}</h2>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
@@ -971,7 +981,7 @@ function Inventory({
               </button>
             </section>
 
-            <section hidden={section !== "stocktake"} className="rounded-xl border bg-card p-4">
+            <section hidden={!canEdit || section !== "stocktake"} className="rounded-xl border bg-card p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 id="inventory-stocktake" className="scroll-mt-20 text-lg font-bold">{isArabic ? "الجرد ومراجعة الفروقات" : "Stocktaking & Variances"}</h2>
                 <span className="text-xs text-muted-foreground">{isArabic ? "جرد شامل أو لصنف محدد" : "All items or one selected item"}</span>
@@ -1029,7 +1039,7 @@ function Inventory({
               )}
             </section>
 
-            <section hidden={section !== "waste"} className="rounded-xl border bg-card p-4">
+            <section hidden={!canEdit || section !== "waste"} className="rounded-xl border bg-card p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 id="inventory-waste" className="scroll-mt-20 text-lg font-bold">{isArabic ? "طلبات الهالك والتالف" : "Waste & Damage Requests"}</h2>
                 <span className="text-xs text-muted-foreground">{isArabic ? "لا يتم الخصم قبل الاعتماد" : "No stock deduction before approval"}</span>
@@ -1084,7 +1094,7 @@ function Inventory({
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.tableGroup}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.balance}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.threshold}</th>
-                        <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.unitCost}</th>
+                        {canEdit && <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.unitCost}</th>}
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.status}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.actions}</th>
                       </tr>
@@ -1126,7 +1136,7 @@ function Inventory({
                             <td className="p-3">
                               {threshold == null ? "—" : Number(threshold).toLocaleString(locale)}
                             </td>
-                            <td className="p-3">
+                            <td className="p-3" hidden={!canEdit}>
                               {actualCost.toLocaleString(locale, {
                                 maximumFractionDigits: 8,
                               })}
@@ -1145,7 +1155,7 @@ function Inventory({
                                 <span className="rounded-full bg-green-100 px-2 py-1 text-xs text-green-800">{t.available}</span>
                               )}
                             </td>
-                            <td className="p-3">
+                            <td className="p-3" hidden={!canEdit}>
                               <div className="flex flex-wrap gap-2">
                                 <button
                                   type="button"
@@ -1177,7 +1187,7 @@ function Inventory({
             </section>
           </>
         )}
-        <details id="inventory-receiving" open={section === "receiving"} hidden={section !== "receiving"} className="scroll-mt-20 overflow-hidden rounded-xl border bg-card">
+        <details id="inventory-receiving" open={section === "receiving"} hidden={!canEdit || section !== "receiving"} className="scroll-mt-20 overflow-hidden rounded-xl border bg-card">
           <summary className="cursor-pointer px-4 py-3 font-semibold">فواتير الشراء</summary>
           <div className="border-t p-4">
             <PurchaseInvoicesPanel />
