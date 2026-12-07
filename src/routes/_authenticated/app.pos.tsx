@@ -13,6 +13,7 @@ import {
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
 import { buildCafePrintHtml } from "@/lib/printing";
+import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
@@ -134,6 +135,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
   const [branchId, setBranchId] = useState(
     preferredBranch ?? branches.find((b) => b.is_main)?.id ?? branches[0]?.id ?? "",
   );
+  const ticketSettings = useTicketSettings(tenantId, branchId || null);
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
@@ -297,6 +299,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
     printWindow.document.write(buildCafePrintHtml({
       kind,
       language,
+      settings: ticketSettings,
       cafeName: tenant.name,
       currency: tenant.currency,
       order: {

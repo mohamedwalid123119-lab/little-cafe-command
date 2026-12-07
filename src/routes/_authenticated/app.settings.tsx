@@ -13,6 +13,7 @@ import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
 import { PrinterSettings } from "@/components/settings/PrinterSettings";
 import { CategoryPrinterRouting } from "@/components/settings/CategoryPrinterRouting";
+import { TicketPrintSettings } from "@/components/settings/TicketPrintSettings";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -615,6 +616,13 @@ function Settings({ tenantId }: { tenantId: string }) {
         </div>
       </section>
 
+      <TicketPrintSettings
+        tenantId={tenantId}
+        tenantName={(tenant as { name?: string } | null)?.name ?? "CAFE OS"}
+        currency={(tenant as { currency?: string } | null)?.currency ?? "EGP"}
+        branches={branches}
+        language={language}
+      />
       <PrinterSettings tenantId={tenantId} language={language} />
       <CategoryPrinterRouting tenantId={tenantId} categories={categories} language={language} />
 

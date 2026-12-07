@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
+import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
 const authRoute = getRouteApi("/_authenticated");
@@ -36,6 +37,8 @@ type BaristaOrder = {
     id: string;
     product_name: string;
     quantity: number;
+    unit_price?: number | null;
+    line_total?: number | null;
     notes: string | null;
   }>;
 };
@@ -118,6 +121,10 @@ function Page() {
 
   const branches = branchesQuery.data ?? [];
   const activeBranchId = membership?.branch_id || selectedBranchId || "";
+  // The printed ticket's look comes from ticket_settings: the branch's own row
+  // when it has one, otherwise the cafe default. Read failures fall back to the
+  // defaults so a settings problem can never stop the paper.
+  const ticketSettings = useTicketSettings(tenantId, activeBranchId || null);
 
   const ordersQuery = useQuery({
     queryKey: ["barista-station-orders", tenantId, activeBranchId],
@@ -136,7 +143,7 @@ function Page() {
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
           subtotal, discount, tax, payment_method,
-          order_items(id, product_name, quantity, notes)
+          order_items(id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
         .eq("status", "pending")
@@ -265,6 +272,7 @@ function Page() {
       cafeName: tenantQuery.data?.name ?? "CAFE OS",
       currency: tenantQuery.data?.currency ?? "EGP",
       language: ar ? "ar" : "en",
+      settings: ticketSettings,
       order: {
         orderNumber: order.order_number,
         orderType: order.order_type,
@@ -279,8 +287,8 @@ function Page() {
         items: (order.order_items ?? []).map((item) => ({
           name: item.product_name,
           quantity: Number(item.quantity),
-          unitPrice: 0,
-          lineTotal: 0,
+          unitPrice: Number(item.unit_price ?? 0),
+          lineTotal: Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)),
           notes: item.notes ?? null,
         })),
       },
