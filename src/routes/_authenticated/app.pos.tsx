@@ -1223,7 +1223,12 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
                   </select>
                 </label>
                 {orderType === "dine_in" && <label className="block text-sm font-semibold">رقم الطاولة
-                  <input value={tableLabel} onChange={(e) => setTableLabel(e.target.value)} placeholder="رقم الطاولة" className="mt-1 h-10 w-full rounded-lg border bg-background px-3" />
+                  <select value={tableLabel} onChange={(e) => setTableLabel(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3">
+                    <option value="">اختر رقم الطاولة</option>
+                    {Array.from({ length: 100 }, (_, index) => String(index + 1)).map((table) => (
+                      <option key={table} value={table}>{table}</option>
+                    ))}
+                  </select>
                 </label>}
                 <label className="block text-sm font-semibold">الخصم بالجنيه
                   <input type="number" min="0" max={totals.subtotal} value={discount} onChange={(e) => setDiscount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" />
