@@ -377,13 +377,31 @@ function Page() {
     onError: (error) => toast.error(error instanceof Error ? error.message : tr("تعذر تحديث حالة الطلب.", "Could not update order status.")),
   });
 
+  // «جاهز» is one press. mark_barista_order_ready does accept + ready in one call
+  // and works for a paid order. Until that migration is applied the function does
+  // not exist, so fall back to the old two-step calls rather than throwing on
+  // every press.
   const readyMutation = useMutation({
-    mutationFn: async (orderId: string) => {
-      const { error } = await (supabase as any).rpc("set_barista_preparation_status", {
-        _order: orderId,
+    mutationFn: async (order: BaristaOrder) => {
+      const single = await (supabase as any).rpc("mark_barista_order_ready", { _order: order.id });
+      if (!single.error) return "single";
+      const missing = single.error.code === "PGRST202"
+        || /could not find the function|schema cache/i.test(single.error.message ?? "");
+      if (!missing) throw single.error;
+      if (order.barista_status === "sent") {
+        const accepted = await (supabase as any).rpc("respond_to_barista_order", {
+          _order: order.id,
+          _decision: "accepted",
+          _reason: null,
+        });
+        if (accepted.error) throw accepted.error;
+      }
+      const ready = await (supabase as any).rpc("set_barista_preparation_status", {
+        _order: order.id,
         _status: "ready",
       });
-      if (error) throw error;
+      if (ready.error) throw ready.error;
+      return "two-step";
     },
     onSuccess: async () => {
       toast.success(tr("تم إنهاء التحضير وإبلاغ الكاشير.", "Preparation completed. Cashier notified."));
@@ -472,25 +490,14 @@ function Page() {
           </div>
         )}
 
-        {!accepted && (
-          <button
-            type="button"
-            disabled={respondMutation.isPending}
-            onClick={() => respondMutation.mutate(order.id)}
-            className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-bold text-white hover:bg-sky-800 disabled:opacity-50"
-          >
-            <ChefHat className="size-4" /> {respondMutation.isPending ? tr("جارٍ بدء التحضير...", "Starting preparation...") : tr("استلام الطلب وبدء التحضير", "Accept order & start preparation")}
-          </button>
-        )}
-
-        {accepted && !ready && (
+        {!ready && (
           <button
             type="button"
             disabled={readyMutation.isPending}
-            onClick={() => readyMutation.mutate(order.id)}
-            className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+            onClick={() => readyMutation.mutate(order)}
+            className="mt-4 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-lg font-black text-white hover:bg-emerald-800 disabled:opacity-50"
           >
-            <Check className="size-4" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("إنهاء التحضير · جاهز للتحصيل", "Finish preparation · Ready for collection")}
+            <Check className="size-5" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("جاهز", "Ready")}
           </button>
         )}
 
@@ -522,9 +529,8 @@ function Page() {
         </div>
       </header>
 
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("طلبات جديدة", "New orders")}</p><p className="mt-1 text-3xl font-black tabular-nums">{newOrders.length}</p></div>
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("قيد التحضير", "Preparing")}</p><p className="mt-1 text-3xl font-black tabular-nums text-sky-600">{preparingOrders.length}</p></div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جديد", "New")}</p><p className="mt-1 text-3xl font-black tabular-nums">{newOrders.length + preparingOrders.length}</p></div>
         <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جاهز للتحصيل", "Ready for collection")}</p><p className="mt-1 text-3xl font-black tabular-nums text-emerald-600">{readyOrders.length}</p></div>
       </div>
 
