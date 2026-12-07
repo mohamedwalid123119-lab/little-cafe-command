@@ -182,6 +182,10 @@ function Page() {
     queryKey: ["barista-station-orders", tenantId, activeBranchId],
     enabled: Boolean(tenantId && canUseStation),
     refetchInterval: 4000,
+    // The station is usually behind the till's own tab, and React Query stops the
+    // interval when a tab is in the background. Without this the queue only moved
+    // when someone looked at it, so a ticket could wait minutes.
+    refetchIntervalInBackground: true,
     refetchOnWindowFocus: true,
     queryFn: async () => {
       let query = (supabase as any)
@@ -215,6 +219,7 @@ function Page() {
     queryKey: ["barista-cash-sessions", tenantId, activeBranchId],
     enabled: Boolean(tenantId && canUseStation),
     refetchInterval: 30000,
+    refetchIntervalInBackground: true,
     queryFn: async () => {
       let query = (supabase as any)
         .from("cash_sessions")
