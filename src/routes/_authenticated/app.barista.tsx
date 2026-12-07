@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { BellRing, Check, ChefHat, Clock3, RefreshCw, Volume2, VolumeX } from "lucide-react";
+import { Ban, BellRing, Check, ChefHat, Clock3, RefreshCw, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -51,6 +51,7 @@ function Page() {
   const queryClient = useQueryClient();
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [showStopList, setShowStopList] = useState(false);
   const audioContext = useRef<AudioContext | null>(null);
   const latestOrderId = useRef<string | null>(null);
   const hasInitializedOrders = useRef(false);
@@ -110,6 +111,49 @@ function Page() {
   const newOrders = useMemo(() => orders.filter((order) => order.barista_status === "sent"), [orders]);
   const preparingOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "preparing"), [orders]);
   const readyOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "ready"), [orders]);
+
+  // 86 list: the barista can stop a sold-out item without leaving the station.
+  const catalogQuery = useQuery({ ...q.posCatalog(tenantId), enabled: Boolean(tenantId && canUseStation) });
+  const variantRows = useMemo(
+    () =>
+      (catalogQuery.data?.products ?? [])
+        .flatMap((product: { name: string; product_variants?: Array<{ id: string; name: string; is_active: boolean }> }) =>
+          (product.product_variants ?? []).map((variant) => ({
+            id: variant.id,
+            name: variant.name,
+            productName: product.name,
+            isActive: Boolean(variant.is_active),
+          })),
+        )
+        .sort((left, right) => Number(left.isActive) - Number(right.isActive) || left.productName.localeCompare(right.productName)),
+    [catalogQuery.data],
+  );
+  const stoppedCount = variantRows.filter((row) => !row.isActive).length;
+
+  const stopMutation = useMutation({
+    mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
+      const { error } = await supabase
+        .from("product_variants")
+        .update({ is_active: active })
+        .eq("id", id)
+        .eq("tenant_id", tenantId);
+      if (error) throw error;
+    },
+    onSuccess: async (_result, variables) => {
+      await queryClient.invalidateQueries({ queryKey: ["pos-catalog", tenantId] });
+      toast.success(
+        variables.active
+          ? tr("تم إرجاع الصنف، هيظهر تاني في البيع والمنيو.", "Item restored and visible again.")
+          : tr("تم إيقاف الصنف لحد ما ترجّعه من هنا.", "Item stopped until you restore it here."),
+      );
+    },
+    onError: (error) =>
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : tr("تعذر تغيير حالة الصنف.", "Could not change the item status."),
+      ),
+  });
 
   function playAlert() {
     const context = audioContext.current;
@@ -345,6 +389,49 @@ function Page() {
           <div className="grid gap-3 lg:grid-cols-2">{preparingOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready={false} />)}</div>
         ) : (
           <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات قيد التحضير.", "No orders are being prepared.")}</p>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-black">{tr("إيقاف صنف خلص (86)", "Stop a sold-out item (86)")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{tr("الصنف الموقوف بيختفي من البيع والمنيو لحد ما ترجّعه من هنا.", "A stopped item disappears from sales and the menu until you restore it here.")}</p>
+          </div>
+          <button type="button" onClick={() => setShowStopList((current) => !current)} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
+            <Ban className="size-4" />
+            {showStopList
+              ? tr("إخفاء القائمة", "Hide list")
+              : tr(`فتح القائمة${stoppedCount ? ` (${stoppedCount} موقوف)` : ""}`, `Open list${stoppedCount ? ` (${stoppedCount} stopped)` : ""}`)}
+          </button>
+        </div>
+        {showStopList && (
+          catalogQuery.isLoading ? (
+            <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("جارٍ تحميل الأصناف...", "Loading items...")}</p>
+          ) : catalogQuery.isError ? (
+            <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{tr("تعذر تحميل الأصناف:", "Could not load items:")} {catalogQuery.error.message}</p>
+          ) : variantRows.length ? (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {variantRows.map((row) => (
+                <div key={row.id} className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${row.isActive ? "" : "border-red-500/40 bg-red-500/5"}`}>
+                  <div className="min-w-0">
+                    <p className="truncate font-bold">{row.productName}</p>
+                    <p className="truncate text-xs text-muted-foreground">{row.name}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={stopMutation.isPending}
+                    onClick={() => stopMutation.mutate({ id: row.id, active: !row.isActive })}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-xs font-bold text-white disabled:opacity-50 ${row.isActive ? "bg-red-700" : "bg-emerald-700"}`}
+                  >
+                    {row.isActive ? <><Ban className="size-3.5" /> {tr("خلص", "Stop")}</> : <><RotateCcw className="size-3.5" /> {tr("رجّع", "Restore")}</>}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("مفيش أصناف متاحة على الحساب ده.", "No items found for this account.")}</p>
+          )
         )}
       </section>
 
