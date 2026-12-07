@@ -225,6 +225,10 @@ const categories = {
 
 type InventorySection = "overview" | "items" | "receiving" | "movements" | "stocktake" | "waste";
 
+const stackedCell = "max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:p-1.5 max-sm:text-sm";
+const stackedLabel = "text-muted-foreground sm:hidden";
+const stackedRow = "border-t max-sm:block max-sm:rounded-lg max-sm:border max-sm:bg-background max-sm:p-2";
+
 function InventoryHomePage() { return <InventoryPage section="overview" />; }
 
 export function InventoryPage({ section }: { section: InventorySection }) {
@@ -411,15 +415,17 @@ function Inventory({
     const items = ((selectedStocktake?.items ?? []) as any[]).map((item) => {
       const ingredient = ingredients.find((entry) => entry.id === item.ingredient_id);
       const bookQuantity = Number(item.expected_quantity ?? 0);
+      const liveQuantity = Number(stockMap.get(item.ingredient_id) ?? 0);
       const costPerBase = Number(ingredient?.cost_per_base_unit ?? 0);
       return {
         id: item.id as string,
         name: (item.ingredient?.name ?? ingredient?.name ?? (isArabic ? "صنف" : "Ingredient")) as string,
         purchaseUnit: ingredient ? unitName(ingredient.purchase_unit) : "—",
         bookQuantity,
+        liveQuantity,
         unitPrice: Number(ingredient?.purchase_price ?? 0),
         costPerBase,
-        value: bookQuantity * costPerBase,
+        value: liveQuantity * costPerBase,
         countedQuantity: Number(item.counted_quantity ?? 0),
         variance: Number(item.variance ?? 0),
         baseUnit: unitName(ingredient?.base_unit ?? item.ingredient?.base_unit ?? ""),
@@ -443,7 +449,7 @@ function Inventory({
       totalValue: filtered.reduce((sum, row) => sum + row.value, 0),
       totalItems: items.length,
     };
-  }, [selectedStocktake, ingredients, stocktakeSearch, stocktakeSort, isArabic]);
+  }, [selectedStocktake, ingredients, stockMap, stocktakeSearch, stocktakeSort, isArabic]);
 
   const invalidateInventory = async () => {
     await Promise.all([
@@ -1107,13 +1113,14 @@ function Inventory({
                   </div>
 
                   <div className="overflow-x-auto rounded-lg border">
-                    <table className="w-full min-w-[760px] text-sm">
-                      <thead className="bg-muted/60">
+                    <table className="w-full min-w-[900px] text-sm max-sm:min-w-0">
+                      <thead className="bg-muted/60 max-sm:hidden">
                         <tr>
                           {([
                             ["name", isArabic ? "الصنف" : "Ingredient"],
                             ["purchaseUnit", isArabic ? "وحدة الشراء" : "Purchase unit"],
-                            ["bookQuantity", isArabic ? "الكمية" : "Quantity"],
+                            ["bookQuantity", isArabic ? "الكمية (وقت الجرد)" : "Quantity (at count)"],
+                            ["liveQuantity", isArabic ? "الرصيد الحالي" : "Current balance"],
                             ["unitPrice", isArabic ? "سعر الوحدة" : "Unit price"],
                             ["costPerBase", isArabic ? "تكلفة الوحدة الأساسية" : "Base unit cost"],
                             ["value", isArabic ? "القيمة" : "Value"],
@@ -1137,16 +1144,41 @@ function Inventory({
                       </thead>
                       <tbody>
                         {stocktakeRows.rows.map((row) => (
-                          <tr key={row.id} className="border-t">
-                            <td className="p-2 font-semibold">{row.name}</td>
-                            <td className="whitespace-nowrap p-2 text-muted-foreground">{row.purchaseUnit}</td>
-                            <td className="whitespace-nowrap p-2">
-                              {row.bookQuantity.toLocaleString(locale)} <span className="text-xs text-muted-foreground">{row.baseUnit}</span>
+                          <tr key={row.id} className={stackedRow}>
+                            <td className={`p-2 font-semibold max-sm:text-base max-sm:font-bold ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "الصنف" : "Ingredient"}</span>
+                              <span>{row.name}</span>
                             </td>
-                            <td className="whitespace-nowrap p-2">{row.unitPrice.toLocaleString(locale)}</td>
-                            <td className="whitespace-nowrap p-2">{row.costPerBase.toLocaleString(locale, { maximumFractionDigits: 6 })}</td>
-                            <td className="whitespace-nowrap p-2 font-semibold">{row.value.toLocaleString(locale, { maximumFractionDigits: 2 })}</td>
-                            <td className="p-2">
+                            <td className={`whitespace-nowrap p-2 text-muted-foreground ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "وحدة الشراء" : "Purchase unit"}</span>
+                              <span>{row.purchaseUnit}</span>
+                            </td>
+                            <td className={`whitespace-nowrap p-2 text-muted-foreground ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "الكمية (وقت الجرد)" : "Quantity (at count)"}</span>
+                              <span>
+                                {row.bookQuantity.toLocaleString(locale)} <span className="text-xs">{row.baseUnit}</span>
+                              </span>
+                            </td>
+                            <td className={`whitespace-nowrap p-2 font-semibold ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "الرصيد الحالي" : "Current balance"}</span>
+                              <span>
+                                {row.liveQuantity.toLocaleString(locale)} <span className="text-xs text-muted-foreground">{row.baseUnit}</span>
+                              </span>
+                            </td>
+                            <td className={`whitespace-nowrap p-2 ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "سعر الوحدة" : "Unit price"}</span>
+                              <span>{row.unitPrice.toLocaleString(locale)}</span>
+                            </td>
+                            <td className={`whitespace-nowrap p-2 ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "تكلفة الوحدة الأساسية" : "Base unit cost"}</span>
+                              <span>{row.costPerBase.toLocaleString(locale, { maximumFractionDigits: 6 })}</span>
+                            </td>
+                            <td className={`whitespace-nowrap p-2 font-semibold ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "القيمة" : "Value"}</span>
+                              <span>{row.value.toLocaleString(locale, { maximumFractionDigits: 2 })}</span>
+                            </td>
+                            <td className={`p-2 ${stackedCell}`}>
+                              <span className={stackedLabel}>{isArabic ? "الكمية الفعلية" : "Counted"}</span>
                               <input
                                 type="number"
                                 min="0"
@@ -1160,24 +1192,28 @@ function Inventory({
                                 className="w-24 rounded-lg border bg-background p-1.5"
                               />
                             </td>
-                            <td className={`whitespace-nowrap p-2 font-semibold ${row.variance < 0 ? "text-red-600" : row.variance > 0 ? "text-emerald-600" : ""}`}>
-                              {row.variance.toLocaleString(locale)}
+                            <td className={`whitespace-nowrap p-2 font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 ${row.variance < 0 ? "text-red-600" : row.variance > 0 ? "text-emerald-600" : ""}`}>
+                              <span className={stackedLabel}>{isArabic ? "الفرق" : "Variance"}</span>
+                              <span>{row.variance.toLocaleString(locale)}</span>
                             </td>
                           </tr>
                         ))}
                         {stocktakeRows.rows.length === 0 && (
                           <tr>
-                            <td colSpan={8} className="p-4 text-center text-muted-foreground">
+                            <td colSpan={9} className="p-4 text-center text-muted-foreground">
                               {isArabic ? "لا توجد أصناف مطابقة." : "No matching items."}
                             </td>
                           </tr>
                         )}
                       </tbody>
-                      <tfoot className="bg-muted/40">
-                        <tr>
-                          <td colSpan={5} className="p-2 font-bold">{isArabic ? "إجمالي قيمة المخزون" : "Total stock value"}</td>
-                          <td className="whitespace-nowrap p-2 font-bold">{stocktakeRows.totalValue.toLocaleString(locale, { maximumFractionDigits: 2 })}</td>
-                          <td colSpan={2} />
+                      <tfoot className="bg-muted/40 max-sm:block">
+                        <tr className="max-sm:block">
+                          <td colSpan={6} className="p-2 font-bold max-sm:hidden">{isArabic ? "إجمالي قيمة المخزون الحالي" : "Total current stock value"}</td>
+                          <td className="whitespace-nowrap p-2 font-bold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-base">
+                            <span className={stackedLabel}>{isArabic ? "إجمالي قيمة المخزون الحالي" : "Total current stock value"}</span>
+                            <span>{stocktakeRows.totalValue.toLocaleString(locale, { maximumFractionDigits: 2 })}</span>
+                          </td>
+                          <td colSpan={2} className="max-sm:hidden" />
                         </tr>
                       </tfoot>
                     </table>
