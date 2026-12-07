@@ -1361,12 +1361,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
               <div className="flex items-center gap-2">
                 {selectedOrder.payment_status === "paid" && (
                   <button type="button" onClick={() => void printSelectedOrder("receipt")} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground">
-                    <Printer className="size-4" /> فاتورة ({printCounts.receipt})
+                    <Printer className="size-4" /> {printCounts.receipt > 0 ? `إعادة طباعة الفاتورة (${printCounts.receipt})` : "طباعة الفاتورة"}
                   </button>
                 )}
                 {!selectedOrder.deleted_at && selectedOrder.status === "pending" && ["sent", "accepted"].includes(selectedOrder.barista_status ?? "") && (
                   <button type="button" onClick={() => void printSelectedOrder("barista_ticket")} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold">
-                    <Printer className="size-4" /> تذكرة التحضير ({printCounts.barista_ticket})
+                    <Printer className="size-4" /> {printCounts.barista_ticket > 0 ? `إعادة طباعة التذكرة (${printCounts.barista_ticket})` : "طباعة تذكرة التحضير"}
                   </button>
                 )}
                 <button onClick={() => setSelectedOrder(null)} className="rounded-lg border px-3 py-2">إغلاق</button>

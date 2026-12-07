@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Ban, BellRing, Check, ChefHat, Clock3, RefreshCw, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { Ban, BellRing, Check, ChefHat, Clock3, Printer, RefreshCw, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -266,7 +266,7 @@ function Page() {
     setPrintFailures((current) => (current.length ? current.filter((entry) => entry.id !== orderId) : current));
   }
 
-  async function printBaristaTicket(order: BaristaOrder) {
+  async function printBaristaTicket(order: BaristaOrder, options?: { reprint?: boolean }) {
     const html = buildCafePrintHtml({
       kind: "barista_ticket",
       cafeName: tenantQuery.data?.name ?? "CAFE OS",
@@ -308,7 +308,9 @@ function Page() {
         console.warn("barista ticket: print request not recorded", error.message);
       } else if (Number(data ?? 0) !== 1) {
         noteBaristaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: Number(data ?? 0) });
-        return;
+        // A deliberate reprint by the barista prints even though another station
+        // already claimed the first ticket; the count is the audit trail only.
+        if (!options?.reprint) return;
       } else {
         noteBaristaPrint({ order: order.order_number, stage: "recorded" });
       }
@@ -508,6 +510,17 @@ function Page() {
             <Check className="size-5" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("جاهز", "Ready")}
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => {
+            printedOrders.current.delete(order.id);
+            void printBaristaTicket(order, { reprint: true });
+          }}
+          className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold"
+        >
+          <Printer className="size-4" /> {tr("إعادة طباعة التذكرة", "Reprint ticket")}
+        </button>
 
       </article>
     );
