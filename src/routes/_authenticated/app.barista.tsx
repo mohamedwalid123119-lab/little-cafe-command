@@ -42,6 +42,20 @@ type BaristaOrder = {
 
 type Branch = { id: string; name: string; is_main: boolean };
 
+// Support trail: a station that stops printing can be checked in the browser
+// console (window.__cafeosBaristaPrint) without attaching a debugger.
+function noteBaristaPrint(entry: Record<string, unknown>) {
+  try {
+    const target = window as unknown as { __cafeosBaristaPrint?: Array<Record<string, unknown>> };
+    const log = Array.isArray(target.__cafeosBaristaPrint) ? target.__cafeosBaristaPrint : [];
+    log.push({ at: new Date().toISOString(), ...entry });
+    if (log.length > 50) log.splice(0, log.length - 50);
+    target.__cafeosBaristaPrint = log;
+  } catch {
+    // Diagnostics only; never let logging break the print.
+  }
+}
+
 const AUTO_PRINT_KEY = "cafeos.baristaAutoPrint";
 const PRINTER_SETTINGS_PREFIX = "cafe-os-printer-settings-v1";
 
@@ -351,15 +365,22 @@ function Page() {
         _print_kind: "barista_ticket",
       });
       if (error) {
+        noteBaristaPrint({ order: order.order_number, stage: "record-failed", message: error.message });
         console.warn("barista ticket: print request not recorded", error.message);
       } else if (Number(data ?? 0) !== 1) {
+        noteBaristaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: Number(data ?? 0) });
         return;
+      } else {
+        noteBaristaPrint({ order: order.order_number, stage: "recorded" });
       }
     } catch (error) {
+      noteBaristaPrint({ order: order.order_number, stage: "record-failed", message: String(error) });
       console.warn("barista ticket: print request not recorded", error);
     }
 
-    if (!printCafeHtml(html, order.id)) {
+    const frame = printCafeHtml(html, order.id);
+    noteBaristaPrint({ order: order.order_number, stage: frame ? "printed" : "print-failed" });
+    if (!frame) {
       printedOrders.current.delete(order.id);
       toast.error(tr("تعذرت الطباعة التلقائية.", "Automatic printing failed."));
     }

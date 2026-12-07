@@ -184,7 +184,10 @@ export function printCafeHtml(html: string, orderId?: string): HTMLIFrameElement
   frameDocument.write(html);
   frameDocument.close();
   const run = () => {
-    frameWindow.addEventListener("afterprint", removeFrame, { once: true });
+    // Keep the frame for a few seconds after the browser reports the job done:
+    // the print dialog is a separate window, and a frame that vanishes the moment
+    // print() returns is impossible to inspect when a station stops printing.
+    frameWindow.addEventListener("afterprint", () => window.setTimeout(removeFrame, 5000), { once: true });
     try {
       frameWindow.focus();
       frameWindow.print();
