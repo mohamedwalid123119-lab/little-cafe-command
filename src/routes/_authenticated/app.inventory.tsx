@@ -349,6 +349,8 @@ function Inventory({
   const [direction, setDirection] = useState<"add" | "remove">("add");
   const [note, setNote] = useState("");
   const [stocktakeIngredientChoice, setStocktakeIngredientChoice] = useState("all");
+  const [stocktakeSearch, setStocktakeSearch] = useState("");
+  const [stocktakeSort, setStocktakeSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
   const [selectedStocktakeId, setSelectedStocktakeId] = useState("");
   const [message, setMessage] = useState("");
 
@@ -404,6 +406,44 @@ function Inventory({
           : "",
     };
   }, [units, form.purchase_unit, form.purchase_quantity, form.purchase_price, locale]);
+
+  const stocktakeRows = useMemo(() => {
+    const items = ((selectedStocktake?.items ?? []) as any[]).map((item) => {
+      const ingredient = ingredients.find((entry) => entry.id === item.ingredient_id);
+      const bookQuantity = Number(item.expected_quantity ?? 0);
+      const costPerBase = Number(ingredient?.cost_per_base_unit ?? 0);
+      return {
+        id: item.id as string,
+        name: (item.ingredient?.name ?? ingredient?.name ?? (isArabic ? "صنف" : "Ingredient")) as string,
+        purchaseUnit: ingredient ? unitName(ingredient.purchase_unit) : "—",
+        bookQuantity,
+        unitPrice: Number(ingredient?.purchase_price ?? 0),
+        costPerBase,
+        value: bookQuantity * costPerBase,
+        countedQuantity: Number(item.counted_quantity ?? 0),
+        variance: Number(item.variance ?? 0),
+        baseUnit: unitName(ingredient?.base_unit ?? item.ingredient?.base_unit ?? ""),
+      };
+    });
+
+    const term = stocktakeSearch.trim().toLowerCase();
+    const filtered = term ? items.filter((row) => row.name.toLowerCase().includes(term)) : items;
+    const sorted = [...filtered].sort((left, right) => {
+      const key = stocktakeSort.key as keyof typeof left;
+      const a = left[key];
+      const b = right[key];
+      const result = typeof a === "number" && typeof b === "number"
+        ? a - b
+        : String(a).localeCompare(String(b), "ar");
+      return stocktakeSort.dir === "asc" ? result : -result;
+    });
+
+    return {
+      rows: sorted,
+      totalValue: filtered.reduce((sum, row) => sum + row.value, 0),
+      totalItems: items.length,
+    };
+  }, [selectedStocktake, ingredients, stocktakeSearch, stocktakeSort, isArabic]);
 
   const invalidateInventory = async () => {
     await Promise.all([
@@ -1054,26 +1094,95 @@ function Inventory({
               )}
               {selectedStocktake && (
                 <div className="mt-4 space-y-3">
-                  {selectedStocktake.items.map((item: any) => (
-                    <div key={item.id} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_120px_120px] sm:items-center">
-                      <div>
-                        <strong>{item.ingredient?.name ?? (isArabic ? "صنف" : "Ingredient")}</strong>
-                        <p className="text-xs text-muted-foreground">{isArabic ? "الرصيد الدفتري:" : "System balance:"} {Number(item.expected_quantity).toLocaleString(locale)} {item.ingredient?.base_unit}</p>
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs text-muted-foreground">{isArabic ? "الكمية الفعلية" : "Counted quantity"}</label>
-                        <input type="number" min="0" step="0.001" defaultValue={item.counted_quantity} disabled={selectedStocktake.status !== "draft"} onBlur={(event) => {
-                          const value = Number(event.target.value);
-                          if (value !== Number(item.counted_quantity)) updateStocktakeCountMutation.mutate({ id: item.id, quantity: value });
-                        }} className="w-full rounded-lg border bg-background p-2" />
-                      </div>
-                      <div className="text-sm">
-                        <span className="text-muted-foreground">{isArabic ? "الفرق:" : "Variance:"} </span>
-                        <strong>{Number(item.variance).toLocaleString(locale)}</strong>
-                      </div>
-                    </div>
-                  ))}
-                  {selectedStocktake.status === "draft" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={stocktakeSearch}
+                      onChange={(event) => setStocktakeSearch(event.target.value)}
+                      placeholder={isArabic ? "ابحث باسم الصنف..." : "Search by ingredient..."}
+                      className="min-w-[200px] flex-1 rounded-lg border bg-background p-3 text-sm"
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {isArabic ? `${stocktakeRows.rows.length} من ${stocktakeRows.totalItems} صنف` : `${stocktakeRows.rows.length} of ${stocktakeRows.totalItems} items`}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-lg border">
+                    <table className="w-full min-w-[760px] text-sm">
+                      <thead className="bg-muted/60">
+                        <tr>
+                          {([
+                            ["name", isArabic ? "الصنف" : "Ingredient"],
+                            ["purchaseUnit", isArabic ? "وحدة الشراء" : "Purchase unit"],
+                            ["bookQuantity", isArabic ? "الكمية" : "Quantity"],
+                            ["unitPrice", isArabic ? "سعر الوحدة" : "Unit price"],
+                            ["costPerBase", isArabic ? "تكلفة الوحدة الأساسية" : "Base unit cost"],
+                            ["value", isArabic ? "القيمة" : "Value"],
+                            ["countedQuantity", isArabic ? "الكمية الفعلية" : "Counted"],
+                            ["variance", isArabic ? "الفرق" : "Variance"],
+                          ] as [string, string][]).map(([key, label]) => (
+                            <th key={key} className="whitespace-nowrap p-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setStocktakeSort((current) => ({ key, dir: current.key === key && current.dir === "asc" ? "desc" : "asc" }))}
+                                className="inline-flex items-center gap-1 font-bold"
+                              >
+                                {label}
+                                <span className="text-[10px] text-muted-foreground">
+                                  {stocktakeSort.key === key ? (stocktakeSort.dir === "asc" ? "▲" : "▼") : "↕"}
+                                </span>
+                              </button>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stocktakeRows.rows.map((row) => (
+                          <tr key={row.id} className="border-t">
+                            <td className="p-2 font-semibold">{row.name}</td>
+                            <td className="whitespace-nowrap p-2 text-muted-foreground">{row.purchaseUnit}</td>
+                            <td className="whitespace-nowrap p-2">
+                              {row.bookQuantity.toLocaleString(locale)} <span className="text-xs text-muted-foreground">{row.baseUnit}</span>
+                            </td>
+                            <td className="whitespace-nowrap p-2">{row.unitPrice.toLocaleString(locale)}</td>
+                            <td className="whitespace-nowrap p-2">{row.costPerBase.toLocaleString(locale, { maximumFractionDigits: 6 })}</td>
+                            <td className="whitespace-nowrap p-2 font-semibold">{row.value.toLocaleString(locale, { maximumFractionDigits: 2 })}</td>
+                            <td className="p-2">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.001"
+                                defaultValue={row.countedQuantity}
+                                disabled={selectedStocktake.status !== "draft"}
+                                onBlur={(event) => {
+                                  const value = Number(event.target.value);
+                                  if (value !== row.countedQuantity) updateStocktakeCountMutation.mutate({ id: row.id, quantity: value });
+                                }}
+                                className="w-24 rounded-lg border bg-background p-1.5"
+                              />
+                            </td>
+                            <td className={`whitespace-nowrap p-2 font-semibold ${row.variance < 0 ? "text-red-600" : row.variance > 0 ? "text-emerald-600" : ""}`}>
+                              {row.variance.toLocaleString(locale)}
+                            </td>
+                          </tr>
+                        ))}
+                        {stocktakeRows.rows.length === 0 && (
+                          <tr>
+                            <td colSpan={8} className="p-4 text-center text-muted-foreground">
+                              {isArabic ? "لا توجد أصناف مطابقة." : "No matching items."}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot className="bg-muted/40">
+                        <tr>
+                          <td colSpan={5} className="p-2 font-bold">{isArabic ? "إجمالي قيمة المخزون" : "Total stock value"}</td>
+                          <td className="whitespace-nowrap p-2 font-bold">{stocktakeRows.totalValue.toLocaleString(locale, { maximumFractionDigits: 2 })}</td>
+                          <td colSpan={2} />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                                    {selectedStocktake.status === "draft" && (
                     <button type="button" disabled={submitStocktakeMutation.isPending} onClick={() => submitStocktakeMutation.mutate()} className="w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
                       {isArabic ? "إرسال الجرد للاعتماد" : "Submit Stocktake for Approval"}
                     </button>
