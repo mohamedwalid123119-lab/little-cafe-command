@@ -99,6 +99,8 @@ const categories = {
     threshold: "حد التنبيه",
     unitCost: "تكلفة وحدة الأساس",
     costMismatch: "تنبيه: تكلفة الشراء الفعلية تختلف عن المرجع بأكثر من 20%.",
+    costFromInvoices: "محسوبة من فواتير الشراء المستلمة.",
+    referenceIgnored: "الخامة لها فواتير شراء مستلمة، فالتكلفة تأتي من الفواتير وليس من سعر المرجع. تعديل السعر أو الكمية هنا لا يغيّر التكلفة المستخدمة في الريسيبية.",
     status: "الحالة",
     actions: "الإجراءات",
     packagingShort: "تعبئة وتغليف",
@@ -185,6 +187,8 @@ const categories = {
     threshold: "Alert Level",
     unitCost: "Base Unit Cost",
     costMismatch: "Warning: actual purchase cost differs from the reference by more than 20%.",
+    costFromInvoices: "Calculated from received purchase invoices.",
+    referenceIgnored: "This ingredient has received purchase invoices, so its cost comes from those invoices and not from the reference price. Changing the price or quantity here does not change the cost used in recipes.",
     status: "Status",
     actions: "Actions",
     packagingShort: "Packaging",
@@ -948,6 +952,14 @@ function Inventory({
                         onChange={(event) => setForm({ ...form, purchase_price: event.target.value })}
                         className={inputClass}
                       />
+                      {Boolean(
+                        (ingredients.find((item) => item.id === editingIngredient) as any)
+                          ?.has_received_purchase,
+                      ) && (
+                        <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                          {t.referenceIgnored}
+                        </p>
+                      )}
                     </div>
 
                     <div className="rounded-lg bg-muted/50 p-3 text-sm sm:col-span-2">
@@ -1380,6 +1392,11 @@ function Inventory({
                                 {actualCost.toLocaleString(locale, {
                                   maximumFractionDigits: 8,
                                 })}
+                                {Boolean((ingredient as any).has_received_purchase) && (
+                                  <span className="mt-1 block text-xs text-muted-foreground">
+                                    {t.costFromInvoices}
+                                  </span>
+                                )}
                                 {costMismatch && (
                                   <span className="mt-1 block text-xs font-medium text-amber-700">
                                     {t.costMismatch}
