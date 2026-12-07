@@ -15,6 +15,7 @@ type BaristaOrder = {
   order_number: number;
   tenant_id: string;
   branch_id: string;
+  cash_session_id?: string | null;
   order_type: string;
   status: string;
   payment_status: string | null;
@@ -88,7 +89,7 @@ function Page() {
       let query = (supabase as any)
         .from("orders")
         .select(`
-          id, order_number, tenant_id, branch_id, order_type, status,
+          id, order_number, tenant_id, branch_id, cash_session_id, order_type, status,
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
           order_items(id, product_name, quantity, notes)
@@ -108,6 +109,29 @@ function Page() {
   });
 
   const orders = ordersQuery.data ?? [];
+
+  // An order stays in this queue until it is paid or voided, even if its shift
+  // has closed, so the barista is told when nobody can collect it at the till.
+  const sessionsQuery = useQuery({
+    queryKey: ["barista-cash-sessions", tenantId, activeBranchId],
+    enabled: Boolean(tenantId && canUseStation),
+    refetchInterval: 30000,
+    queryFn: async () => {
+      let query = (supabase as any)
+        .from("cash_sessions")
+        .select("id, status")
+        .eq("tenant_id", tenantId);
+      if (activeBranchId) query = query.eq("branch_id", activeBranchId);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []) as { id: string; status: string }[];
+    },
+  });
+
+  const closedSessionIds = useMemo(
+    () => new Set((sessionsQuery.data ?? []).filter((session) => session.status !== "open").map((session) => session.id)),
+    [sessionsQuery.data],
+  );
   const newOrders = useMemo(() => orders.filter((order) => order.barista_status === "sent"), [orders]);
   const preparingOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "preparing"), [orders]);
   const readyOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "ready"), [orders]);
@@ -279,6 +303,9 @@ function Page() {
               <span className="text-lg font-black">{tr("طلب", "Order")} #{order.order_number}</span>
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold">{orderTypeLabel(order)}</span>
               {order.payment_status === "paid" && <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("مدفوع", "Paid")}</span>}
+              {order.payment_status !== "paid" && order.cash_session_id && closedSessionIds.has(order.cash_session_id) && (
+                <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tr("وردية مقفولة · غير محصّلة", "Shift closed · unpaid")}</span>
+              )}
               {ready
                 ? <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{order.payment_status === "paid" ? tr("مدفوع وجاهز", "Paid and ready") : tr("جاهز للتحصيل", "Ready for collection")}</span>
                 : accepted
