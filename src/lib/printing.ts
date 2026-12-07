@@ -150,31 +150,55 @@ ${totals}
 
 /**
  * Print a document built by buildCafePrintHtml without opening a popup.
- * A hidden iframe is used because window.open() from a non-user event (such as
+ * A print frame is used because window.open() from a non-user event (such as
  * an order arriving while the station is idle) is blocked by the browser.
+ *
+ * The frame is parked off-screen with a real size instead of being hidden or
+ * collapsed: Chrome can print a blank page for a display:none or 0x0 frame, and
+ * it must stay in the document until the print job has been handed off, so it
+ * is only removed on afterprint (or a minute later if the browser never fires
+ * it). data-print-* attributes record what happened, for support.
  */
-export function printCafeHtml(html: string): void {
+export function printCafeHtml(html: string, orderId?: string): HTMLIFrameElement | null {
   const frame = document.createElement("iframe");
+  frame.id = "cafeos-print-frame";
   frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  frame.setAttribute("title", "CAFE OS print frame");
+  if (orderId) frame.setAttribute("data-print-order", orderId);
+  frame.style.cssText =
+    "position:fixed;left:-10000px;top:0;width:380px;height:600px;border:0;background:#fff;pointer-events:none";
   document.body.appendChild(frame);
   const frameWindow = frame.contentWindow;
   const frameDocument = frameWindow?.document;
   if (!frameWindow || !frameDocument) {
     frame.remove();
-    return;
+    return null;
   }
+  let removed = false;
+  const removeFrame = () => {
+    if (removed) return;
+    removed = true;
+    frame.remove();
+  };
   frameDocument.open();
   frameDocument.write(html);
   frameDocument.close();
   const run = () => {
+    frameWindow.addEventListener("afterprint", removeFrame, { once: true });
     try {
       frameWindow.focus();
       frameWindow.print();
+      frame.setAttribute("data-print-called", "1");
+    } catch (error) {
+      frame.setAttribute("data-print-error", error instanceof Error ? error.message : String(error));
+      removeFrame();
     } finally {
-      window.setTimeout(() => frame.remove(), 1500);
+      window.setTimeout(removeFrame, 60000);
+      // Hand the keyboard back to the page the staff member is working in.
+      window.setTimeout(() => { try { window.focus(); } catch { /* ignore */ } }, 0);
     }
   };
   if (frameDocument.readyState === "complete") window.setTimeout(run, 150);
   else frame.addEventListener("load", () => window.setTimeout(run, 150), { once: true });
+  return frame;
 }

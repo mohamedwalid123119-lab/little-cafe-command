@@ -42,6 +42,67 @@ type BaristaOrder = {
 
 type Branch = { id: string; name: string; is_main: boolean };
 
+const AUTO_PRINT_KEY = "cafeos.baristaAutoPrint";
+const PRINTER_SETTINGS_PREFIX = "cafe-os-printer-settings-v1";
+
+// The station switch is the setting the print path reads. When nobody has set it
+// on this browser yet, the barista printer configured in the settings screen
+// decides, so the two screens never contradict each other.
+function storedAutoPrintChoice(): boolean | null {
+  try {
+    const value = window.localStorage.getItem(AUTO_PRINT_KEY);
+    if (value === "on") return true;
+    if (value === "off") return false;
+  } catch {
+    // A locked-down browser keeps the in-memory choice for this session only.
+  }
+  return null;
+}
+
+function baristaPrinters(tenantId: string): Array<{ role?: string; enabled?: boolean; autoBarista?: boolean }> {
+  if (!tenantId) return [];
+  try {
+    const raw = window.localStorage.getItem(`${PRINTER_SETTINGS_PREFIX}:${tenantId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((printer) =>
+      printer && (printer.role === "barista" || printer.role === "all") && printer.enabled !== false,
+    );
+  } catch {
+    return [];
+  }
+}
+
+function readAutoPrintChoice(tenantId: string): boolean {
+  const stored = storedAutoPrintChoice();
+  if (stored !== null) return stored;
+  const printers = baristaPrinters(tenantId);
+  if (printers.length > 0) return printers.some((printer) => printer.autoBarista !== false);
+  return true;
+}
+
+// Keep the printer settings screen in step with the station switch, so turning
+// automatic tickets off at the station does not leave «تذكرة عند إرسال الطلب»
+// ticked on a barista printer.
+function syncBaristaPrinterFlag(tenantId: string, enabled: boolean) {
+  const printers = baristaPrinters(tenantId);
+  if (printers.length === 0) return;
+  try {
+    const key = `${PRINTER_SETTINGS_PREFIX}:${tenantId}`;
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return;
+    const next = parsed.map((printer) =>
+      printer && (printer.role === "barista" || printer.role === "all")
+        ? { ...printer, autoBarista: enabled }
+        : printer,
+    );
+    window.localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // Settings stay unchanged when storage is unavailable.
+  }
+}
+
 export const Route = createFileRoute("/_authenticated/app/barista")({
   head: () => ({ meta: [{ title: "Barista Station — CAFE OS" }] }),
   component: Page,
@@ -64,13 +125,7 @@ function Page() {
   const printedOrders = useRef<Set<string>>(new Set());
   const seenOrders = useRef<Set<string>>(new Set());
   const autoPrintInitialized = useRef(false);
-  const [autoPrint, setAutoPrint] = useState(() => {
-    try {
-      return window.localStorage.getItem("cafeos.baristaAutoPrint") !== "off";
-    } catch {
-      return true;
-    }
-  });
+  const [autoPrint, setAutoPrint] = useState(() => readAutoPrintChoice(""));
 
   const tenantId = membership?.tenant_id ?? "";
   const role = membership?.role ?? "";
@@ -240,53 +295,73 @@ function Page() {
     setAutoPrint((current) => {
       const next = !current;
       try {
-        window.localStorage.setItem("cafeos.baristaAutoPrint", next ? "on" : "off");
+        window.localStorage.setItem(AUTO_PRINT_KEY, next ? "on" : "off");
       } catch {
         // A locked-down browser still keeps the in-memory choice for this session.
       }
+      syncBaristaPrinterFlag(tenantId, next);
       return next;
     });
   }
 
+  // The tenant is only known after the membership query resolves, and the printer
+  // settings are stored per tenant, so settle the switch once it arrives.
+  const autoPrintSettled = useRef(false);
+  useEffect(() => {
+    if (autoPrintSettled.current || !tenantId) return;
+    autoPrintSettled.current = true;
+    if (storedAutoPrintChoice() !== null) return;
+    setAutoPrint(readAutoPrintChoice(tenantId));
+  }, [tenantId]);
+
   async function printBaristaTicket(order: BaristaOrder) {
+    const html = buildCafePrintHtml({
+      kind: "barista_ticket",
+      cafeName: tenantQuery.data?.name ?? "CAFE OS",
+      currency: tenantQuery.data?.currency ?? "EGP",
+      language: ar ? "ar" : "en",
+      order: {
+        orderNumber: order.order_number,
+        orderType: order.order_type,
+        tableLabel: order.table_label,
+        createdAt: order.created_at,
+        notes: order.notes,
+        subtotal: Number(order.subtotal ?? 0),
+        discount: Number(order.discount ?? 0),
+        tax: Number(order.tax ?? 0),
+        total: Number(order.total ?? 0),
+        paymentMethod: order.payment_method ?? null,
+        items: (order.order_items ?? []).map((item) => ({
+          name: item.product_name,
+          quantity: Number(item.quantity),
+          unitPrice: 0,
+          lineTotal: 0,
+          notes: item.notes ?? null,
+        })),
+      },
+    });
+
+    // record_order_print writes the print request to order_events and returns how
+    // many times this order has asked for a barista ticket, so a second station
+    // stays quiet. It is the audit trail, not a gate: a refused or failed call
+    // must never swallow the ticket the barista needs, so the ticket prints anyway.
     try {
-      // record_order_print writes the print request to order_events and returns
-      // how many times this order has asked for a barista ticket. Anything above
-      // one means another station already claimed it, so we stay silent.
       const { data, error } = await (supabase as any).rpc("record_order_print", {
         _order: order.id,
         _print_kind: "barista_ticket",
       });
-      if (error) throw error;
-      if (Number(data ?? 0) !== 1) return;
-      printCafeHtml(buildCafePrintHtml({
-        kind: "barista_ticket",
-        cafeName: tenantQuery.data?.name ?? "CAFE OS",
-        currency: tenantQuery.data?.currency ?? "EGP",
-        language: ar ? "ar" : "en",
-        order: {
-          orderNumber: order.order_number,
-          orderType: order.order_type,
-          tableLabel: order.table_label,
-          createdAt: order.created_at,
-          notes: order.notes,
-          subtotal: Number(order.subtotal ?? 0),
-          discount: Number(order.discount ?? 0),
-          tax: Number(order.tax ?? 0),
-          total: Number(order.total ?? 0),
-          paymentMethod: order.payment_method ?? null,
-          items: (order.order_items ?? []).map((item) => ({
-            name: item.product_name,
-            quantity: Number(item.quantity),
-            unitPrice: 0,
-            lineTotal: 0,
-            notes: item.notes ?? null,
-          })),
-        },
-      }));
+      if (error) {
+        console.warn("barista ticket: print request not recorded", error.message);
+      } else if (Number(data ?? 0) !== 1) {
+        return;
+      }
     } catch (error) {
+      console.warn("barista ticket: print request not recorded", error);
+    }
+
+    if (!printCafeHtml(html, order.id)) {
       printedOrders.current.delete(order.id);
-      toast.error(error instanceof Error ? error.message : tr("تعذرت الطباعة التلقائية.", "Automatic printing failed."));
+      toast.error(tr("تعذرت الطباعة التلقائية.", "Automatic printing failed."));
     }
   }
 
