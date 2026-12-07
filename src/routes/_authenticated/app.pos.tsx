@@ -98,7 +98,12 @@ function Page() {
 
   return (
     <ModulePage module="pos" wide>
-      <Cashier tenantId={membership.tenant_id} preferredBranch={membership.branch_id} canCollect={membership.role !== "captain"} />
+      <Cashier
+        tenantId={membership.tenant_id}
+        preferredBranch={membership.branch_id}
+        canCollect={membership.role !== "captain"}
+        canOpenShift={membership.role !== "captain"}
+      />
     </ModulePage>
   );
 }
@@ -122,7 +127,7 @@ type ClosedShiftSummary = {
   deposits: number;
 };
 
-function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; preferredBranch: string | null; canCollect: boolean }) {
+function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tenantId: string; preferredBranch: string | null; canCollect: boolean; canOpenShift: boolean }) {
   const { user } = Route.useRouteContext();
   const { language } = useAppPreferences();
   const queryClient = useQueryClient();
@@ -814,7 +819,14 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
         </div>
       </header>
 
-      {!sessionLoading && !session && (
+      {!sessionLoading && !session && !canOpenShift && (
+        <section className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+          <h3 className="font-black text-foreground">لا توجد وردية مفتوحة</h3>
+          <p className="mt-1">فتح الوردية وتسجيل رصيد الخزنة من مهام الكاشير أو المدير. الكابتن يفتح الطلبات ويخدم الطاولات، ولا يفتح وردية ولا يحصّل نقدية.</p>
+        </section>
+      )}
+
+      {!sessionLoading && !session && canOpenShift && (
         <section className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
           <h3 className="font-black">فتح وردية جديدة</h3>
           <p className="mt-1">سجّل المبلغ النقدي الموجود في درج الكاشير عند بداية الوردية.</p>
