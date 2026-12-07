@@ -6,7 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
-import { todayIn } from "@/lib/dashboard";
+import { presetRange, todayIn } from "@/lib/dashboard";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/app/reports")({
@@ -119,7 +119,10 @@ function Reports({
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
 
   const [branch, setBranch] = useState(preferredBranch ?? "all");
-  const [from, setFrom] = useState(() => todayIn(tenant.timezone || "Africa/Cairo"));
+  // The dashboard opens on the last 7 days, so this page does too. Opening on
+  // "today" made the two screens disagree about the same thing: the dashboard
+  // showed a week of profit while this page showed zero for one empty day.
+  const [from, setFrom] = useState(() => presetRange("7d", todayIn(tenant.timezone || "Africa/Cairo")).from);
   const [to, setTo] = useState(() => todayIn(tenant.timezone || "Africa/Cairo"));
 
   const reportQuery = useQuery({
