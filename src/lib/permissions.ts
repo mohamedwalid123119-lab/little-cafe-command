@@ -68,3 +68,13 @@ export function isFeatureEnabled(features: PlanFeatureSet, feature: string): boo
   if (features && typeof features === "object") return features[feature] !== false;
   return true;
 }
+
+/** Who may change inventory: add ingredients, record movements, take stock, waste, receiving. */
+export function canEditInventory(role: TenantRole) {
+  return role === "owner" || role === "manager" || role === "inventory_manager";
+}
+
+/** Cost, margin and expense visibility. Cashiers and baristas get sales-only reporting. */
+export function canSeeCosts(m: { role: TenantRole; modules: string[] | null }) {
+  return hasModule(m, "cost");
+}

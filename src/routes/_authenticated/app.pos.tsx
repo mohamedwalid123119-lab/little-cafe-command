@@ -102,6 +102,7 @@ function Page() {
 }
 
 function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; preferredBranch: string | null; canCollect: boolean }) {
+  const { user } = Route.useRouteContext();
   const { language } = useAppPreferences();
   const queryClient = useQueryClient();
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
@@ -139,6 +140,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
   const [received, setReceived] = useState("");
   const [openingBalance, setOpeningBalance] = useState("0");
   const [closingBalance, setClosingBalance] = useState("");
+  const [closingNote, setClosingNote] = useState("");
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -375,6 +377,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
       setMessage("تم إرسال الطلب للباريستا بنجاح.");
       setCart([]);
       setDiscount("0");
+      setOrderType("dine_in");
       setTableLabel("");
       setNotes("");
       setReceived("");
@@ -409,6 +412,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
       setEditingOrderId(null);
       setCart([]);
       setDiscount("0");
+      setOrderType("dine_in");
       setTableLabel("");
       setNotes("");
         setScreen("operations");
@@ -426,6 +430,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
         branch_id: branchId,
         opening_balance: amount,
         status: "open",
+        opened_by: user.id,
       });
       if (error) throw error;
     },
@@ -444,15 +449,36 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
       if (!Number.isFinite(amount) || amount < 0 || closingBalance.trim() === "") {
         throw new Error("أدخل رصيد الإغلاق الفعلي بشكل صحيح.");
       }
-      const { error } = await supabase.from("cash_sessions").update({
+      const expected = Number((session as any).expected_balance ?? (session as any).opening_balance);
+      const variance = Math.round((amount - expected) * 100) / 100;
+      const reason = closingNote.trim();
+      if (variance !== 0 && reason.length < 3) {
+        throw new Error(
+          `فرق الخزنة ${variance > 0 ? "زيادة" : "عجز"} ${Math.abs(variance).toFixed(2)} عن المتوقع (${expected.toFixed(2)}). اكتب سبب الفرق قبل إغلاق الوردية.`
+        );
+      }
+      const patch: { status: string; closing_balance: number; closed_by: string; notes?: string } = {
         status: "closed",
         closing_balance: amount,
-      }).eq("id", session.id).eq("status", "open");
+        closed_by: user.id,
+      };
+      if (variance !== 0) patch.notes = `فرق الخزنة: ${variance.toFixed(2)} — ${reason}`;
+      const { error } = await supabase
+        .from("cash_sessions")
+        .update(patch)
+        .eq("id", session.id)
+        .eq("status", "open");
       if (error) throw error;
+      return variance;
     },
-    onSuccess: async () => {
-      setMessage("تم إغلاق الوردية وحفظ رصيد الخزنة.");
+    onSuccess: async (variance: number) => {
+      setMessage(
+        variance === 0
+          ? "تم إغلاق الوردية وحفظ رصيد الخزنة."
+          : `تم إغلاق الوردية. فرق الخزنة ${variance > 0 ? "+" : ""}${variance.toFixed(2)} ${tenant.currency} وتم تسجيل السبب.`
+      );
       setClosingBalance("");
+      setClosingNote("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
@@ -750,9 +776,9 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-black">الوردية الحالية والخزنة</h3>
-              <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(Number(session.opening_balance), tenant.currency)}</p>
+              <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(Number((session as any).opening_balance), tenant.currency)}</p>
               <p className="text-xs text-muted-foreground">الرصيد المتوقع يتحدث تلقائيًا من رصيد الفتح ومبيعات الكاش والإيداعات والسحوبات.</p>
-              <p className="mt-2 text-lg font-black text-primary">الخزنة المتوقعة: {money(Number(session.expected_balance ?? session.opening_balance), tenant.currency)}</p>
+              <p className="mt-2 text-lg font-black text-primary">الخزنة المتوقعة: {money(Number((session as any).expected_balance ?? (session as any).opening_balance), tenant.currency)}</p>
             </div>
             <span className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">مفتوحة</span>
           </div>
@@ -760,6 +786,27 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
             <label className="min-w-44 flex-1 text-sm font-semibold">النقد الفعلي عند الإغلاق بالجنيه
               <input type="number" min="0" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} placeholder="أدخل المبلغ بعد العد" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
             </label>
+            {closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && (() => {
+              const expected = Number((session as any).expected_balance ?? (session as any).opening_balance);
+              const variance = Math.round((Number(closingBalance) - expected) * 100) / 100;
+              if (variance === 0) {
+                return (
+                  <p className="w-full rounded-lg bg-emerald-50 p-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                    الخزنة مطابقة للمتوقع ({money(expected, tenant.currency)}).
+                  </p>
+                );
+              }
+              return (
+                <p className={`w-full rounded-lg p-2 text-sm font-semibold ${variance < 0 ? "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200" : "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200"}`}>
+                  {variance < 0 ? "عجز" : "زيادة"} {money(Math.abs(variance), tenant.currency)} عن المتوقع ({money(expected, tenant.currency)}). لازم تكتب السبب قبل الإغلاق.
+                </p>
+              );
+            })()}
+            {closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && Math.round((Number(closingBalance) - Number((session as any).expected_balance ?? (session as any).opening_balance)) * 100) / 100 !== 0 && (
+              <label className="min-w-56 flex-1 text-sm font-semibold">سبب الفرق (إلزامي)
+                <input value={closingNote} onChange={(e) => setClosingNote(e.target.value)} maxLength={200} placeholder="مثال: فكة ناقصة أو سحب غير مسجل" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
+              </label>
+            )}
             <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
@@ -1020,7 +1067,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
               <h3 className="text-xl font-black">{editingOrderId ? "تعديل طلب قائم" : "عملية بيع جديدة"}</h3>
               <p className="text-sm text-muted-foreground">{editingOrderId ? "عدّل الأصناف والكميات والخصم والطاولة ثم أعد الإرسال للباريستا" : "اختر المنتجات وأضفها إلى الفاتورة"}</p>
             </div>
-            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setBaristaNote(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
+            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
           <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3 xl:grid-cols-[210px_minmax(400px,1.8fr)_minmax(260px,0.9fr)] xl:gap-4">
