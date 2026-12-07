@@ -169,6 +169,29 @@ function Dashboard({
   const data = result.data;
   const currency = tenant.currency || "EGP";
 
+  // dashboard_overview refuses to return profit while any sold item has no cost,
+  // which used to leave مجمل الربح as «غير متاح» while التقارير showed a labelled
+  // estimate. Ask the same report for the same range and show its number with the
+  // same caveat, instead of refusing to show a figure at all.
+  const profitReport = useQuery({
+    queryKey: ["detailed-profit-report", tenantId, branch, range.from, range.to],
+    enabled: Boolean(tenantId && range.from && range.to),
+    staleTime: 30000,
+    queryFn: async () => {
+      const { data: report, error } = await (supabase as any).rpc("detailed_profit_report", {
+        _tenant: tenantId,
+        _branch: branch === "all" ? null : branch,
+        _from: range.from,
+        _to: range.to,
+        _cash_session: null,
+      });
+      if (error) throw error;
+      return report as unknown as ProfitReport;
+    },
+  });
+
+  const profitEstimate = estimateProfit(profitReport.data, data?.current.expenses);
+
   function money(value: number | null | undefined) {
     if (value === null || value === undefined || !Number.isFinite(value)) {
       return tr(isArabic, "غير متاح", "Unavailable");
@@ -314,7 +337,7 @@ function Dashboard({
       {data && (
         <>
           {section === "overview" && (
-            <Overview data={data} money={money} num={num} isArabic={isArabic} />
+            <Overview data={data} money={money} num={num} isArabic={isArabic} estimate={profitEstimate} />
           )}
           {section === "sales" && (
             <Sales data={data} money={money} num={num} isArabic={isArabic} />
@@ -376,6 +399,41 @@ function Metric({
   );
 }
 
+type ProfitReport = {
+  sales: { net_sales: number };
+  costs: {
+    fifo_cogs: number;
+    uncosted_items: number;
+    uncovered_orders: number;
+    cost_complete: boolean;
+  };
+  profit: { gross_profit: number | null; net_profit: number | null };
+};
+
+type ProfitEstimate = {
+  gross: number | null;
+  net: number | null;
+  uncostedItems: number;
+  uncoveredOrders: number;
+};
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** The report's own partial figure, so the dashboard and التقارير never disagree. */
+function estimateProfit(report: ProfitReport | undefined, expenses: number | null | undefined): ProfitEstimate {
+  if (!report) return { gross: null, net: null, uncostedItems: 0, uncoveredOrders: 0 };
+  const netSales = Number(report.sales?.net_sales ?? 0);
+  const fifoCogs = Number(report.costs?.fifo_cogs ?? 0);
+  const gross = report.profit?.gross_profit ?? round2(netSales - fifoCogs);
+  const net = report.profit?.net_profit ?? round2(gross - Number(expenses ?? 0));
+  return {
+    gross,
+    net,
+    uncostedItems: Number(report.costs?.uncosted_items ?? 0),
+    uncoveredOrders: Number(report.costs?.uncovered_orders ?? 0),
+  };
+}
+
 type DashboardProps = {
   data: DashboardData;
   money: (v: number | null | undefined) => string;
@@ -383,16 +441,26 @@ type DashboardProps = {
   isArabic: boolean;
 };
 
-function Overview({ data, money, num, isArabic }: DashboardProps) {
+function Overview({ data, money, num, isArabic, estimate }: DashboardProps & { estimate: ProfitEstimate }) {
   const change = pctChange(data.current.net_profit, data.previous.net_profit);
+  const grossIsEstimated = data.current.gross_profit == null && estimate.gross != null;
+  const netIsEstimated = data.current.net_profit == null && estimate.net != null;
+  const grossValue = grossIsEstimated ? estimate.gross : data.current.gross_profit;
+  const netValue = netIsEstimated ? estimate.net : data.current.net_profit;
+  const excluded = estimate.uncostedItems + estimate.uncoveredOrders;
+  const estimateHint = tr(
+    isArabic,
+    `تقديري — ${num(excluded)} صنف بدون تكلفة مستبعد`,
+    `Estimated — ${num(excluded)} items without a cost are excluded`,
+  );
 
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Metric title={tr(isArabic, "إجمالي المبيعات", "Total Sales")} value={money(data.current.sales)} hint={`${num(data.current.orders)} ${tr(isArabic, "طلب", "orders")}`} />
         <Metric title={tr(isArabic, "صافي المبيعات", "Net Sales")} value={money(data.current.net_sales)} hint={tr(isArabic, "بعد الضريبة والخصومات", "After tax and discounts")} />
-        <Metric title={tr(isArabic, "مجمل الربح", "Gross Profit")} value={money(data.current.gross_profit)} hint={tr(isArabic, "بعد تكلفة المنتجات", "After product costs")} />
-        <Metric title={tr(isArabic, "صافي الربح", "Net Profit")} value={money(data.current.net_profit)} hint={tr(isArabic, "بعد المصروفات", "After expenses")} />
+        <Metric title={tr(isArabic, grossIsEstimated ? "مجمل الربح (تقديري)" : "مجمل الربح", grossIsEstimated ? "Gross Profit (estimated)" : "Gross Profit")} value={money(grossValue)} hint={grossIsEstimated ? estimateHint : tr(isArabic, "بعد تكلفة المنتجات", "After product costs")} />
+        <Metric title={tr(isArabic, netIsEstimated ? "صافي الربح (تقديري)" : "صافي الربح", netIsEstimated ? "Net Profit (estimated)" : "Net Profit")} value={money(netValue)} hint={netIsEstimated ? estimateHint : tr(isArabic, "بعد المصروفات", "After expenses")} />
         <Metric title={tr(isArabic, "المصروفات", "Expenses")} value={money(data.current.expenses)} />
         <Metric title={tr(isArabic, "متوسط الفاتورة", "Average Ticket")} value={money(data.current.avg_ticket)} />
       </div>
