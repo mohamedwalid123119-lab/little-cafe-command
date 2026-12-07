@@ -62,6 +62,7 @@ type OrderRow = {
   tax?: number;
   payment_method: string | null;
   created_at: string;
+  created_by?: string | null;
   table_label?: string | null;
   notes?: string | null;
   barista_status?: string | null;
@@ -135,7 +136,23 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
   const { data: catalog } = useSuspenseQuery(q.posCatalog(tenantId));
   const { data: members = [] } = useQuery({ ...q.members(tenantId), enabled: Boolean(tenantId) });
-  const actorNames = useMemo(() => new Map((members as any[]).map((member) => [member.user_id, member.profile?.full_name?.trim() || member.profile?.phone || "مستخدم غير معروف"])), [members]);
+  // Attribution has to survive a member who never filled in a profile: the role
+  // is still the truth about who could have done it, and «مستخدم غير معروف» told
+  // the owner nothing.
+  const roleLabels: Record<string, string> = {
+    owner: "المالك", manager: "المدير", cashier: "الكاشير", barista: "الباريستا", captain: "الكابتن",
+  };
+  const actorNames = useMemo(
+    () => new Map((members as any[]).map((member) => [
+      member.user_id,
+      member.profile?.full_name?.trim()
+        || member.profile?.phone
+        || roleLabels[member.role as string]
+        || "مستخدم غير معروف",
+    ])),
+    [members],
+  );
+  const actorName = (userId?: string | null) => (userId ? actorNames.get(userId) ?? "مستخدم غير معروف" : "النظام");
 
   const [branchId, setBranchId] = useState(
     preferredBranch ?? branches.find((b) => b.is_main)?.id ?? branches[0]?.id ?? "",
@@ -215,7 +232,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
         .from("orders")
         .select(`
           id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
-          subtotal, discount, tax, total, payment_method, created_at, table_label,
+          subtotal, discount, tax, total, payment_method, created_at, table_label, created_by,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
@@ -239,7 +256,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
           id, tenant_id, branch_id, order_number, order_type, status, order_source,
           online_order_status, online_order_cancel_reason, online_order_cancelled_at,
           payment_status, subtotal, discount, tax, total, payment_method, created_at,
-          table_label, deleted_at, notes, barista_status, barista_preparation_status,
+          table_label, created_by, deleted_at, notes, barista_status, barista_preparation_status,
           barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
@@ -696,6 +713,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     },
     onSuccess: async (count) => {
       setMessage("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
+      // Do not leave the previous method selected: the next table must be a
+      // deliberate choice, not a carry-over.
+      setTablePaymentMethod("cash");
       await refreshData();
     },
     onError: (error) => {
@@ -1105,6 +1125,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                     <div>
                       <h4 className="text-lg font-black">طاولة {group.tableLabel}</h4>
                       <p className="mt-1 text-xs text-muted-foreground">{group.orders.length} فواتير مفتوحة · إجمالي الطاولة</p>
+                      <p className="mt-1 text-xs text-muted-foreground">فتحها: {actorName(groupOrders[0]?.created_by)} · {groupOrders[0] ? time(groupOrders[0].created_at) : ""}</p>
                     </div>
                     <p className="text-xl font-black text-primary">{money(group.total, tenant.currency)}</p>
                   </div>
@@ -1113,7 +1134,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                       <button key={order.id} onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
                         <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
                         <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
-                        <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)}</span>
+                        <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
                       </button>
                     ))}
                   </div>
@@ -1431,7 +1452,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                           {String(event.details.old_quantity ?? "")} ← {String(event.details.new_quantity ?? "")} · {String(event.details.new_product_name ?? event.details.old_product_name ?? "")}
                         </p>
                       )}
-                      <p className="mt-1 text-[11px] text-muted-foreground">المنفذ: {event.actor_id ? actorNames.get(event.actor_id) ?? "مستخدم غير معروف" : "النظام"}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">المنفذ: {actorName(event.actor_id)}</p>
                     </div>
                   ))}
                 </div>
