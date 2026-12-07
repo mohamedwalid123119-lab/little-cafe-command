@@ -305,12 +305,12 @@ export function TicketPrintSettings({
         <span className="text-sm text-muted-foreground">
           {tr("معاينة التذكرة", "Ticket preview")}
         </span>
-        <div className="mt-1 max-h-[520px] overflow-auto rounded-lg border bg-muted/30 p-3">
+        <div className="mt-1 max-h-[600px] overflow-auto rounded-lg border bg-muted/30 p-3">
           <iframe
             title={tr("معاينة تذكرة التحضير", "Preparation ticket preview")}
             srcDoc={previewHtml}
             className="mx-auto block w-[320px] rounded bg-white shadow-sm"
-            style={{ height: 470 }}
+            style={{ height: 560 }}
           />
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
