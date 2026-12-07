@@ -16,10 +16,21 @@ begin
     'public.dashboard_overview(uuid,uuid,date,date)'::regprocedure
   );
 
-  v_old := '           (o.created_at at time zone v_tz) as local_at';
-  v_new := '           (coalesce(cs.opened_at, o.created_at) at time zone v_tz) as local_at';
+  -- Keep the sales-hour chart on the actual order time; only daily attribution follows shift opening.
+  v_old := '           (o.created_at at time zone v_tz) as local_at,';
+  v_new := '           (o.created_at at time zone v_tz) as local_at,
+           (coalesce(cs.opened_at, o.created_at) at time zone v_tz)::date as reporting_day,';
   if position(v_old in v_def) = 0 then
     raise exception 'dashboard_overview: expected local_at expression not found; migration stopped';
+  end if;
+  v_def := replace(v_def, v_old, v_new);
+
+  v_old := '      left join (select local_at::date as d, count(*) as cnt, sum(total) as sales, sum(total - tax) as net, sum(cogs) as cogs
+                 from ord group by 1) s on s.d = g.d::date';
+  v_new := '      left join (select reporting_day as d, count(*) as cnt, sum(total) as sales, sum(total - tax) as net, sum(cogs) as cogs
+                 from ord group by 1) s on s.d = g.d::date';
+  if position(v_old in v_def) = 0 then
+    raise exception 'dashboard_overview: expected daily aggregation not found; migration stopped';
   end if;
   v_def := replace(v_def, v_old, v_new);
 
