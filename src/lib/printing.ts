@@ -60,13 +60,13 @@ export function buildCafePrintHtml({
   const isReceipt = kind === "receipt";
   const isArabic = language !== "en";
   const tr = (ar: string, en: string) => isArabic ? ar : en;
+  // The type is the type; the table is its own line, so a dine-in ticket never
+  // reads «نوع الطلب: ترابيزة 10».
   const orderType = order.orderType === "takeaway"
     ? tr("تيك أواي", "Takeaway")
     : order.orderType === "delivery"
       ? tr("دليفري", "Delivery")
-      : order.tableLabel
-        ? (isArabic ? "ترابيزة " : "Table ") + order.tableLabel
-        : tr("صالة", "Dine-in");
+      : tr("صالة", "Dine-in");
   const createdAt = new Date(order.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US", {
     dateStyle: "short",
     timeStyle: "short",
@@ -135,6 +135,7 @@ export function buildCafePrintHtml({
   <p>${tr("رقم الطلب", "Order number")}: #${escapePrintHtml(order.orderNumber)}</p>
 </header>
 <div class="meta"><span>${tr("نوع الطلب", "Order type")}</span><b>${escapePrintHtml(orderType)}</b></div>
+${order.tableLabel ? `<div class="meta"><span>${tr("ترابيزة", "Table")}</span><b>${escapePrintHtml(order.tableLabel)}</b></div>` : ""}
 <div class="meta"><span>${tr("التاريخ", "Date")}</span><b>${escapePrintHtml(createdAt)}</b></div>
 <table>
   <thead><tr><th>${tr("الصنف", "Item")}</th><th class="qty">${tr("الكمية", "Qty")}</th>${isReceipt ? `<th class="amount">${tr("الإجمالي", "Total")}</th>` : ""}</tr></thead>
