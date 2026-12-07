@@ -56,6 +56,7 @@ const translations = {
     empty: "لا توجد مصروفات في الفترة المحددة.",
     paymentMethod: "طريقة الدفع",
     periodTotal: "إجمالي الفترة:",
+    fromInvoice: "من فاتورة مشتريات",
     cash: "نقدي",
     card: "بطاقة",
     instapay: "إنستاباي",
@@ -110,6 +111,7 @@ const translations = {
     empty: "No expenses found for the selected period.",
     paymentMethod: "Payment Method",
     periodTotal: "Period Total:",
+    fromInvoice: "From purchase invoice",
     cash: "Cash",
     card: "Card",
     instapay: "InstaPay",
@@ -168,6 +170,16 @@ function today() {
   return new Date(date.getTime() - offset * 60000)
     .toISOString()
     .slice(0, 10);
+}
+
+function monthStart() {
+  const date = new Date();
+  const offset = date.getTimezoneOffset();
+  const local = new Date(date.getTime() - offset * 60000)
+    .toISOString()
+    .slice(0, 10);
+
+  return `${local.slice(0, 7)}-01`;
 }
 
 function money(value: number, isArabic: boolean) {
@@ -238,7 +250,7 @@ function Expenses({
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [spentAt, setSpentAt] = useState(today());
 
-  const [fromDate, setFromDate] = useState(today());
+  const [fromDate, setFromDate] = useState(monthStart());
   const [toDate, setToDate] = useState(today());
   const [filterCategory, setFilterCategory] = useState("all");
   const [message, setMessage] = useState("");
@@ -637,7 +649,14 @@ function Expenses({
                         <td className="p-3">{item.spent_at}</td>
 
                         <td className="p-3 font-medium">
-                          {categoryLabel(item.category)}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span>{categoryLabel(item.category)}</span>
+                            {(item as { purchase_id?: string | null }).purchase_id && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-normal text-amber-800">
+                                {t.fromInvoice}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="p-3">
