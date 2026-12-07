@@ -1280,8 +1280,8 @@ function Inventory({
                 <p className="p-6 text-center text-muted-foreground">{t.noResults}</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[850px] text-sm">
-                    <thead className="bg-muted/50">
+                  <table className="w-full min-w-[850px] text-sm max-sm:min-w-0">
+                    <thead className="bg-muted/50 max-sm:hidden">
                       <tr>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.tableIngredient}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.tableKind}</th>
@@ -1318,39 +1318,52 @@ function Inventory({
                           Math.abs(actualCost - referenceCost) / referenceCost > 0.2;
 
                         return (
-                          <tr key={ingredient.id} className="border-t">
-                            <td className="p-3 font-medium">{ingredient.name}</td>
-                            <td className="p-3">
-                              {ingredient.kind === "packaging" ? t.packagingShort : t.rawShort}
+                          <tr key={ingredient.id} className={stackedRow}>
+                            <td className={`p-3 font-medium max-sm:text-base max-sm:font-bold ${stackedCell}`}>
+                              <span className={stackedLabel}>{t.tableIngredient}</span>
+                              <span>{ingredient.name}</span>
                             </td>
-                            <td className="p-3 text-muted-foreground">{ingredient.group_name || "—"}</td>
-                            <td className="p-3 font-semibold">
-                              {balance.toLocaleString(locale)} {unitName(ingredient.base_unit)}
+                            <td className={`p-3 ${stackedCell}`}>
+                              <span className={stackedLabel}>{t.tableKind}</span>
+                              <span>{ingredient.kind === "packaging" ? t.packagingShort : t.rawShort}</span>
                             </td>
-                            <td className="p-3">
-                              {threshold == null ? "—" : Number(threshold).toLocaleString(locale)}
+                            <td className={`p-3 text-muted-foreground ${stackedCell}`}>
+                              <span className={stackedLabel}>{t.tableGroup}</span>
+                              <span>{ingredient.group_name || "—"}</span>
                             </td>
-                            <td className="p-3" hidden={!canEdit}>
-                              {actualCost.toLocaleString(locale, {
-                                maximumFractionDigits: 8,
-                              })}
-                              {costMismatch && (
-                                <div className="mt-1 text-xs font-medium text-amber-700">
-                                  {t.costMismatch}
-                                </div>
-                              )}
+                            <td className={`p-3 font-semibold ${stackedCell}`}>
+                              <span className={stackedLabel}>{t.balance}</span>
+                              <span>{balance.toLocaleString(locale)} {unitName(ingredient.base_unit)}</span>
                             </td>
-                            <td className="p-3">
-                              {!ingredient.is_active ? (
+                            <td className={`p-3 ${stackedCell}`}>
+                              <span className={stackedLabel}>{t.threshold}</span>
+                              <span>{threshold == null ? "—" : Number(threshold).toLocaleString(locale)}</span>
+                            </td>
+                            <td className={`p-3 ${stackedCell}`} hidden={!canEdit}>
+                              <span className={stackedLabel}>{t.unitCost}</span>
+                              <span>
+                                {actualCost.toLocaleString(locale, {
+                                  maximumFractionDigits: 8,
+                                })}
+                                {costMismatch && (
+                                  <span className="mt-1 block text-xs font-medium text-amber-700">
+                                    {t.costMismatch}
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <td className={`p-3 ${stackedCell}`}>
+                              <span className={stackedLabel}>{t.status}</span>
+                              <span>{!ingredient.is_active ? (
                                 <span className="rounded-full bg-muted px-2 py-1 text-xs">{t.stopped}</span>
                               ) : isLow ? (
                                 <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-800">{t.lowStock}</span>
                               ) : (
                                 <span className="rounded-full bg-green-100 px-2 py-1 text-xs text-green-800">{t.available}</span>
-                              )}
+                              )}</span>
                             </td>
-                            <td className="p-3" hidden={!canEdit}>
-                              <div className="flex flex-wrap gap-2">
+                            <td className={`p-3 ${stackedCell}`} hidden={!canEdit}>
+                              <div className="flex w-full flex-wrap gap-2 max-sm:justify-end">
                                 <button
                                   type="button"
                                   onClick={() => openEditIngredient(ingredient)}
