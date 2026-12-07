@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
@@ -225,9 +225,45 @@ const categories = {
 
 type InventorySection = "overview" | "items" | "receiving" | "movements" | "stocktake" | "waste";
 
-const stackedCell = "max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:p-1.5 max-sm:text-sm";
-const stackedLabel = "text-muted-foreground sm:hidden";
-const stackedRow = "border-t max-sm:block max-sm:rounded-lg max-sm:border max-sm:bg-background max-sm:p-2";
+// The stocktake and ingredient tables stay real tables on a phone: the first
+// column is pinned, the rest scrolls sideways, and the type is tightened at that
+// width so more columns fit before anything has to scroll.
+const stackedCell = "max-sm:p-1.5 max-sm:text-xs";
+const stackedLabel = "hidden";
+const stackedRow = "border-t";
+const pinnedCell = "max-sm:sticky max-sm:start-0 max-sm:z-10 max-sm:bg-card";
+const pinnedHead = "max-sm:sticky max-sm:start-0 max-sm:z-20 max-sm:bg-muted";
+
+function ScrollArea({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () => setMore(element.scrollWidth - element.clientWidth - Math.abs(element.scrollLeft) > 4);
+    update();
+    element.addEventListener("scroll", update, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    return () => {
+      element.removeEventListener("scroll", update);
+      observer?.disconnect();
+    };
+  }, []);
+  return (
+    <div className={`relative ${className}`}>
+      <div
+        ref={ref}
+        className="overflow-x-auto [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/40 [&::-webkit-scrollbar-track]:bg-transparent"
+      >
+        {children}
+      </div>
+      {more && (
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 end-0 w-8 bg-gradient-to-r from-card to-transparent rtl:bg-gradient-to-l" />
+      )}
+    </div>
+  );
+}
 
 function InventoryHomePage() { return <InventoryPage section="overview" />; }
 
@@ -1112,9 +1148,9 @@ function Inventory({
                     </span>
                   </div>
 
-                  <div className="overflow-x-auto rounded-lg border">
-                    <table className="w-full min-w-[900px] text-sm max-sm:min-w-0">
-                      <thead className="bg-muted/60 max-sm:hidden">
+                  <ScrollArea className="rounded-lg border">
+                    <table className="w-full min-w-[900px] text-sm max-sm:text-xs">
+                      <thead className="bg-muted/60">
                         <tr>
                           {([
                             ["name", isArabic ? "الصنف" : "Ingredient"],
@@ -1127,7 +1163,7 @@ function Inventory({
                             ["countedQuantity", isArabic ? "الكمية الفعلية" : "Counted"],
                             ["variance", isArabic ? "الفرق" : "Variance"],
                           ] as [string, string][]).map(([key, label]) => (
-                            <th key={key} className="whitespace-nowrap p-2 text-right">
+                            <th key={key} className={`whitespace-nowrap p-2 text-right ${key === "name" ? pinnedHead : ""}`}>
                               <button
                                 type="button"
                                 onClick={() => setStocktakeSort((current) => ({ key, dir: current.key === key && current.dir === "asc" ? "desc" : "asc" }))}
@@ -1145,7 +1181,7 @@ function Inventory({
                       <tbody>
                         {stocktakeRows.rows.map((row) => (
                           <tr key={row.id} className={stackedRow}>
-                            <td className={`p-2 font-semibold max-sm:text-base max-sm:font-bold ${stackedCell}`}>
+                            <td className={`p-2 font-semibold ${stackedCell} ${pinnedCell}`}>
                               <span className={stackedLabel}>{isArabic ? "الصنف" : "Ingredient"}</span>
                               <span>{row.name}</span>
                             </td>
@@ -1206,18 +1242,17 @@ function Inventory({
                           </tr>
                         )}
                       </tbody>
-                      <tfoot className="bg-muted/40 max-sm:block">
-                        <tr className="max-sm:block">
-                          <td colSpan={6} className="p-2 font-bold max-sm:hidden">{isArabic ? "إجمالي قيمة المخزون الحالي" : "Total current stock value"}</td>
-                          <td className="whitespace-nowrap p-2 font-bold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-base">
-                            <span className={stackedLabel}>{isArabic ? "إجمالي قيمة المخزون الحالي" : "Total current stock value"}</span>
+                      <tfoot className="bg-muted/40">
+                        <tr>
+                          <td colSpan={6} className="p-2 font-bold">{isArabic ? "إجمالي قيمة المخزون الحالي" : "Total current stock value"}</td>
+                          <td className="whitespace-nowrap p-2 font-bold">
                             <span>{stocktakeRows.totalValue.toLocaleString(locale, { maximumFractionDigits: 2 })}</span>
                           </td>
-                          <td colSpan={2} className="max-sm:hidden" />
+                          <td colSpan={2} />
                         </tr>
                       </tfoot>
                     </table>
-                  </div>
+                  </ScrollArea>
                                     {selectedStocktake.status === "draft" && (
                     <button type="button" disabled={submitStocktakeMutation.isPending} onClick={() => submitStocktakeMutation.mutate()} className="w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
                       {isArabic ? "إرسال الجرد للاعتماد" : "Submit Stocktake for Approval"}
@@ -1279,11 +1314,11 @@ function Inventory({
               ) : filteredIngredients.length === 0 ? (
                 <p className="p-6 text-center text-muted-foreground">{t.noResults}</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[850px] text-sm max-sm:min-w-0">
-                    <thead className="bg-muted/50 max-sm:hidden">
+                <ScrollArea>
+                  <table className="w-full min-w-[850px] text-sm max-sm:text-xs">
+                    <thead className="bg-muted/50">
                       <tr>
-                        <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.tableIngredient}</th>
+                        <th className={`p-3 ${isArabic ? "text-right" : "text-left"} ${pinnedHead}`}>{t.tableIngredient}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.tableKind}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.tableGroup}</th>
                         <th className={`p-3 ${isArabic ? "text-right" : "text-left"}`}>{t.balance}</th>
@@ -1319,7 +1354,7 @@ function Inventory({
 
                         return (
                           <tr key={ingredient.id} className={stackedRow}>
-                            <td className={`p-3 font-medium max-sm:text-base max-sm:font-bold ${stackedCell}`}>
+                            <td className={`p-3 font-medium ${stackedCell} ${pinnedCell}`}>
                               <span className={stackedLabel}>{t.tableIngredient}</span>
                               <span>{ingredient.name}</span>
                             </td>
@@ -1389,7 +1424,7 @@ function Inventory({
                       })}
                     </tbody>
                   </table>
-                </div>
+                </ScrollArea>
               )}
             </section>
           </>
