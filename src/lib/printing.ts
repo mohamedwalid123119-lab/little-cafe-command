@@ -71,6 +71,22 @@ export function buildCafePrintHtml({
     dateStyle: "short",
     timeStyle: "short",
   });
+  // The barista works off the paper, so notes get their own block with a ruled
+  // line to write on when there are none.
+  const itemNotes = order.items
+    .filter((item) => item.notes && String(item.notes).trim().length > 0)
+    .map((item) => `<p><b>${escapePrintHtml(item.name)}:</b> ${escapePrintHtml(item.notes)}</p>`)
+    .join("");
+  const notesHtml = [
+    order.notes && String(order.notes).trim().length > 0
+      ? `<p><b>${tr("الطلب", "Order")}:</b> ${escapePrintHtml(order.notes)}</p>`
+      : "",
+    itemNotes,
+  ].join("");
+  const notesSection = `<section class="notes-block">
+    <h3>${tr("ملاحظات", "Notes")}</h3>
+    ${notesHtml || `<div class="rule"></div>`}
+  </section>`;
   const items = order.items.map((item) => `
     <tr>
       <td>
@@ -124,6 +140,12 @@ export function buildCafePrintHtml({
   .totals div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   .grand { border-top: 1px solid #111; margin-top: 5px; padding-top: 8px !important; font-size: 16px; }
   .order-notes { border: 1px dashed #777; padding: 7px; margin-top: 10px; white-space: pre-wrap; }
+  .prep td { font-size: 15px; padding: 8px 2px; }
+  .prep td strong { font-size: 17px; }
+  .notes-block { border: 2px solid #111; padding: 7px; margin-top: 10px; }
+  .notes-block h3 { margin: 0 0 5px; font-size: 14px; text-align: center; letter-spacing: 1px; }
+  .notes-block p { font-size: 14px; margin: 4px 0; }
+  .notes-block .rule { border-bottom: 1px solid #111; height: 20px; }
   footer { border-top: 1px dashed #333; margin-top: 12px; padding-top: 8px; text-align: center; font-size: 10px; }
   @media screen { body { margin: 12px auto; padding: 8px; box-shadow: 0 0 12px #999; } }
 </style>
@@ -137,11 +159,12 @@ export function buildCafePrintHtml({
 <div class="meta"><span>${tr("نوع الطلب", "Order type")}</span><b>${escapePrintHtml(orderType)}</b></div>
 ${order.tableLabel ? `<div class="meta"><span>${tr("ترابيزة", "Table")}</span><b>${escapePrintHtml(order.tableLabel)}</b></div>` : ""}
 <div class="meta"><span>${tr("التاريخ", "Date")}</span><b>${escapePrintHtml(createdAt)}</b></div>
-<table>
+<table class="${isReceipt ? "" : "prep"}">
   <thead><tr><th>${tr("الصنف", "Item")}</th><th class="qty">${tr("الكمية", "Qty")}</th>${isReceipt ? `<th class="amount">${tr("الإجمالي", "Total")}</th>` : ""}</tr></thead>
   <tbody>${items}</tbody>
 </table>
-${order.notes ? `<div class="order-notes"><b>${tr("ملاحظات الطلب:", "Order notes:")}</b><br>${escapePrintHtml(order.notes)}</div>` : ""}
+${isReceipt && order.notes ? `<div class="order-notes"><b>${tr("ملاحظات الطلب:", "Order notes:")}</b><br>${escapePrintHtml(order.notes)}</div>` : ""}
+${isReceipt ? "" : notesSection}
 ${totals}
 <footer>${tr(isReceipt ? "شكرًا لزيارتكم" : "يرجى مراجعة الأصناف والملاحظات قبل التجهيز", isReceipt ? "Thank you for visiting" : "Check items and notes before preparation")}</footer>
 <script>window.addEventListener("load", () => { document.documentElement.dataset.ready = "true"; });</script>
