@@ -87,6 +87,8 @@ export function PurchaseInvoicesPanel() {
   const [paymentNotes, setPaymentNotes] = useState("");
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [cancellationReason, setCancellationReason] = useState("");
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmReceive, setConfirmReceive] = useState(false);
   const [discountAmount, setDiscountAmount] = useState("0");
   const [taxAmount, setTaxAmount] = useState("0");
   const [returnType, setReturnType] = useState("return");
@@ -888,11 +890,24 @@ export function PurchaseInvoicesPanel() {
                 {selectedPurchase.status !== "cancelled" && isApprover && (
                   <div className="mt-5 space-y-2 rounded-lg border border-destructive/40 p-3">
                     <h3 className="font-semibold">{t("إلغاء الفاتورة بحركة عكسية", "Cancel Invoice with Reversal")}</h3>
-                    <input value={cancellationReason} onChange={(e) => setCancellationReason(e.target.value)} placeholder={t("سبب الإلغاء (إجباري)", "Cancellation reason (required)")} className="w-full rounded-lg border bg-background p-3" />
+                    <input value={cancellationReason} onChange={(e) => { setCancellationReason(e.target.value); setConfirmCancel(false); }} placeholder={t("سبب الإلغاء (إجباري)", "Cancellation reason (required)")} className="w-full rounded-lg border bg-background p-3" />
                     <button type="button" disabled={cancelMutation.isPending || cancellationReason.trim().length < 3} onClick={() => {
-                      if (window.confirm(t("سيتم عكس المخزون والمصروف مع الاحتفاظ بالفاتورة. هل تؤكد الإلغاء؟", "Stock and expense will be reversed while retaining the invoice. Confirm cancellation?"))) cancelMutation.mutate();
+                      if (!confirmCancel) {
+                        setConfirmCancel(true);
+                        setMessage(t(
+                          "اضغط تاني لتأكيد الإلغاء: هيتعكس المخزون والمصروف، والفاتورة نفسها هتفضل في السجل.",
+                          "Press again to confirm: stock and expense will be reversed and the invoice stays in the record.",
+                        ));
+                        return;
+                      }
+                      setConfirmCancel(false);
+                      cancelMutation.mutate();
                     }} className="w-full rounded-lg border border-destructive p-3 font-semibold text-destructive disabled:opacity-50">
-                      {cancelMutation.isPending ? t("جارٍ الإلغاء...", "Cancelling...") : t("إلغاء الفاتورة", "Cancel Invoice")}
+                      {cancelMutation.isPending
+                        ? t("جارٍ الإلغاء...", "Cancelling...")
+                        : confirmCancel
+                          ? t("تأكيد إلغاء الفاتورة", "Confirm Cancellation")
+                          : t("إلغاء الفاتورة", "Cancel Invoice")}
                     </button>
                     {Number(selectedPurchaseData?.supplier_credit_amount ?? 0) > 0 && (
                       <p className="text-sm">{t("رصيد دائن لدى المورد:", "Supplier credit:")} {Number(selectedPurchaseData?.supplier_credit_amount).toLocaleString(numberLocale)} {t("ج.م", "EGP")}</p>
@@ -902,13 +917,17 @@ export function PurchaseInvoicesPanel() {
 
                 {selectedPurchase.status === "draft" && isApprover && (
                   <button type="button" disabled={purchaseItems.length === 0 || receiveMutation.isPending} onClick={() => {
-                    if (window.confirm(t(
-                      "حفظ الفاتورة الآن؟ سيتم إضافة الكميات للمخزون وتسجيل قيمة الفاتورة كاملة في المصروفات. لن يمكن تعديلها بعد الحفظ.",
-                      "Save this invoice now? Stock will increase and the full invoice value will be recorded in Expenses. It cannot be edited afterward.",
-                    ))) {
-                      setMessage("");
-                      receiveMutation.mutate();
+                    if (!confirmReceive) {
+                      setConfirmReceive(true);
+                      setMessage(t(
+                        "اضغط تاني للحفظ: هتتضاف الكميات للمخزون، وقيمة الفاتورة كاملة هتتسجل في المصروفات، ومش هينفع تتعدل بعد كده.",
+                        "Press again to save: stock will increase, the full invoice value will be recorded in Expenses, and it cannot be edited afterward.",
+                      ));
+                      return;
                     }
+                    setConfirmReceive(false);
+                    setMessage("");
+                    receiveMutation.mutate();
                   }} className="mt-4 w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
                     {receiveMutation.isPending ? t("جارٍ الحفظ...", "Saving...") : t("حفظ الفاتورة وإضافة المخزون", "Save Invoice & Post Stock")}
                   </button>
