@@ -5,6 +5,8 @@ import { buildCafePrintHtml } from "@/lib/printing";
 import {
   DEFAULT_TICKET_FOOTER,
   deleteTicketSettingsRow,
+  saveAutoPrintReceipt,
+  useAutoPrintReceipt,
   resolveTicketSettings,
   saveTicketSettings,
   useTicketSettingsRows,
@@ -58,6 +60,24 @@ export function TicketPrintSettings({
   );
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const autoReceipt = useAutoPrintReceipt(tenantId, branchId || null);
+  const [autoReceiptDraft, setAutoReceiptDraft] = useState<boolean | null>(null);
+  const autoReceiptValue = autoReceiptDraft ?? autoReceipt;
+
+  async function handleAutoReceipt(next: boolean) {
+    setAutoReceiptDraft(next);
+    try {
+      await saveAutoPrintReceipt({ tenantId, branchId: branchId || null, enabled: next });
+      toast.success(
+        next
+          ? tr("الفاتورة ستُطبع تلقائيًا عند التحصيل.", "The receipt will print when payment is collected.")
+          : tr("الفاتورة لن تُطبع تلقائيًا.", "The receipt will not print automatically."),
+      );
+    } catch (error) {
+      setAutoReceiptDraft(null);
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   const resolved = useMemo(
     () => resolveTicketSettings(rows, branchId || null),
@@ -244,6 +264,24 @@ export function TicketPrintSettings({
           {tr("طباعة الأسعار على تذكرة التحضير", "Print prices on the prep ticket")}
         </label>
       </div>
+
+      <label className="mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={autoReceiptValue}
+          onChange={(event) => void handleAutoReceipt(event.target.checked)}
+        />
+        <span>
+          {tr("طباعة الفاتورة عند التحصيل", "Print the receipt when payment is collected")}
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            {tr(
+              "مفعّلة افتراضيًا: الورق هو السجل. لو تعذّرت الطباعة تظهر رسالة حمراء مع إعادة الطباعة.",
+              "On by default: paper is the record. A failed print shows a red alert with a reprint button.",
+            )}
+          </span>
+        </span>
+      </label>
 
       <div className="mt-3">
         <span className="text-sm text-muted-foreground">{tr("حجم الخط", "Text size")}</span>

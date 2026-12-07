@@ -164,3 +164,65 @@ export async function deleteTicketSettingsRow(id: string): Promise<void> {
     .eq("id", id);
   if (error) throw error;
 }
+
+/**
+ * Whether collecting payment should print the receipt by itself.
+ *
+ * Kept in its own query so the rest of the ticket settings keep working if this
+ * column has not been applied to the database yet: a missing column reads as
+ * "on", which is the behaviour the cafe wants by default.
+ */
+export function useAutoPrintReceipt(tenantId: string, branchId?: string | null): boolean {
+  const { data } = useQuery({
+    queryKey: ["ticket-settings-receipt", tenantId, branchId ?? "default"],
+    enabled: Boolean(tenantId),
+    staleTime: 60_000,
+    queryFn: async () => {
+      try {
+        const { data, error } = await (supabase as any)
+          .from("ticket_settings")
+          .select("branch_id, print_receipt_on_payment")
+          .eq("tenant_id", tenantId);
+        if (error) return null;
+        const rows = (data ?? []) as Array<{ branch_id: string | null; print_receipt_on_payment: boolean | null }>;
+        const branchRow = branchId ? rows.find((row) => row.branch_id === branchId) : undefined;
+        const tenantRow = rows.find((row) => row.branch_id === null);
+        const row = branchRow ?? tenantRow;
+        return row ? row.print_receipt_on_payment !== false : true;
+      } catch {
+        return null;
+      }
+    },
+  });
+  return data ?? true;
+}
+
+export async function saveAutoPrintReceipt({
+  tenantId,
+  branchId,
+  enabled,
+}: {
+  tenantId: string;
+  branchId: string | null;
+  enabled: boolean;
+}): Promise<void> {
+  const query = (supabase as any).from("ticket_settings");
+  const { data, error } = await query
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .is("branch_id", branchId);
+  if (error) throw error;
+  const existing = (data ?? [])[0];
+  if (existing) {
+    const { error: updateError } = await (supabase as any)
+      .from("ticket_settings")
+      .update({ print_receipt_on_payment: enabled, updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+    if (updateError) throw updateError;
+    return;
+  }
+  const { error: insertError } = await (supabase as any)
+    .from("ticket_settings")
+    .insert({ tenant_id: tenantId, branch_id: branchId, print_receipt_on_payment: enabled });
+  if (insertError) throw insertError;
+}

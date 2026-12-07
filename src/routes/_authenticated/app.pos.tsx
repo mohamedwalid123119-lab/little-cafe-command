@@ -12,8 +12,8 @@ import {
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentMethod,
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
-import { buildCafePrintHtml } from "@/lib/printing";
-import { useTicketSettings } from "@/lib/ticket-settings";
+import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
+import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
@@ -141,10 +141,14 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     preferredBranch ?? branches.find((b) => b.is_main)?.id ?? branches[0]?.id ?? "",
   );
   const ticketSettings = useTicketSettings(tenantId, branchId || null);
+  const autoPrintReceipt = useAutoPrintReceipt(tenantId, branchId || null);
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
+  // A receipt that failed to print must stay visible: the money is collected and
+  // the paper is the record, so a silent failure is the worst outcome here.
+  const [receiptFailures, setReceiptFailures] = useState<Array<{ id: string; label: string }>>([]);
   const [showSummary, setShowSummary] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [tab, setTab] = useState<"all" | "deleted" | "online">("all");
@@ -284,6 +288,45 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       return { receipt: receipt.count ?? 0, barista_ticket: ticket.count ?? 0 };
     },
   });
+
+  function printReceiptFor(order: OrderRow): boolean {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      language,
+      settings: ticketSettings,
+      cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
+      currency: (tenant as { currency?: string } | null)?.currency ?? "EGP",
+      order: {
+        orderNumber: order.order_number ?? "—",
+        orderType: order.order_type,
+        tableLabel: order.table_label ?? null,
+        createdAt: order.created_at,
+        notes: order.notes ?? null,
+        subtotal: Number(order.subtotal ?? 0),
+        discount: Number(order.discount ?? 0),
+        tax: Number(order.tax ?? 0),
+        total: Number(order.total ?? 0),
+        paymentMethod: order.payment_method ?? null,
+        items: (order.order_items ?? []).map((item) => ({
+          name: item.product_name,
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.unit_price ?? 0),
+          lineTotal: Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)),
+          notes: item.notes ?? null,
+        })),
+      },
+    });
+    const frame = printCafeHtml(html, order.id);
+    if (!frame) {
+      setReceiptFailures((current) => current.some((entry) => entry.id === order.id)
+        ? current
+        : [...current, { id: order.id, label: `#${order.order_number ?? order.id.slice(0, 8)}` }]);
+      toast.error("تم التحصيل، لكن لم تُطبع الفاتورة. اطبعها من زر إعادة الطباعة.");
+      return false;
+    }
+    setReceiptFailures((current) => current.filter((entry) => entry.id !== order.id));
+    return true;
+  }
 
   async function printSelectedOrder(kind: "receipt" | "barista_ticket") {
     if (!selectedOrder) return;
@@ -630,9 +673,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       if (error) throw error;
       return data;
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, variables) => {
       setMessage("تم تحصيل الطلب بنجاح.");
       setSelectedOrder(null);
+      if (autoPrintReceipt) {
+        const paid = orders.find((order) => order.id === variables.orderId);
+        if (paid) printReceiptFor({ ...paid, payment_method: variables.method, payment_status: "paid" });
+      }
       await refreshData();
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إتمام الدفع."),
@@ -1472,6 +1519,40 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
             </div>
           </section>
         </div>
+      )}
+
+      {receiptFailures.length > 0 && (
+        <section className="rounded-xl border-2 border-red-600 bg-red-50 p-4 dark:bg-red-950/40">
+          <h3 className="font-black text-red-800 dark:text-red-200">فواتير لم تُطبع</h3>
+          <p className="mt-1 text-sm text-red-800 dark:text-red-200">التحصيل تم، لكن الفاتورة لم تخرج للطابعة. أعد الطباعة الآن.</p>
+          <ul className="mt-3 space-y-2">
+            {receiptFailures.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
+                <span className="font-bold">فاتورة {entry.label}</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const order = orders.find((item) => item.id === entry.id);
+                      if (order) printReceiptFor(order);
+                      else toast.error("لم تعد الفاتورة في القائمة الحالية.");
+                    }}
+                    className="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white"
+                  >
+                    إعادة الطباعة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReceiptFailures((current) => current.filter((item) => item.id !== entry.id))}
+                    className="rounded-lg border px-3 py-2 text-sm"
+                  >
+                    تم الطباعة يدويًا
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {message && <div role="status" className="rounded-xl border bg-muted p-3 text-sm">{message}</div>}
