@@ -101,6 +101,25 @@ function Page() {
   );
 }
 
+type ClosedShiftSummary = {
+  closedAt: string;
+  sales: number;
+  paidCount: number;
+  unpaidCount: number;
+  unpaidTotal: number;
+  cash: number;
+  card: number;
+  wallet: number;
+  discount: number;
+  tax: number;
+  openingBalance: number;
+  expected: number;
+  counted: number;
+  variance: number;
+  withdrawals: number;
+  deposits: number;
+};
+
 function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; preferredBranch: string | null; canCollect: boolean }) {
   const { user } = Route.useRouteContext();
   const { language } = useAppPreferences();
@@ -141,6 +160,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
   const [openingBalance, setOpeningBalance] = useState("0");
   const [closingBalance, setClosingBalance] = useState("");
   const [closingNote, setClosingNote] = useState("");
+  const [closedShiftSummary, setClosedShiftSummary] = useState<ClosedShiftSummary | null>(null);
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -477,6 +497,24 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
           ? "تم إغلاق الوردية وحفظ رصيد الخزنة."
           : `تم إغلاق الوردية. فرق الخزنة ${variance > 0 ? "+" : ""}${variance.toFixed(2)} ${tenant.currency} وتم تسجيل السبب.`
       );
+      setClosedShiftSummary({
+        closedAt: new Date().toISOString(),
+        sales: salesTotal,
+        paidCount: paidOrders.length,
+        unpaidCount: unpaidOrders.length,
+        unpaidTotal,
+        cash: cashTotal,
+        card: cardTotal,
+        wallet: walletTotal,
+        discount: discountTotal,
+        tax: taxTotal,
+        openingBalance: Number((session as any)?.opening_balance ?? 0),
+        expected: Number((session as any)?.expected_balance ?? 0),
+        counted: Number(closingBalance),
+        variance,
+        withdrawals: cashMovements.filter((m) => m.movement_type === "withdrawal").reduce((sum, m) => sum + Number(m.amount), 0),
+        deposits: cashMovements.filter((m) => m.movement_type === "deposit").reduce((sum, m) => sum + Number(m.amount), 0),
+      });
       setClosingBalance("");
       setClosingNote("");
       await Promise.all([
@@ -715,6 +753,7 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
 
   const cashChange = paymentMethod === "cash" ? changeDue(totals.total, Number(received)) : null;
+  const shiftCurrency = (tenant as any)?.currency ?? "EGP";
 
   function addProduct(product: { id: string; name: string; price: number }) {
     setCart((current) => addToCart(current, {
@@ -847,6 +886,42 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
                 </div>
               ))}
             </div>
+          </div>
+        </section>
+      )}
+
+      {!session && closedShiftSummary && (
+        <section className="rounded-xl border border-emerald-600/40 bg-emerald-50/60 p-4 dark:bg-emerald-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-lg font-black">ملخص الوردية التي أغلقتها</h3>
+            <button type="button" onClick={() => setClosedShiftSummary(null)} className="rounded-lg border px-3 py-2 text-sm font-bold">إخفاء</button>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">أرقام الوردية زي ما كانت لحظة الإغلاق، من غير أي تكلفة أو ربح.</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {([
+              ["المبيعات المحصلة", money(closedShiftSummary.sales, shiftCurrency)],
+              ["طلبات مدفوعة", String(closedShiftSummary.paidCount)],
+              ["طلبات غير محصلة", String(closedShiftSummary.unpaidCount)],
+              ["قيمة غير المحصل", money(closedShiftSummary.unpaidTotal, shiftCurrency)],
+              ["كاش", money(closedShiftSummary.cash, shiftCurrency)],
+              ["بطاقة", money(closedShiftSummary.card, shiftCurrency)],
+              ["محفظة", money(closedShiftSummary.wallet, shiftCurrency)],
+              ["الخصومات", money(closedShiftSummary.discount, shiftCurrency)],
+            ] as [string, string][]).map(([label, value]) => (
+              <div key={label} className="rounded-lg border bg-card p-2">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <b className="text-sm">{value}</b>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 space-y-1 border-t pt-3 text-sm">
+            <div className="flex justify-between"><span>رصيد الفتح</span><b>{money(closedShiftSummary.openingBalance, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>المتوقع عند الإغلاق</span><b>{money(closedShiftSummary.expected, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>المعدود فعليًا</span><b>{money(closedShiftSummary.counted, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>الفرق</span><b className={closedShiftSummary.variance === 0 ? "text-emerald-600" : closedShiftSummary.variance < 0 ? "text-red-600" : "text-amber-600"}>{money(closedShiftSummary.variance, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>السحوبات النقدية</span><b>{money(closedShiftSummary.withdrawals, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>الإضافات النقدية</span><b>{money(closedShiftSummary.deposits, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>الضريبة المحصلة</span><b>{money(closedShiftSummary.tax, shiftCurrency)}</b></div>
           </div>
         </section>
       )}
