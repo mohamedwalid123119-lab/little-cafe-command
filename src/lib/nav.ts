@@ -15,7 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { MODULES, type ModuleKey } from "./permissions";
+import { hasModule, MODULES, type ModuleKey, type TenantRole } from "./permissions";
 
 export interface NavItem {
   module: ModuleKey;
@@ -148,8 +148,20 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ].map((item) => ({
   ...item,
-  title: MODULES[item.module],
+  // Items that name their own title (the barista station shares the "pos" module with
+  // the point of sale) keep it, so the sidebar label matches the page it opens.
+  title: item.title || MODULES[item.module],
 })) as NavItem[];
+
+/** The section a member lands on: the first one their role and modules actually open. */
+export type HomePath = "/app" | "/app/pos" | "/app/barista";
+
+export function homePathFor(m: { role: TenantRole; modules: string[] | null }): HomePath {
+  if (hasModule(m, "dashboard")) return "/app";
+  if (m.role === "barista" && hasModule(m, "pos")) return "/app/barista";
+  if (hasModule(m, "pos")) return "/app/pos";
+  return "/app";
+}
 
 export function navItem(module: ModuleKey) {
   return NAV_ITEMS.find((item) => item.module === module)!;

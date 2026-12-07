@@ -1,11 +1,13 @@
 
 import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { supabase } from "@/integrations/supabase/client";
+import { homePathFor } from "@/lib/nav";
+import { hasModule, type TenantRole } from "@/lib/permissions";
 import { q } from "@/lib/queries";
 import {
   presetRange,
@@ -19,6 +21,21 @@ export const Route = createFileRoute("/_authenticated/app/")({
   head: () => ({
     meta: [{ title: "CAFE OS — Dashboard" }],
   }),
+  beforeLoad: async ({ context }) => {
+    const memberships = await context.queryClient.ensureQueryData(
+      q.myMemberships(context.user.id),
+    );
+    const membership = memberships[0];
+    if (!membership) return;
+
+    // A member who cannot see the dashboard should not land on it after sign-in.
+    const access = { role: membership.role as TenantRole, modules: membership.modules };
+    const home = homePathFor(access);
+    if (!hasModule(access, "dashboard") && home !== "/app") {
+      // The generated route tree is stale in this repo; these routes exist at runtime.
+      throw redirect({ to: home as any, replace: true });
+    }
+  },
   loader: async ({ context }) => {
     const memberships = await context.queryClient.ensureQueryData(
       q.myMemberships(context.user.id),
