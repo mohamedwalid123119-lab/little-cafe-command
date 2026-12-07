@@ -147,3 +147,34 @@ ${totals}
 </body>
 </html>`;
 }
+
+/**
+ * Print a document built by buildCafePrintHtml without opening a popup.
+ * A hidden iframe is used because window.open() from a non-user event (such as
+ * an order arriving while the station is idle) is blocked by the browser.
+ */
+export function printCafeHtml(html: string): void {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  document.body.appendChild(frame);
+  const frameWindow = frame.contentWindow;
+  const frameDocument = frameWindow?.document;
+  if (!frameWindow || !frameDocument) {
+    frame.remove();
+    return;
+  }
+  frameDocument.open();
+  frameDocument.write(html);
+  frameDocument.close();
+  const run = () => {
+    try {
+      frameWindow.focus();
+      frameWindow.print();
+    } finally {
+      window.setTimeout(() => frame.remove(), 1500);
+    }
+  };
+  if (frameDocument.readyState === "complete") window.setTimeout(run, 150);
+  else frame.addEventListener("load", () => window.setTimeout(run, 150), { once: true });
+}

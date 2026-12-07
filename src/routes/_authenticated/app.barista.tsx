@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Ban, BellRing, Check, ChefHat, Clock3, RefreshCw, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { Ban, BellRing, Check, ChefHat, Clock3, Printer, RefreshCw, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
+import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { useAppPreferences } from "@/components/app-preferences";
 
 const authRoute = getRouteApi("/_authenticated");
@@ -27,6 +28,10 @@ type BaristaOrder = {
   created_at: string;
   sent_to_barista_at: string | null;
   barista_rejection_reason: string | null;
+  subtotal?: number | null;
+  discount?: number | null;
+  tax?: number | null;
+  payment_method?: string | null;
   order_items: Array<{
     id: string;
     product_name: string;
@@ -56,6 +61,16 @@ function Page() {
   const audioContext = useRef<AudioContext | null>(null);
   const latestOrderId = useRef<string | null>(null);
   const hasInitializedOrders = useRef(false);
+  const printedOrders = useRef<Set<string>>(new Set());
+  const seenOrders = useRef<Set<string>>(new Set());
+  const autoPrintInitialized = useRef(false);
+  const [autoPrint, setAutoPrint] = useState(() => {
+    try {
+      return window.localStorage.getItem("cafeos.baristaAutoPrint") !== "off";
+    } catch {
+      return true;
+    }
+  });
 
   const tenantId = membership?.tenant_id ?? "";
   const role = membership?.role ?? "";
@@ -77,6 +92,20 @@ function Page() {
     },
   });
 
+  const tenantQuery = useQuery({
+    queryKey: ["barista-tenant", tenantId],
+    enabled: Boolean(tenantId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tenants")
+        .select("name, currency")
+        .eq("id", tenantId)
+        .single();
+      if (error) throw error;
+      return data as { name: string; currency: string };
+    },
+  });
+
   const branches = branchesQuery.data ?? [];
   const activeBranchId = membership?.branch_id || selectedBranchId || "";
 
@@ -92,6 +121,7 @@ function Page() {
           id, order_number, tenant_id, branch_id, cash_session_id, order_type, status,
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
+          subtotal, discount, tax, payment_method,
           order_items(id, product_name, quantity, notes)
         `)
         .eq("tenant_id", tenantId)
@@ -205,6 +235,81 @@ function Page() {
     latestOrderId.current = newest;
     hasInitializedOrders.current = true;
   }, [ordersQuery.isFetched, newOrders, soundEnabled]);
+
+  function toggleAutoPrint() {
+    setAutoPrint((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem("cafeos.baristaAutoPrint", next ? "on" : "off");
+      } catch {
+        // A locked-down browser still keeps the in-memory choice for this session.
+      }
+      return next;
+    });
+  }
+
+  async function printBaristaTicket(order: BaristaOrder) {
+    try {
+      // record_order_print writes the print request to order_events and returns
+      // how many times this order has asked for a barista ticket. Anything above
+      // one means another station already claimed it, so we stay silent.
+      const { data, error } = await (supabase as any).rpc("record_order_print", {
+        _order: order.id,
+        _print_kind: "barista_ticket",
+      });
+      if (error) throw error;
+      if (Number(data ?? 0) !== 1) return;
+      printCafeHtml(buildCafePrintHtml({
+        kind: "barista_ticket",
+        cafeName: tenantQuery.data?.name ?? "CAFE OS",
+        currency: tenantQuery.data?.currency ?? "EGP",
+        language: ar ? "ar" : "en",
+        order: {
+          orderNumber: order.order_number,
+          orderType: order.order_type,
+          tableLabel: order.table_label,
+          createdAt: order.created_at,
+          notes: order.notes,
+          subtotal: Number(order.subtotal ?? 0),
+          discount: Number(order.discount ?? 0),
+          tax: Number(order.tax ?? 0),
+          total: Number(order.total ?? 0),
+          paymentMethod: order.payment_method ?? null,
+          items: (order.order_items ?? []).map((item) => ({
+            name: item.product_name,
+            quantity: Number(item.quantity),
+            unitPrice: 0,
+            lineTotal: 0,
+            notes: item.notes ?? null,
+          })),
+        },
+      }));
+    } catch (error) {
+      printedOrders.current.delete(order.id);
+      toast.error(error instanceof Error ? error.message : tr("تعذرت الطباعة التلقائية.", "Automatic printing failed."));
+    }
+  }
+
+  // Auto-print only orders that arrive while the station is already open. The
+  // first completed fetch only records what is on screen, so opening the station
+  // in the morning never reprints yesterday's queue.
+  useEffect(() => {
+    if (!ordersQuery.isFetched) return;
+    const ids = orders.map((order) => order.id);
+    if (!autoPrintInitialized.current) {
+      ids.forEach((id) => seenOrders.current.add(id));
+      autoPrintInitialized.current = true;
+      return;
+    }
+    const fresh = orders.filter((order) => !seenOrders.current.has(order.id));
+    ids.forEach((id) => seenOrders.current.add(id));
+    if (!autoPrint || fresh.length === 0) return;
+    for (const order of fresh) {
+      if (printedOrders.current.has(order.id)) continue;
+      printedOrders.current.add(order.id);
+      void printBaristaTicket(order);
+    }
+  }, [ordersQuery.isFetched, orders, autoPrint]);
 
   async function enableSound() {
     try {
@@ -383,6 +488,10 @@ function Page() {
           <button type="button" onClick={() => soundEnabled ? setSoundEnabled(false) : void enableSound()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
             {soundEnabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
             {soundEnabled ? tr("الصوت مفعّل", "Sound on") : tr("تفعيل الصوت", "Enable sound")}
+          </button>
+          <button type="button" onClick={toggleAutoPrint} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
+            <Printer className="size-4" />
+            {autoPrint ? tr("طباعة تلقائية", "Auto-print on") : tr("الطباعة متوقفة", "Auto-print off")}
           </button>
         </div>
       </header>
