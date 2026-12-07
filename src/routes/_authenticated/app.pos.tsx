@@ -46,6 +46,7 @@ type OrderRow = {
   id: string;
   tenant_id: string;
   branch_id: string;
+  cash_session_id?: string | null;
   order_number: number | null;
   order_type: string;
   status: string;
@@ -194,20 +195,21 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
 
   const { data: orders = [], refetch: refetchOrders, isFetching } = useQuery<OrderRow[]>({
     queryKey: ["pos-orders-workflow", tenantId, branchId, session?.id],
-    enabled: Boolean(session?.id),
+    // The list is branch-wide so an unpaid ticket stays reachable after its shift
+    // closes. Everything shift-scoped below is filtered through sessionOrders.
+    enabled: Boolean(tenantId && branchId),
     refetchInterval: 5000,
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("orders")
         .select(`
-          id, tenant_id, branch_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
+          id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason,
           order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
         `)
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
-        .eq("cash_session_id", session!.id)
         .order("created_at", { ascending: false })
         .limit(200);
       if (error) throw error;
@@ -742,12 +744,26 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
   );
   const visibleOrders = tab === "online" ? filteredOrders : filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
 
-  const paidOrders = orders.filter(isPaidOrder);
+  const activeSessionId: string | null = (session as { id?: string } | null)?.id ?? null;
+  const sessionOrders = useMemo(
+    () => (activeSessionId ? orders.filter((order) => order.cash_session_id === activeSessionId) : []),
+    [orders, activeSessionId],
+  );
+  const staleUnpaidOrders = useMemo(
+    () => orders.filter((order) => !order.deleted_at
+      && order.payment_status !== "paid"
+      && order.status !== "cancelled"
+      && order.status !== "refunded"
+      && order.online_order_status !== "cancelled"
+      && (!activeSessionId || order.cash_session_id !== activeSessionId)),
+    [orders, activeSessionId],
+  );
+  const paidOrders = sessionOrders.filter(isPaidOrder);
   const salesTotal = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const unpaidOrders = orders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
+  const unpaidOrders = sessionOrders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -846,11 +862,11 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
                 <input value={closingNote} onChange={(e) => setClosingNote(e.target.value)} maxLength={200} placeholder="مثال: فكة ناقصة أو سحب غير مسجل" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
               </label>
             )}
-            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || orders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
           </div>
-          {orders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled") && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل تحصيل أو إلغاء الطلبات غير المدفوعة.</p>}
+          {sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled") && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل تحصيل أو إلغاء الطلبات غير المدفوعة.</p>}
 
           <div className="mt-4 space-y-3 border-t pt-4">
             <h4 className="font-black">حركة الخزنة</h4>
@@ -997,6 +1013,22 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
 
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطاولة أو اسم المنتج..." className="h-12 w-full rounded-xl border bg-background px-4" />
 
+          {staleUnpaidOrders.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/40 bg-amber-50/70 p-4 text-sm dark:bg-amber-950/20">
+              <p className="font-bold text-amber-800 dark:text-amber-200">
+                {staleUnpaidOrders.length} فاتورة غير محصلة من وردية سابقة
+              </p>
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                الفواتير دي لسه مفتوحة ومحتاجة تحصيل أو إلغاء. لو مش ظاهرة في القائمة وسّع الفترة الزمنية.
+              </p>
+              {dateFilter !== "all" && (
+                <button type="button" onClick={() => setDateFilter("all")} className="mt-2 rounded-lg border border-amber-500/50 px-3 py-1.5 text-xs font-bold">
+                  عرض كل الفترات
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="space-y-3">
             {tab === "online" && (
               <div className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">
@@ -1126,7 +1158,12 @@ function Cashier({ tenantId, preferredBranch, canCollect }: { tenantId: string; 
                     ))}
                     {(order.order_items?.length ?? 0) > 4 && <span className="text-xs text-muted-foreground">+ المزيد</span>}
                   </div>
-                  <span className={`text-xs font-bold ${order.status === "completed" ? "text-emerald-700 dark:text-emerald-300" : order.barista_status === "rejected" ? "text-red-600" : "text-amber-700 dark:text-amber-300"}`}>{statusText(order)}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.payment_status !== "paid" && order.status !== "cancelled" && order.status !== "refunded" && order.cash_session_id !== activeSessionId && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">وردية سابقة · غير محصلة</span>
+                    )}
+                    <span className={`text-xs font-bold ${order.status === "completed" ? "text-emerald-700 dark:text-emerald-300" : order.barista_status === "rejected" ? "text-red-600" : "text-amber-700 dark:text-amber-300"}`}>{statusText(order)}</span>
+                  </div>
                 </div>
                 <p className="mt-2 text-xs font-semibold text-primary">عرض تفاصيل الفاتورة ←</p>
               </button>
