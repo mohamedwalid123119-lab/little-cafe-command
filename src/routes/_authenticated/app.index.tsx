@@ -1,6 +1,6 @@
 
-import { useState } from "react";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { ModulePage } from "@/components/module-page";
@@ -76,6 +76,25 @@ function Page() {
   const { user } = Route.useRouteContext();
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
   const membership = memberships[0];
+  const navigate = useNavigate();
+
+  // beforeLoad runs on the server for a full page load; a client-side sign-in lands here
+  // directly, so the same redirect is repeated on the client.
+  const access = membership
+    ? { role: membership.role as TenantRole, modules: membership.modules }
+    : null;
+  const home = access ? homePathFor(access) : null;
+  const blocked = Boolean(access && !hasModule(access, "dashboard") && home && home !== "/app");
+
+  useEffect(() => {
+    if (blocked && home) void navigate({ to: home as any, replace: true });
+  }, [blocked, home, navigate]);
+
+  if (blocked) {
+    return (
+      <div className="p-6 text-sm text-muted-foreground">جارٍ تحويلك إلى شاشتك…</div>
+    );
+  }
 
   return (
     <ModulePage module="dashboard" wide>

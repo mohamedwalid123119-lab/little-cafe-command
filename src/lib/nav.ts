@@ -154,13 +154,18 @@ export const NAV_ITEMS: NavItem[] = [
 })) as NavItem[];
 
 /** The section a member lands on: the first one their role and modules actually open. */
-export type HomePath = "/app" | "/app/pos" | "/app/barista";
+export type HomePath = NavItem["path"];
 
 export function homePathFor(m: { role: TenantRole; modules: string[] | null }): HomePath {
   if (hasModule(m, "dashboard")) return "/app";
-  if (m.role === "barista" && hasModule(m, "pos")) return "/app/barista";
+  // The barista station is opened by role, not by module, so a barista whose membership
+  // carries no pos module must still land there instead of on the locked dashboard.
+  if (m.role === "barista") return "/app/barista";
+  if ((m.role === "cashier" || m.role === "captain") && hasModule(m, "pos")) return "/app/pos";
   if (hasModule(m, "pos")) return "/app/pos";
-  return "/app";
+  // Anyone else lands on the first section they can actually open.
+  const fallback = NAV_ITEMS.find((item) => hasModule(m, item.module));
+  return fallback ? fallback.path : "/app";
 }
 
 export function navItem(module: ModuleKey) {
