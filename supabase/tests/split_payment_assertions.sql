@@ -10,6 +10,7 @@ declare
   v_branch uuid := '20000000-0000-0000-0000-0000000000e1';
   v_owner uuid := '30000000-0000-0000-0000-0000000000e1';
   v_barista uuid := '30000000-0000-0000-0000-0000000000e2';
+  v_captain uuid := '30000000-0000-0000-0000-0000000000e3';
   v_session uuid := '40000000-0000-0000-0000-0000000000e1';
   v_product uuid := '70000000-0000-0000-0000-0000000000e1';
   v_variant uuid := '80000000-0000-0000-0000-0000000000e1';
@@ -27,6 +28,7 @@ begin
   insert into public.branches (id, tenant_id, name, is_main) values (v_branch, v_tenant, 'Main', true);
   insert into public.memberships (tenant_id, user_id, branch_id, role) values (v_tenant, v_owner, v_branch, 'owner');
   insert into public.memberships (tenant_id, user_id, branch_id, role) values (v_tenant, v_barista, v_branch, 'barista');
+  insert into public.memberships (tenant_id, user_id, branch_id, role) values (v_tenant, v_captain, v_branch, 'captain');
   insert into public.cash_sessions (id, tenant_id, branch_id, status) values (v_session, v_tenant, v_branch, 'open');
 
   insert into public.products (id, tenant_id, name) values (v_product, v_tenant, 'قهوة');
@@ -70,6 +72,21 @@ begin
   end;
   if not v_raised then
     raise exception 'a barista must not be able to collect payment';
+  end if;
+
+  -- 2b. A captain cannot collect payment either.
+  perform set_config('request.jwt.claim.sub', v_captain::text, true);
+  v_raised := false;
+  begin
+    perform public.pay_order_split(
+      v_order,
+      jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 100))
+    );
+  exception when others then
+    v_raised := true;
+  end;
+  if not v_raised then
+    raise exception 'a captain must not be able to collect payment';
   end if;
 
   -- 3. A correct split is accepted and both parts are stored.
