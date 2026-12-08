@@ -173,6 +173,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
   const [refundFormOpen, setRefundFormOpen] = useState(false);
+  const [splitCash, setSplitCash] = useState("");
   const [refundLines, setRefundLines] = useState<Record<string, string>>({});
   const [refundReason, setRefundReason] = useState("");
   const [refundRestock, setRefundRestock] = useState(true);
@@ -658,6 +659,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تسجيل الحركة النقدية."),
   });
 
+  const { data: orderPayments = [] } = useQuery<{ id: string; method: string; amount: number }[]>({
+    queryKey: ["pos-order-payments", tenantId, selectedOrder?.id],
+    enabled: Boolean(selectedOrder?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("order_payments")
+        .select("id, method, amount")
+        .eq("order_id", selectedOrder!.id)
+        .order("created_at");
+      if (error) return [];
+      return (data ?? []) as { id: string; method: string; amount: number }[];
+    },
+  });
+
   const refundMutation = useMutation({
     mutationFn: async () => {
       if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
@@ -691,6 +706,36 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       ]);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع."),
+  });
+
+  const splitPayMutation = useMutation({
+    mutationFn: async ({ orderId, cash }: { orderId: string; cash: number }) => {
+      const order = orders.find((item) => item.id === orderId) ?? selectedOrder;
+      const total = Math.round(Number(order?.total ?? 0) * 100) / 100;
+      const cashPart = Math.round(cash * 100) / 100;
+      const cardPart = Math.round((total - cashPart) * 100) / 100;
+      const parts = [
+        { method: "cash", amount: cashPart },
+        ...(cardPart > 0 ? [{ method: "card", amount: cardPart }] : []),
+      ];
+      const { error } = await (supabase as any).rpc("pay_order_split", {
+        _order: orderId,
+        _payments: parts,
+      });
+      if (error) {
+        if (String(error.code ?? "") === "PGRST202" || /pay_order_split/.test(error.message ?? "")) {
+          throw new Error("التقسيم محتاج تحديث قاعدة البيانات أولاً. استخدم طريقة دفع واحدة لحد ما التحديث ينزل.");
+        }
+        throw error;
+      }
+    },
+    onSuccess: async () => {
+      toast.success("تم التحصيل بالتقسيم.");
+      setSplitCash("");
+      setSelectedOrder(null);
+      await refreshData();
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر التحصيل بالتقسيم."),
   });
 
   const deleteOrderMutation = useMutation({
@@ -1513,6 +1558,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
               )}
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات الطلب / العميل: {selectedOrder.notes}</p>}
+            {orderPayments.length > 0 && (
+              <div className="mt-3 rounded-xl border p-3 text-sm">
+                <p className="font-bold">تفاصيل الدفع</p>
+                <div className="mt-2 space-y-1">
+                  {orderPayments.map((part) => (
+                    <div key={part.id} className="flex justify-between">
+                      <span>{paymentLabel[part.method] ?? part.method}</span>
+                      <b>{money(Number(part.amount), tenant.currency)}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {(selectedOrder.payment_status === "paid" || orderRefundedTotal > 0) && (
               <div className="mt-4 rounded-xl border border-rose-500/30 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1647,6 +1705,16 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                   {([["cash", "كاش"], ["card", "بطاقة"], ["wallet", "محفظة"]] as const).map(([value, label]) => (
                     <button key={value} onClick={() => setPaymentMethod(value)} className={`rounded-xl border p-3 text-sm font-bold ${paymentMethod === value ? "border-primary bg-primary/10 text-primary" : ""}`}>{label}</button>
                   ))}
+                </div>
+                <div className="rounded-xl border border-dashed p-3">
+                  <label className="flex items-center justify-between gap-2 text-sm font-semibold">
+                    تقسيم الفاتورة: كاش والباقي بطاقة
+                    <input type="number" min="0" max={Number(selectedOrder.total)} value={splitCash} onChange={(e) => setSplitCash(e.target.value)} className="h-9 w-24 rounded-lg border bg-background px-2 text-center" placeholder="0" />
+                  </label>
+                  <p className="mt-1 text-xs text-muted-foreground">الباقي على البطاقة: {money(Math.max(0, Number(selectedOrder.total) - Number(splitCash || 0)), tenant.currency)}</p>
+                  <button type="button" disabled={splitPayMutation.isPending || Number(splitCash || 0) <= 0 || Number(splitCash) >= Number(selectedOrder.total)} onClick={() => splitPayMutation.mutate({ orderId: selectedOrder.id, cash: Number(splitCash) })} className="mt-2 w-full rounded-xl border border-emerald-600 py-2 text-sm font-bold text-emerald-700 disabled:opacity-40 dark:text-emerald-300">
+                    {splitPayMutation.isPending ? "جارٍ التحصيل..." : "تحصيل بالتقسيم"}
+                  </button>
                 </div>
                 <button disabled={payMutation.isPending} onClick={() => payMutation.mutate({ orderId: selectedOrder.id, method: paymentMethod })} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">{payMutation.isPending ? "جارٍ التحصيل..." : selectedOrder.order_type === "delivery" ? "تحصيل طلب التوصيل" : selectedOrder.order_type === "takeaway" ? "تحصيل طلب التيك أواي" : "تحصيل الطلب"}</button>
               </div>
