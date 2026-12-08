@@ -289,6 +289,19 @@ export default {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleTelegramWebhook(request, env as ReportEnv);
     }
+    // Temporary probe: tells us whether this Worker holds a Supabase service-role
+    // secret, without revealing any value. Removed as soon as it has answered.
+    if (path === "/api/env-probe") {
+      const scope = env as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          serviceRole: Boolean(scope.SUPABASE_SERVICE_ROLE_KEY),
+          supabaseUrl: Boolean(scope.SUPABASE_URL),
+          publishable: Boolean(scope.SUPABASE_PUBLISHABLE_KEY),
+        }),
+        { headers: { "content-type": "application/json", "cache-control": "no-store" } },
+      );
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
