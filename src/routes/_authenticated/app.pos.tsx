@@ -6,6 +6,7 @@ import { createFileRoute, redirect, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
+import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import {
   addToCart, changeDue, computeTotals, isPaidOrder, itemCount, removeLine,
@@ -610,12 +611,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   });
 
   async function recordReceiptPrint(orderId: string): Promise<void> {
-    try {
-      await (supabase as any).rpc("record_order_print", { _order: orderId, _print_kind: "receipt" });
-    } catch (error) {
-      // A failed record keeps the invoice in the alert, which is the safe direction.
-      console.warn("receipt print not recorded", error);
-    }
+    // Quiet by design: a record that fails keeps the invoice in the alert, which is
+    // the safe direction, and the cashier is never shown the failure.
+    await recordOrderPrint(orderId, "receipt");
   }
 
   async function printReceiptFor(order: OrderRow): Promise<boolean> {
@@ -706,15 +704,14 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     printWindow.focus();
     window.setTimeout(() => printWindow.print(), 250);
 
-    const { data, error } = await (supabase as any).rpc("record_order_print", {
-      _order: selectedOrder.id,
-      _print_kind: kind,
-    });
-    if (error) {
-      toast.error("تم فتح الطباعة، لكن تعذر تسجيل عملية الطباعة: " + error.message);
+    const printed = await recordOrderPrint(selectedOrder.id, kind);
+    if (printed === null) {
+      // The document is already on its way to the printer. A failed audit record is
+      // logged quietly instead of being handed to the cashier mid-shift.
+      toast.success("تم إرسال المستند للطباعة.");
       return;
     }
-    toast.success(`تم إرسال المستند للطباعة. عدد مرات الإرسال: ${Number(data ?? 0)}`);
+    toast.success(`تم إرسال المستند للطباعة. عدد مرات الإرسال: ${printed}`);
     await queryClient.invalidateQueries({ queryKey: ["pos-order-print-counts", tenantId, branchId, selectedOrder.id] });
     await queryClient.invalidateQueries({ queryKey: ["pos-order-events", tenantId, branchId, selectedOrder.id] });
   }

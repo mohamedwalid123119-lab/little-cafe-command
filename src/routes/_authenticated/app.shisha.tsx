@@ -5,6 +5,7 @@ import { Check, Clock3, Flame, Printer, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
@@ -192,23 +193,14 @@ function Page() {
     });
 
     // The audit trail, not a gate: a failed record must never swallow the ticket.
-    try {
-      const { data, error } = await (supabase as any).rpc("record_order_print", {
-        _order: order.id,
-        _print_kind: "shisha_ticket",
-      });
-      if (error) {
-        noteShishaPrint({ order: order.order_number, stage: "record-failed", message: error.message });
-        console.warn("shisha ticket: print request not recorded", error.message);
-      } else if (Number(data ?? 0) !== 1) {
-        noteShishaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: Number(data ?? 0) });
-        if (!options?.reprint) return;
-      } else {
-        noteShishaPrint({ order: order.order_number, stage: "recorded" });
-      }
-    } catch (error) {
-      noteShishaPrint({ order: order.order_number, stage: "record-failed", message: String(error) });
-      console.warn("shisha ticket: print request not recorded", error);
+    const recorded = await recordOrderPrint(order.id, "shisha_ticket");
+    if (recorded === null) {
+      noteShishaPrint({ order: order.order_number, stage: "record-failed", message: "print record failed" });
+    } else if (recorded !== 1) {
+      noteShishaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: recorded });
+      if (!options?.reprint) return;
+    } else {
+      noteShishaPrint({ order: order.order_number, stage: "recorded" });
     }
 
     const frame = printCafeHtml(html, order.id);

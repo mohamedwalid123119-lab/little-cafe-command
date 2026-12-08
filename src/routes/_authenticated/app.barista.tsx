@@ -5,6 +5,7 @@ import { Ban, BellRing, Check, ChefHat, Clock3, Printer, RefreshCw, RotateCcw, V
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
@@ -314,25 +315,16 @@ function Page() {
     // many times this order has asked for a barista ticket, so a second station
     // stays quiet. It is the audit trail, not a gate: a refused or failed call
     // must never swallow the ticket the barista needs, so the ticket prints anyway.
-    try {
-      const { data, error } = await (supabase as any).rpc("record_order_print", {
-        _order: order.id,
-        _print_kind: "barista_ticket",
-      });
-      if (error) {
-        noteBaristaPrint({ order: order.order_number, stage: "record-failed", message: error.message });
-        console.warn("barista ticket: print request not recorded", error.message);
-      } else if (Number(data ?? 0) !== 1) {
-        noteBaristaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: Number(data ?? 0) });
-        // A deliberate reprint by the barista prints even though another station
-        // already claimed the first ticket; the count is the audit trail only.
-        if (!options?.reprint) return;
-      } else {
-        noteBaristaPrint({ order: order.order_number, stage: "recorded" });
-      }
-    } catch (error) {
-      noteBaristaPrint({ order: order.order_number, stage: "record-failed", message: String(error) });
-      console.warn("barista ticket: print request not recorded", error);
+    const recorded = await recordOrderPrint(order.id, "barista_ticket");
+    if (recorded === null) {
+      noteBaristaPrint({ order: order.order_number, stage: "record-failed", message: "print record failed" });
+    } else if (recorded !== 1) {
+      noteBaristaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: recorded });
+      // A deliberate reprint by the barista prints even though another station
+      // already claimed the first ticket; the count is the audit trail only.
+      if (!options?.reprint) return;
+    } else {
+      noteBaristaPrint({ order: order.order_number, stage: "recorded" });
     }
 
     const frame = printCafeHtml(html, order.id);
