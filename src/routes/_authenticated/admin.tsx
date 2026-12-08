@@ -40,6 +40,18 @@ type TenantMember = {
   created_at: string; last_sign_in_at: string | null;
 };
 type TenantBranch = { id: string; name: string; is_active: boolean; is_main: boolean };
+
+// Sections a member of each role must land with. The deployed platform-user-admin build
+// gives every new member "pos" alone, so the screen sets the role's own sections right
+// after the account is created instead of leaving the owner to open them by hand.
+const ROLE_DEFAULT_MODULES: Record<TenantMember["role"], string[]> = {
+  owner: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports", "employees", "settings"],
+  manager: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"],
+  cashier: ["pos", "reports"],
+  barista: ["pos"],
+  captain: ["pos"],
+  inventory_manager: ["dashboard", "inventory", "purchasing", "suppliers"],
+};
 type TenantMemberCreateDraft = { phone: string; displayName: string; password: string; role: TenantMember["role"]; branchId: string; reason: string };
 type TenantMemberResetDraft = { userId: string; displayName: string; password: string; reason: string };
 type TenantMemberDraft = {
@@ -841,9 +853,39 @@ function PlatformAdminPage() {
       setErrorMessage(await edgeFunctionErrorMessage(error, data, tr("تعذر إنشاء المستخدم.", "Could not create user.")));
       return;
     }
+    const createdMembershipId = typeof data?.membership_id === "string" ? data.membership_id : null;
+    const accountCreated = Boolean(data?.account_created);
+    let sectionsApplied = false;
+    if (accountCreated && createdMembershipId) {
+      const { error: sectionsError } = await rpcCall("platform_admin_update_tenant_member", {
+        _membership_id: createdMembershipId,
+        _role: memberCreateDraft.role,
+        _branch_id: memberCreateDraft.branchId || null,
+        _modules: ROLE_DEFAULT_MODULES[memberCreateDraft.role] ?? [],
+        _is_active: true,
+        _reason: memberCreateDraft.reason.trim(),
+      });
+      if (sectionsError) {
+        setMemberCreateDraft(null);
+        setErrorMessage(tr(
+          "تم إنشاء الحساب، لكن تعذر فتح أقسام الدور تلقائيًا. افتح «تعديل الصلاحيات» واضبطها يدويًا.",
+          "Account created, but the role's sections could not be opened automatically. Open Edit permissions and set them manually.",
+        ));
+        await loadTenantMembers(selectedTenant.id);
+        return;
+      }
+      sectionsApplied = true;
+    }
     setMemberCreateDraft(null);
-    setSuccessMessage(data?.account_created
-      ? tr("تم إنشاء حساب برقم الموبايل وربطه بالكافيه. يمكن استخدام الرقم وكلمة المرور لتسجيل الدخول.", "Phone-based account created and linked. The user can sign in with the phone and password.")
+    setSuccessMessage(accountCreated
+      ? tr(
+        sectionsApplied
+          ? "تم إنشاء الحساب وربطه بالكافيه، وفتح له أقسام دوره تلقائيًا. يمكن استخدام الرقم وكلمة المرور لتسجيل الدخول."
+          : "تم إنشاء حساب برقم الموبايل وربطه بالكافيه. يمكن استخدام الرقم وكلمة المرور لتسجيل الدخول.",
+        sectionsApplied
+          ? "Phone-based account created, linked, and given its role's sections. The user can sign in with the phone and password."
+          : "Phone-based account created and linked. The user can sign in with the phone and password.",
+      )
       : tr("الحساب موجود بالفعل؛ تمت إضافته أو إعادة تفعيل عضويته في هذا الكافيه.", "Existing account linked or its membership restored for this cafe."));
     await loadTenantMembers(selectedTenant.id);
   }
