@@ -15,6 +15,9 @@ type Draft = { name:string; phone:string; password:string; role:StaffRole; branc
 type Edit = { id:string; name:string; phone:string; role:StaffRole; branchId:string; modules:string[]; active:boolean; reason:string };
 const roles:Record<StaffRole,string>={manager:ROLE_LABELS.manager,cashier:ROLE_LABELS.cashier,barista:ROLE_LABELS.barista,shisha:ROLE_LABELS.shisha,captain:ROLE_LABELS.captain,inventory_manager:ROLE_LABELS.inventory_manager};
 const allModules = Object.keys(PERMISSION_KEYS) as PermissionKey[];
+// The deployed tenant-user-admin answers a role it does not know with this exact sentence.
+const UNKNOWN_ROLE_REFUSAL="راجع الاسم وكلمة المرور والوظيفة";
+function localDigits(phone:string){const d=phone.replace(/\D/g,"");return d.startsWith("0020")?d.slice(2):d.startsWith("20")?d.slice(2):d;}
 async function readEdgeFunctionError(error: unknown): Promise<string | null> {
  const context=(error as {context?:unknown}|null)?.context;
  if(context && typeof context==="object" && "clone" in context && typeof (context as Response).clone==="function"){
@@ -40,15 +43,43 @@ function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:b
  async function create(e:React.FormEvent){
   e.preventDefault();
   if(createInFlight.current)return;
-  const digits=draft.phone.replace(/\D/g,"");
-  const localPhone=digits.startsWith("0020")?digits.slice(2):digits.startsWith("20")?digits.slice(2):digits;
+  const localPhone=localDigits(draft.phone);
   if(!/^01[0125]\d{8}$/.test(localPhone)){toast.error("رقم الموبايل المصري غير صحيح");return;}
   if(!draft.branchId){toast.error("اختار الفرع قبل إنشاء حساب الموظف.");return;}
   createInFlight.current=true;
   setBusy(true);
   try{
-   const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"create",tenant_id:tenantId,display_name:draft.name,phone:draft.phone,password:draft.password,role:draft.role,branch_id:draft.branchId||null,modules:draft.modules,reason:draft.reason}});
-   if(error||data?.error){const detail=data?.error??(await readEdgeFunctionError(error))??error?.message??"تعذر إنشاء الحساب";toast.error(detail);return;}
+   const body={action:"create",tenant_id:tenantId,display_name:draft.name,phone:draft.phone,password:draft.password,role:draft.role,branch_id:draft.branchId||null,modules:draft.modules,reason:draft.reason};
+   const first=await supabase.functions.invoke("tenant-user-admin",{body});
+   const refusal=first.data?.error??(await readEdgeFunctionError(first.error))??first.error?.message??"";
+   const failed=Boolean(first.error||first.data?.error);
+   if(failed&&refusal.includes(UNKNOWN_ROLE_REFUSAL)&&draft.role==="shisha"){
+    // The tenant-user-admin build deployed on the project predates the shisha role: it answers
+    // every shisha hire with the same "check the name, password and job" refusal and makes no
+    // account at all. The repository copy already knows the role, so this path disappears the
+    // moment that function is redeployed. Until then, create the account on a role it accepts
+    // and set the real role and its empty permissions in the database.
+    const before=new Set(members.map(x=>x.id));
+    const retry=await supabase.functions.invoke("tenant-user-admin",{body:{...body,role:"cashier",modules:["pos"]}});
+    const retryRefusal=retry.data?.error??(await readEdgeFunctionError(retry.error))??retry.error?.message??"";
+    if(retry.error||retry.data?.error){toast.error(retryRefusal||"تعذر إنشاء الحساب");return;}
+    let membershipId=(retry.data as {membership_id?:string}|null)?.membership_id;
+    if(!membershipId){
+     const fresh=await qc.fetchQuery(q.members(tenantId));
+     membershipId=fresh.find(x=>!before.has(x.id)&&localDigits(x.profile?.phone??"")===localPhone)?.id;
+    }
+    if(!membershipId){toast.error("تم إنشاء الحساب لكن تعذر ضبط وظيفته. افتح شاشة الموظفين وعدّل وظيفته إلى صنايعي شيشة.");await refresh();return;}
+    const {error:accessError}=await supabase.rpc("owner_update_employee_access",{_tenant:tenantId,_membership:membershipId,_role:"shisha",_branch:draft.branchId,_modules:[],_is_active:true,_reason:draft.reason});
+    if(accessError){
+     // Never leave behind a cashier with till access that the owner never asked for.
+     await supabase.functions.invoke("tenant-user-admin",{body:{action:"delete_employee",tenant_id:tenantId,membership_id:membershipId,reason:"سحب حساب لم تكتمل صلاحياته"}});
+     toast.error(accessError.message);
+     return;
+    }
+   } else if(failed){
+    toast.error(refusal||"تعذر إنشاء الحساب");
+    return;
+   }
    toast.success("تم إنشاء حساب الموظف");
    setCreating(false);
    setDraft({...draft,name:"",phone:"",password:"",modules:[...roleDefaultModules("cashier")]});
@@ -58,7 +89,32 @@ function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:b
  }
  async function deleteEmployee(e:React.FormEvent){e.preventDefault();if(!deleting)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"delete_employee",tenant_id:tenantId,membership_id:deleting.id,reason:deleting.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر حذف الموظف");return;}await supabase.rpc("owner_mark_member_deleted",{_tenant:tenantId,_membership:deleting.id,_reason:deleting.reason});toast.success("تم حذف الموظف من الكافيه");setDeleting(null);await refresh();}
  async function resetPassword(e:React.FormEvent){e.preventDefault();if(!resetting)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"reset_password",tenant_id:tenantId,membership_id:resetting.id,password:resetting.password,reason:resetting.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر تغيير كلمة المرور");return;}toast.success("تم تغيير كلمة مرور الموظف");setResetting(null);}
- async function save(e:React.FormEvent){e.preventDefault();if(!editing)return;if(!editing.branchId){toast.error("اختار فرعًا للموظف قبل حفظ التعديلات.");return;}setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"update",tenant_id:tenantId,membership_id:editing.id,role:editing.role,branch_id:editing.branchId||null,modules:editing.modules,is_active:editing.active,reason:editing.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر حفظ التعديلات");return;}toast.success("تم تحديث صلاحيات الموظف");setEditing(null);await refresh();}
+ async function save(e:React.FormEvent){
+  e.preventDefault();
+  if(!editing)return;
+  if(!editing.branchId){toast.error("اختار فرعًا للموظف قبل حفظ التعديلات.");return;}
+  setBusy(true);
+  const body={action:"update",tenant_id:tenantId,membership_id:editing.id,role:editing.role,branch_id:editing.branchId||null,modules:editing.modules,is_active:editing.active,reason:editing.reason};
+  const first=await supabase.functions.invoke("tenant-user-admin",{body});
+  const refusal=first.data?.error??(await readEdgeFunctionError(first.error))??first.error?.message??"";
+  const failed=Boolean(first.error||first.data?.error);
+  if(failed&&refusal.includes(UNKNOWN_ROLE_REFUSAL)&&editing.role==="shisha"){
+   // Same stale function as in create(): it cannot name the shisha role at all, so the job and
+   // its permissions are saved through the database instead of the function.
+   const {error:accessError}=await supabase.rpc("owner_update_employee_access",{_tenant:tenantId,_membership:editing.id,_role:editing.role,_branch:editing.branchId,_modules:editing.modules,_is_active:editing.active,_reason:editing.reason});
+   setBusy(false);
+   if(accessError){toast.error(accessError.message);return;}
+   toast.success("تم تحديث صلاحيات الموظف");
+   setEditing(null);
+   await refresh();
+   return;
+  }
+  setBusy(false);
+  if(failed){toast.error(refusal||"تعذر حفظ التعديلات");return;}
+  toast.success("تم تحديث صلاحيات الموظف");
+  setEditing(null);
+  await refresh();
+ }
  const active=members.filter(m=>m.is_active).length;
  return <div dir="rtl" className="space-y-6">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">إدارة الموظفين</h2><p className="mt-1 text-sm text-muted-foreground">إنشاء حسابات الفريق وتحديد صلاحيات كل موظف.</p></div>{canManage&&<button onClick={()=>setCreating(!creating)} className="rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground">{creating?"إغلاق":"+ إضافة موظف"}</button>}</div>

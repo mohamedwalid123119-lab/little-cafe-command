@@ -2914,6 +2914,18 @@ export type Database = {
         Args: { _tenant: string; _membership: string; _reason: string }
         Returns: undefined
       }
+      owner_update_employee_access: {
+        Args: {
+          _tenant: string
+          _membership: string
+          _role: string
+          _branch: string
+          _modules: string[]
+          _is_active: boolean
+          _reason: string
+        }
+        Returns: Json
+      }
       platform_admin_create_subscription: {
         Args: {
           _tenant_id: string
