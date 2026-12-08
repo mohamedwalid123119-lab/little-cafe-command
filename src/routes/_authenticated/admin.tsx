@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { csvDownload, localDateTime, money2 } from "@/lib/csv";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CalendarDays,
@@ -118,7 +119,7 @@ type PlatformAnalytics = {
 };
 type AuditEntry = {
   id: string; tenant_id: string | null; tenant_name: string | null;
-  actor_id: string | null; actor_email: string | null; action: string;
+  actor_id: string | null; actor_email: string | null; action: string; event?: string | null;
   entity_type: string | null; entity_id: string | null; summary: string | null;
   details: Record<string, unknown> | null; created_at: string;
 };
@@ -126,6 +127,57 @@ type OverviewSummary = { total: number; active: number; trial: number; attention
 type PlatformStaff = { user_id: string; email: string | null; role: "platform_admin" | "platform_support"; created_at: string };
 
 const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
+
+// The audit log stores raw table actions. A person reading it needs words, not
+// "update" next to a product name.
+const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
+  insert: ["إضافة", "Created"],
+  update: ["تعديل", "Updated"],
+  delete: ["حذف", "Deleted"],
+  platform_admin_update: ["تعديل إداري للاشتراك", "Platform admin subscription update"],
+  "tenant_owner.employee_created": ["إنشاء موظف", "Employee created"],
+  "tenant_owner.employee_updated": ["تعديل موظف", "Employee updated"],
+  "tenant_owner.employee_deleted": ["حذف موظف", "Employee deleted"],
+  "tenant_owner.employee_password_reset": ["تغيير كلمة مرور موظف", "Employee password reset"],
+  "support_session.started": ["بدء جلسة دعم", "Support session started"],
+  "support_session.ended": ["إنهاء جلسة دعم", "Support session ended"],
+};
+
+const AUDIT_ENTITY_LABELS: Record<string, [string, string]> = {
+  products: ["منتج", "Product"],
+  product_variants: ["حجم منتج", "Product variant"],
+  categories: ["قسم", "Category"],
+  orders: ["طلب", "Order"],
+  order_items: ["سطر طلب", "Order line"],
+  purchases: ["فاتورة شراء", "Purchase invoice"],
+  purchase_items: ["سطر فاتورة شراء", "Purchase line"],
+  ingredients: ["مكوّن", "Ingredient"],
+  recipes: ["وصفة", "Recipe"],
+  recipe_items: ["سطر وصفة", "Recipe line"],
+  recipe_cost_snapshots: ["لقطة تكلفة", "Cost snapshot"],
+  inventory_movements: ["حركة مخزون", "Stock movement"],
+  inventory_cost_layers: ["طبقة تكلفة", "Cost layer"],
+  inventory_cost_allocations: ["تخصيص تكلفة", "Cost allocation"],
+  inventory_stocktakes: ["جرد", "Stocktake"],
+  cash_sessions: ["وردية", "Shift"],
+  expenses: ["مصروف", "Expense"],
+  memberships: ["عضوية", "Membership"],
+  membership: ["عضوية", "Membership"],
+  ingredient_cost_history: ["تاريخ تكلفة", "Cost history"],
+};
+
+function auditActionLabel(entry: AuditEntry, ar: boolean): string {
+  const raw = entry.event || entry.action;
+  const found = AUDIT_ACTION_LABELS[raw];
+  if (found) return ar ? found[0] : found[1];
+  return raw.replace(/[._]/g, " ");
+}
+
+function auditEntityLabel(entity: string | null | undefined, ar: boolean): string {
+  if (!entity) return "";
+  const found = AUDIT_ENTITY_LABELS[entity];
+  return found ? (ar ? found[0] : found[1]) : entity.replace(/_/g, " ");
+}
 const CAFE_APP_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -257,6 +309,7 @@ function PlatformAdminPage() {
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState("20");
   const [archiveReason, setArchiveReason] = useState("");
+  const [archiveConfirm, setArchiveConfirm] = useState<boolean | null>(null);
   const [analyticsData, setAnalyticsData] = useState<PlatformAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState("");
@@ -363,25 +416,30 @@ function PlatformAdminPage() {
 
   async function loadTenantDirectory(page = 1, searchValue = search, statusValue = statusFilter) {
     setDirectoryLoading(true);
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-    const { data, error } = isPlatformSupport && !isPlatformAdmin
-      ? await rpc("platform_support_list_tenants", {
-          _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
-        })
-      : await rpc("platform_admin_list_tenants", {
-          _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
-        });
-    if (error) {
-      setErrorMessage(error.message);
-    } else {
-      const result = data as unknown as { page: number; total_count: number; items: Tenant[] };
-      setDirectoryTenants(result.items ?? []);
-      // The admin list call returns no total_count, so the badge read zero and
-      // the next-page button could never enable. Fall back to what came back.
-      setDirectoryTotal(result.total_count ?? result.items?.length ?? 0);
-      setDirectoryPage(result.page ?? page);
+    try {
+      const rpc = supabase.rpc.bind(supabase) as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+      const { data, error } = isPlatformSupport && !isPlatformAdmin
+        ? await rpc("platform_support_list_tenants", {
+            _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
+          })
+        : await rpc("platform_admin_list_tenants", {
+            _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
+          });
+      if (error) {
+        setErrorMessage(error.message);
+      } else {
+        const result = data as unknown as { page: number; total_count: number; items: Tenant[] };
+        setDirectoryTenants(result?.items ?? []);
+        // The admin list call returns no total_count, so the badge read zero and
+        // the next-page button could never enable. Fall back to what came back.
+        setDirectoryTotal(result?.total_count ?? result?.items?.length ?? 0);
+        setDirectoryPage(result?.page ?? page);
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "تعذر تحميل دليل الكافيهات.");
+    } finally {
+      setDirectoryLoading(false);
     }
-    setDirectoryLoading(false);
   }
 
   useEffect(() => {
@@ -429,8 +487,9 @@ function PlatformAdminPage() {
 
   useEffect(() => {
     if (!hasPlatformConsoleAccess || tab !== "cafes") return;
-    const timer = window.setTimeout(() => void loadTenantDirectory(1, search, statusFilter), 250);
-    return () => window.clearTimeout(timer);
+    // Load as soon as the tab opens: a debounced timer here could be cleared by
+    // the next render before it ever fired, leaving the table on "loading".
+    void loadTenantDirectory(1, search, statusFilter);
   }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, search, statusFilter]);
 
   useEffect(() => {
@@ -606,11 +665,16 @@ function PlatformAdminPage() {
   async function loadPlatformStaff() {
     if (!isPlatformAdmin) return;
     setPlatformStaffLoading(true);
-    const rpc = supabase.rpc as unknown as (name: string) => Promise<{ data: unknown; error: { message: string } | null }>;
-    const { data, error } = await rpc("platform_admin_list_platform_staff");
-    if (error) setErrorMessage(error.message);
-    else setPlatformStaff((data ?? []) as PlatformStaff[]);
-    setPlatformStaffLoading(false);
+    try {
+      const rpc = supabase.rpc.bind(supabase) as unknown as (name: string) => Promise<{ data: unknown; error: { message: string } | null }>;
+      const { data, error } = await rpc("platform_admin_list_platform_staff");
+      if (error) setErrorMessage(error.message);
+      else setPlatformStaff((data ?? []) as PlatformStaff[]);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "تعذر تحميل فريق المنصة.");
+    } finally {
+      setPlatformStaffLoading(false);
+    }
   }
 
   async function setPlatformSupportRole(email: string, enabled: boolean) {
@@ -856,10 +920,15 @@ function PlatformAdminPage() {
       setErrorMessage(tr("اكتب سبب الأرشفة أو الاستعادة (5 أحرف على الأقل).", "Enter an archive/restore reason (at least 5 characters)."));
       return;
     }
-    const confirmed = window.confirm(archive
-      ? tr("سيتم إخفاء الكافيه من التشغيل العادي مع الاحتفاظ بكل بياناته. هل تريد المتابعة؟", "This cafe will be hidden from normal operations while all data is retained. Continue?")
-      : tr("سيتم استعادة الكافيه من الأرشيف. هل تريد المتابعة؟", "Restore this cafe from the archive?"));
-    if (!confirmed) return;
+    // The app's own dialog instead of the browser's: the reason already typed and
+    // the consequence are shown together, in the same look as the rest of the app.
+    setArchiveConfirm(archive);
+  }
+
+  async function applyArchive() {
+    if (!selectedTenant || archiveConfirm === null) return;
+    const archive = archiveConfirm;
+    setArchiveConfirm(null);
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
     const { error } = await supabase.rpc("platform_admin_archive_tenant", {
       _tenant_id: selectedTenant.id, _archive: archive, _reason: archiveReason.trim(),
@@ -870,6 +939,76 @@ function PlatformAdminPage() {
     setArchiveReason("");
     setSuccessMessage(archive ? tr("تمت أرشفة الكافيه دون حذف بياناته.", "Cafe archived; no data was deleted.") : tr("تمت استعادة الكافيه.", "Cafe restored."));
     await Promise.all([loadTenantDirectory(directoryPage), loadDashboard()]);
+  }
+
+  // Exports reuse the cafe app's helper: a byte-order mark so Excel reads Arabic,
+  // and Cairo wall-clock dates so the file matches what the console shows.
+  const PLATFORM_TIME_ZONE = "Africa/Cairo";
+
+  function stamp(iso: string | null | undefined): string {
+    if (!iso) return "";
+    const { date, time } = localDateTime(iso, PLATFORM_TIME_ZONE);
+    return `${date} ${time}`;
+  }
+
+  function exportTenantsCsv() {
+    const rows = directoryTenants.map((tenant) => {
+      const sub = (tenant.latest_subscription ?? latestByTenant.get(tenant.id) ?? null) as
+        | { status?: string | null; current_period_end?: string | null; trial_ends_at?: string | null; plan_name?: string | null }
+        | null;
+      return [
+        tenant.name,
+        tenant.phone ?? "",
+        tenant.city ?? "",
+        statusText(tenant.status, true),
+        stamp(tenant.created_at),
+        sub?.plan_name ?? "",
+        sub?.status ? statusText(sub.status, true) : "",
+        stamp(sub?.current_period_end ?? sub?.trial_ends_at ?? null),
+      ];
+    });
+    csvDownload(
+      `cafes-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["الكافيه", "الهاتف", "المدينة", "الحالة", "تاريخ التسجيل", "الباقة", "حالة الاشتراك", "نهاية الفترة"],
+      rows,
+    );
+  }
+
+  function exportSubscriptionsCsv() {
+    const rows = subscriptions.map((sub) => [
+      sub.tenant?.name ?? "",
+      sub.plan?.name_ar ?? "",
+      statusText(sub.status, true),
+      stamp(sub.current_period_start),
+      stamp(sub.current_period_end ?? sub.trial_ends_at),
+      money2(sub.custom_price_egp ?? sub.plan?.price_egp ?? 0),
+      sub.billing_period_days,
+    ]);
+    csvDownload(
+      `subscriptions-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["الكافيه", "الباقة", "الحالة", "بداية الفترة", "نهاية الفترة", "السعر (ج.م)", "مدة الفترة (أيام)"],
+      rows,
+    );
+  }
+
+  function exportAuditCsv() {
+    const rows = activity.map((entry) => {
+      const { date, time } = localDateTime(entry.created_at, PLATFORM_TIME_ZONE);
+      return [
+        date,
+        time,
+        auditActionLabel(entry, true),
+        auditEntityLabel(entry.entity_type, true),
+        entry.tenant_name ?? "",
+        entry.actor_email ?? entry.actor_id ?? "",
+        entry.summary ?? "",
+      ];
+    });
+    csvDownload(
+      `audit-log-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["التاريخ", "الوقت", "النوع", "الكيان", "الكافيه", "المنفذ", "الملخص"],
+      rows,
+    );
   }
 
   async function startSupportSession(destination: "app" | "settings" = "app") {
@@ -1120,7 +1259,10 @@ function PlatformAdminPage() {
           <div className="space-y-4">
             <section className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-xl font-bold">{tr("إدارة الكافيهات", "Cafe management")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("بحث ومراجعة حسابات جميع الكافيهات المسجلة.", "Search and review all registered cafe accounts.")}</p></div>
-              <Badge variant="outline">{numberLabel(directoryTotal, locale)} {tr("نتيجة", "results")}</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="outline">{numberLabel(directoryTotal, locale)} {tr("نتيجة", "results")}</Badge>
+                <Button size="sm" variant="outline" onClick={exportTenantsCsv} disabled={!directoryTenants.length}>{tr("تصدير CSV", "Export CSV")}</Button>
+              </div>
             </section>
             <Card>
               <CardContent className="p-4">
@@ -1149,6 +1291,25 @@ function PlatformAdminPage() {
                       : <Button type="button" variant="destructive" onClick={()=>void archiveTenant(true)} disabled={saving || archiveReason.trim().length<5}>{tr("أرشفة الكافيه", "Archive cafe")}</Button>}
                   </div>
                   <p className="text-xs text-muted-foreground">{tr("الأرشفة لا تحذف بيانات المبيعات أو المخزون أو الفواتير؛ ويمكن استعادة الكافيه لاحقًا. كل إجراء يُسجل في سجل الإدارة.", "Archiving does not delete sales, inventory or billing data. The cafe can be restored later. Every action is recorded in the admin audit log.")}</p>
+                  {archiveConfirm !== null && (
+                    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" role="dialog" aria-modal="true">
+                      <div className="w-full max-w-md rounded-xl border bg-background p-5 shadow-lg">
+                        <h3 className="text-lg font-bold">
+                          {archiveConfirm ? tr("أرشفة الكافيه", "Archive cafe") : tr("استعادة الكافيه", "Restore cafe")}
+                        </h3>
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          {archiveConfirm
+                            ? tr("سيتم إخفاء الكافيه من التشغيل العادي مع الاحتفاظ بكل بياناته. هل تريد المتابعة؟", "This cafe will be hidden from normal operations while all data is retained. Continue?")
+                            : tr("سيتم استعادة الكافيه من الأرشيف. هل تريد المتابعة؟", "Restore this cafe from the archive?")}
+                        </p>
+                        <p className="mt-2 text-xs text-muted-foreground">{tr("السبب المسجل", "Recorded reason")}: {archiveReason.trim()}</p>
+                        <div className="mt-4 flex justify-end gap-2">
+                          <Button variant="outline" size="sm" onClick={() => setArchiveConfirm(null)}>{tr("إلغاء", "Cancel")}</Button>
+                          <Button size="sm" variant={archiveConfirm ? "destructive" : "default"} onClick={() => void applyArchive()} disabled={saving}>{tr("تأكيد", "Confirm")}</Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>}
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Detail label={tr("الهاتف", "Phone")} value={selectedTenant.phone || "—"} />
@@ -1181,7 +1342,7 @@ function PlatformAdminPage() {
                       {subscriptionHistory.map((entry) => (
                         <div key={entry.id} className="rounded-lg border p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-medium">{entry.event === "platform_admin_update" ? tr("تعديل إداري للاشتراك", "Platform admin subscription update") : entry.event}</span>
+                            <span className="font-medium">{auditActionLabel({ event: entry.event, action: entry.event } as unknown as AuditEntry, ar)}</span>
                             <time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.created_at))}</time>
                           </div>
                           <div className="mt-1 text-sm text-muted-foreground">
@@ -1377,7 +1538,7 @@ function PlatformAdminPage() {
                   <Table>
                     <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead>{isPlatformAdmin && <TableHead>{tr("الاشتراك", "Subscription")}</TableHead>}<TableHead /></TableRow></TableHeader>
                     <TableBody>
-                      {loading || directoryLoading ? <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
+                      {directoryLoading ? <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
                         const sub = tenant.latest_subscription ?? latestByTenant.get(tenant.id);
                         return <TableRow key={tenant.id}>
                           <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
@@ -1388,12 +1549,12 @@ function PlatformAdminPage() {
                           <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
                         </TableRow>;
                       })}
-                      {!loading && !directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
+                      {!directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
                     </TableBody>
                   </Table>
                 </div>
                 <div className="space-y-3 p-3 md:hidden">
-                  {loading || directoryLoading ? <LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /> : filteredTenants.map((tenant) => {
+                  {directoryLoading ? <LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /> : filteredTenants.map((tenant) => {
                     const sub = latestByTenant.get(tenant.id);
                     return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
                       <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></div>
@@ -1401,7 +1562,7 @@ function PlatformAdminPage() {
                       {isPlatformAdmin && <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>}
                     </button>;
                   })}
-                  {!loading && !directoryLoading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
+                  {!directoryLoading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
                 </div>
               </CardContent>
             </Card>
@@ -1420,7 +1581,10 @@ function PlatformAdminPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("تعديل الباقة والحالة والمدد والتجديد والإيقاف من إجراء واحد موثق.", "Manage plan, status, periods, renewals and suspension through one audited action.")}</p></div>
-              <Badge variant="outline">{numberLabel(subscriptionTotal,locale)} {tr("اشتراك", "subscriptions")}</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="outline">{numberLabel(subscriptionTotal,locale)} {tr("اشتراك", "subscriptions")}</Badge>
+                <Button size="sm" variant="outline" onClick={exportSubscriptionsCsv} disabled={!subscriptions.length}>{tr("تصدير CSV", "Export CSV")}</Button>
+              </div>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input value={subscriptionSearch} onChange={e=>setSubscriptionSearch(e.target.value)} placeholder={tr("ابحث باسم الكافيه أو الهاتف أو الباقة...", "Search cafe, phone or plan...")} className="flex-1" />
@@ -1732,13 +1896,16 @@ function PlatformAdminPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div><h2 className="text-xl font-bold">{tr("سجل الإدارة الشامل", "Platform-wide audit log")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("كل العمليات الإدارية والتشغيلية مع اسم الكافيه والمنفذ والتوقيت.", "Platform and operational events with cafe, actor and timestamp.")}</p></div>
-              <Badge variant="outline">{numberLabel(auditTotal,locale)} {tr("حدث", "events")}</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="outline">{numberLabel(auditTotal,locale)} {tr("حدث", "events")}</Badge>
+                <Button size="sm" variant="outline" onClick={exportAuditCsv} disabled={!activity.length}>{tr("تصدير CSV", "Export CSV")}</Button>
+              </div>
             </div>
             <Input value={auditSearch} onChange={e=>setAuditSearch(e.target.value)} placeholder={tr("ابحث باسم الكافيه أو المنفذ أو نوع العملية...", "Search cafe, actor or action...")} />
             <Card><CardContent className="space-y-0 p-4">
               {loading ? <LoadingLine text={tr("جارٍ تحميل السجل...", "Loading audit log...")} /> : activity.length === 0 ? <Empty text={tr("لا توجد أحداث مطابقة.", "No matching audit events.")} /> : activity.map((entry) => (
                 <div key={entry.id} className="flex items-start justify-between gap-3 border-b py-4 last:border-0">
-                  <div className="flex min-w-0 items-start gap-3"><div className="rounded-lg bg-muted p-2"><Activity className="size-4 text-amber-500" /></div><div className="min-w-0"><p className="font-medium">{entry.summary || entry.action}</p><p className="mt-1 text-xs text-muted-foreground">{entry.action} · {entry.tenant_name || tr("إجراء على المنصة", "Platform action")}</p><p className="mt-1 text-xs text-muted-foreground">{entry.actor_email || entry.actor_id || "—"}</p>{entry.details?.reason && <p className="mt-1 text-xs text-muted-foreground">{tr("السبب", "Reason")}: {String(entry.details.reason)}</p>}{entry.details && <details className="mt-2 text-xs"><summary className="cursor-pointer text-amber-600">{tr("تفاصيل التغيير والقيم قبل/بعد", "Change details and before/after values")}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2">{JSON.stringify(entry.details,null,2)}</pre></details>}</div></div>
+                  <div className="flex min-w-0 items-start gap-3"><div className="rounded-lg bg-muted p-2"><Activity className="size-4 text-amber-500" /></div><div className="min-w-0"><p className="font-medium">{entry.summary || entry.action}</p><p className="mt-1 text-xs text-muted-foreground">{auditActionLabel(entry, ar)}{entry.entity_type ? " · " + auditEntityLabel(entry.entity_type, ar) : ""} · {entry.tenant_name || tr("إجراء على المنصة", "Platform action")}</p><p className="mt-1 text-xs text-muted-foreground">{entry.actor_email || entry.actor_id || "—"}</p>{entry.details?.reason && <p className="mt-1 text-xs text-muted-foreground">{tr("السبب", "Reason")}: {String(entry.details.reason)}</p>}{entry.details && <details className="mt-2 text-xs"><summary className="cursor-pointer text-amber-600">{tr("تفاصيل التغيير والقيم قبل/بعد", "Change details and before/after values")}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2">{JSON.stringify(entry.details,null,2)}</pre></details>}</div></div>
                   <time className="shrink-0 text-xs text-muted-foreground">{dateLabel(entry.created_at, locale)}</time>
                 </div>
               ))}
