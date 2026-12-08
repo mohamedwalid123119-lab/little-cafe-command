@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Printer, Globe, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { createFileRoute, redirect } from "@tanstack/react-router";
@@ -16,6 +16,13 @@ import { Money } from "@/components/money";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
+import {
+  drainSales,
+  listSales,
+  queueSale,
+  removeSale,
+  type OfflineSale,
+} from "@/lib/offline-sales";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
@@ -244,6 +251,68 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
   const [message, setMessage] = useState("");
+
+  // Selling with no connection: the queue lives on the device, so a reload in
+  // the middle of a service does not lose a sale the customer already paid for.
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  const [queuedSales, setQueuedSales] = useState<OfflineSale[]>([]);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
+
+  const pendingSales = useMemo(() => queuedSales.filter((sale) => sale.status !== "done"), [queuedSales]);
+
+  const reloadQueue = useCallback(async () => {
+    try {
+      setQueuedSales(await listSales());
+    } catch (error) {
+      console.warn("offline queue: read failed", error);
+    }
+  }, []);
+
+  const runSync = useCallback(async () => {
+    if (syncingRef.current) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const result = await drainSales(supabase as unknown as {
+        rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+      });
+      await reloadQueue();
+      if (result.sent > 0) {
+        setMessage(`تم رفع ${result.sent} بيعة كانت محفوظة على الجهاز.`);
+        await refreshData();
+      }
+      if (result.refused > 0) {
+        toast.error(`${result.refused} بيعة السيرفر رفضها. افتح «عرض المعلقة» واقرا السبب.`);
+      }
+    } catch (error) {
+      console.warn("offline queue: sync failed", error);
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [reloadQueue]);
+
+  useEffect(() => {
+    void reloadQueue();
+    const goOnline = () => {
+      setOnline(true);
+      void runSync();
+    };
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    const timer = window.setInterval(() => {
+      if (navigator.onLine) void runSync();
+    }, 30000);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+      window.clearInterval(timer);
+    };
+  }, [reloadQueue, runSync]);
 
   const [filterFrom, setFilterFrom] = useState("");
   const [filterTo, setFilterTo] = useState("");
@@ -911,6 +980,110 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذرت استعادة الطلب."),
   });
 
+  /**
+   * A sale the cashier took with no connection: the paper comes out now, the
+   * server gets it when the connection returns. Cash only, because a card
+   * payment cannot be verified on the device.
+   */
+  async function checkoutOffline() {
+    if (!cart.length) {
+      toast.error("السلة فارغة.");
+      return;
+    }
+    if (!session?.id) {
+      toast.error("لا توجد وردية مفتوحة. الوردية تُفتح بوجود اتصال.");
+      return;
+    }
+    if (paymentMethod !== "cash") {
+      toast.error("أوفلاين الكاش فقط. الشبكة والمحفظة محتاجين اتصال.");
+      return;
+    }
+    if (orderType === "dine_in" && !tableLabel.trim()) {
+      toast.error("اكتب رقم الطاولة.");
+      return;
+    }
+    if (orderType === "delivery" && (!deliveryName.trim() || deliveryPhone.trim().length < 6 || !deliveryAddress.trim())) {
+      toast.error("كمّل بيانات التوصيل: الاسم والتليفون والعنوان.");
+      return;
+    }
+
+    const localNumber = `O-${String((await listSales()).length + 1).padStart(2, "0")}`;
+    const deliveryNote = orderType === "delivery"
+      ? ["توصيل", deliveryName.trim(), deliveryPhone.trim(), deliveryAddress.trim()].join(" · ")
+      : "";
+
+    try {
+      const sale = await queueSale({
+        tenantId,
+        branchId,
+        sessionId: session.id,
+        orderType,
+        tableLabel: tableLabel.trim() || null,
+        notes: [notes.trim(), deliveryNote].filter(Boolean).join(" | ") || null,
+        discount: Number(discount) || 0,
+        subtotal: totals.subtotal,
+        tax: totals.tax,
+        total: totals.total,
+        method: "cash",
+        localNumber,
+        items: cart.map((line) => ({
+          variantId: line.variantId,
+          name: line.name,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          notes: line.notes ?? null,
+        })),
+      });
+      printOfflineTicket(sale);
+      setCart([]);
+      setDiscount("0");
+      setOrderType("dine_in");
+      setTableLabel("");
+      setNotes("");
+      setDeliveryName("");
+      setDeliveryPhone("");
+      setDeliveryAddress("");
+      setReceived("");
+      setMessage(`اتحفظت البيعة ${sale.localNumber} على الجهاز (${money(sale.total, tenant.currency)}). هتترفع لوحدها أول ما النت يرجع.`);
+      await reloadQueue();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ البيعة على الجهاز.");
+    }
+  }
+
+  function printOfflineTicket(sale: OfflineSale) {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      language,
+      settings: ticketSettings,
+      cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
+      currency: (tenant as { currency?: string } | null)?.currency ?? "EGP",
+      order: {
+        orderNumber: sale.localNumber,
+        orderType: sale.orderType,
+        tableLabel: sale.tableLabel,
+        createdAt: sale.createdAt,
+        notes: [sale.notes, "أوفلاين — لم تُرسل للسيرفر بعد"].filter(Boolean).join(" | "),
+        subtotal: sale.subtotal,
+        discount: sale.discount,
+        tax: sale.tax,
+        total: sale.total,
+        paymentMethod: sale.method,
+        items: sale.items.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: Math.round(item.quantity * item.unitPrice * 100) / 100,
+          notes: item.notes ?? null,
+        })),
+      },
+    });
+    const frame = printCafeHtml(html, sale.id);
+    if (!frame) {
+      toast.error("البيعة اتحفظت، لكن الطباعة اتقفلت. اطبعها من قائمة المعلقة.");
+    }
+  }
+
   const payMutation = useMutation({
     mutationFn: async ({ orderId, method }: { orderId: string; method: PaymentMethod }) => {
       const { data, error } = await (supabase as any).rpc("pay_order", {
@@ -1150,6 +1323,58 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
           </select>
         </div>
       </header>
+
+      {(!online || pendingSales.length > 0) && (
+        <section
+          className={`rounded-xl border-2 p-3 ${pendingSales.length > 0 ? "border-amber-600 bg-amber-50 dark:bg-amber-950/40" : "border-slate-400 bg-slate-50 dark:bg-slate-900/40"}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-bold">
+              {online ? "متصل" : "أوفلاين — البيع شغال والبيعات بتتحفظ على الجهاز"}
+              {pendingSales.length > 0 && (
+                <span className="text-amber-800 dark:text-amber-200"> · {pendingSales.length} بيعة مستنية الرفع</span>
+              )}
+            </div>
+            <div className="flex gap-2">
+              {pendingSales.length > 0 && (
+                <button type="button" onClick={() => setQueueOpen((open) => !open)} className="rounded-lg border px-3 py-1.5 text-sm font-bold">
+                  {queueOpen ? "إخفاء المعلقة" : "عرض المعلقة"}
+                </button>
+              )}
+              {online && pendingSales.length > 0 && (
+                <button type="button" onClick={() => void runSync()} disabled={syncing} className="rounded-lg bg-amber-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">
+                  {syncing ? "جارٍ الرفع..." : "ارفع الآن"}
+                </button>
+              )}
+            </div>
+          </div>
+          {queueOpen && (
+            <ul className="mt-3 space-y-2">
+              {pendingSales.map((sale) => (
+                <li key={sale.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-2 text-sm dark:bg-background">
+                  <span className="font-bold">
+                    {sale.localNumber} · {money(sale.total, tenant.currency)} · {new Date(sale.createdAt).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                  <span className={sale.status === "refused" ? "text-red-700" : "text-muted-foreground"}>
+                    {sale.status === "refused"
+                      ? `مرفوضة: ${sale.error ?? ""}`
+                      : sale.status === "sent"
+                        ? "اترفعت، باقي التحصيل"
+                        : sale.status === "drafted"
+                          ? "اتسجلت، باقي الإرسال"
+                          : "مستنية الرفع"}
+                  </span>
+                  {sale.status === "refused" && (
+                    <button type="button" onClick={() => { void removeSale(sale.id).then(reloadQueue); }} className="rounded border px-2 py-1 text-xs">
+                      مسحها بعد المراجعة
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {unprintedOrders.length > 0 && (
         <section className="rounded-xl border-2 border-red-600 bg-red-50 p-4 dark:bg-red-950/40">
@@ -1629,9 +1854,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
               </div>
 
+              {!online && !editingOrderId ? (
+                <button type="button" disabled={!session?.id || !cart.length} onClick={() => void checkoutOffline()} className="w-full rounded-xl bg-amber-700 py-3 font-bold text-white disabled:opacity-40">
+                  تحصيل أوفلاين وحفظ على الجهاز
+                </button>
+              ) : (
               <button disabled={!session?.id || !cart.length || createOrderMutation.isPending || updateOrderMutation.isPending || (orderType === "dine_in" && !tableLabel.trim())} onClick={() => editingOrderId ? updateOrderMutation.mutate() : createOrderMutation.mutate()} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-40">
                 {updateOrderMutation.isPending || createOrderMutation.isPending ? "جارٍ الحفظ..." : editingOrderId ? "حفظ التعديلات وإعادة الإرسال" : "إرسال الطلب للباريستا"}
               </button>
+              )}
             </aside>
 
             <section className="order-2 min-w-0 space-y-4 xl:order-2">
