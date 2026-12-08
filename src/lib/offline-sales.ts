@@ -8,7 +8,7 @@
 import { SALES_STORE, deleteRecord, getAllRecords, putRecord } from "./offline-store";
 import type { OrderType, PaymentMethod } from "./pos";
 
-export type OfflineSaleStatus = "waiting" | "drafted" | "sent" | "done" | "refused";
+export type OfflineSaleStatus = "waiting" | "drafted" | "sent" | "done" | "refused" | "needs_shift" | "needs_stock";
 
 export interface OfflineSaleItem {
   variantId: string;
@@ -128,7 +128,12 @@ const ALREADY_PAID = /مدفوع أو مغلق|بالفعل|already/i;
 // The server refuses a new sale when no shift is open on the till. A queued sale
 // replayed after the shift closed is not a rejection: it waits for the next
 // shift, because marking it refused would hide a real sale from the cashier.
-const SHIFT_CLOSED = /افتح الوردية/;
+const SHIFT_CLOSED = /افتح الوردية|وردية الطلب مغلقة/;
+// Two tills can sell the same last ingredient while both are offline. The server
+// refuses to take stock below zero, so the second replay cannot be paid. That is
+// not a sale to throw away: it is a real sale with a stock problem, and it stays
+// on the device with the ingredient and balance the server named.
+const STOCK_SHORT = /مخزون غير كافٍ/;
 
 export interface DrainResult {
   sent: number;
@@ -192,8 +197,14 @@ export async function drainSales(client: RpcClient, onProgress?: () => void): Pr
       }
       const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
       if (SHIFT_CLOSED.test(message)) {
-        await patchSale(sale.id, { error: "الوردية مغلقة على الخادم — افتح وردية ثم ارفع المعلقة" });
+        // Every later sale would hit the same wall, so the drain stops here.
+        await patchSale(sale.id, { status: "needs_shift", error: message });
         break;
+      }
+      if (STOCK_SHORT.test(message)) {
+        // Other sales may be fine: keep going and leave this one for the cashier.
+        await patchSale(sale.id, { status: "needs_stock", error: message });
+        continue;
       }
       await patchSale(sale.id, { status: "refused", error: message });
       refused += 1;

@@ -1355,16 +1355,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                   <span className="font-bold">
                     {sale.localNumber} · {money(sale.total, tenant.currency)} · {new Date(sale.createdAt).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}
                   </span>
-                  <span className={sale.status === "refused" ? "text-red-700" : "text-muted-foreground"}>
+                  <span className={sale.status === "refused" || sale.status === "needs_stock" ? "text-red-700" : sale.status === "needs_shift" ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground"}>
                     {sale.status === "refused"
                       ? `مرفوضة: ${sale.error ?? ""}`
-                      : sale.status === "sent"
-                        ? "اترفعت، باقي التحصيل"
-                        : sale.status === "drafted"
-                          ? "اتسجلت، باقي الإرسال"
-                          : "مستنية الرفع"}
+                      : sale.status === "needs_stock"
+                        ? `المخزون خلص والسيرفر رفضها: ${sale.error ?? ""} — راجع المخزون، أو احذفها بعد المراجعة`
+                        : sale.status === "needs_shift"
+                          ? `الوردية اتقفلت قبل تحصيلها: ${sale.error ?? ""} — افتح وردية ثم ارفع المعلقة`
+                          : sale.status === "sent"
+                            ? "اترفعت، باقي التحصيل"
+                            : sale.status === "drafted"
+                              ? "اتسجلت، باقي الإرسال"
+                              : "مستنية الرفع"}
                   </span>
-                  {sale.status === "refused" && (
+                  {(sale.status === "refused" || sale.status === "needs_stock") && (
                     <button type="button" onClick={() => { void removeSale(sale.id).then(reloadQueue); }} className="rounded border px-2 py-1 text-xs">
                       مسحها بعد المراجعة
                     </button>
@@ -1459,10 +1463,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                 <input value={closingNote} onChange={(e) => setClosingNote(e.target.value)} maxLength={200} placeholder="مثال: فكة ناقصة أو سحب غير مسجل" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
               </label>
             )}
-            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+            <button disabled={closeSessionMutation.isPending || pendingSales.length > 0 || closingBalance.trim() === "" || sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
           </div>
+          {pendingSales.length > 0 && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية وفيها {pendingSales.length} بيعة لسه على الجهاز. ارفعها الأول من شريط «عرض المعلقة» فوق، وإلا هتتحصّل على وردية تانية والسجل ما يطابقش الدرج.</p>}
           {sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled") && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل تحصيل أو إلغاء الطلبات غير المدفوعة.</p>}
 
           <div className="mt-4 space-y-3 border-t pt-4">
