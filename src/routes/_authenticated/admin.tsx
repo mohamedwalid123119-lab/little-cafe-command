@@ -44,6 +44,17 @@ type TenantBranch = { id: string; name: string; is_active: boolean; is_main: boo
 // Sections a member of each role must land with. The deployed platform-user-admin build
 // gives every new member "pos" alone, so the screen sets the role's own sections right
 // after the account is created instead of leaving the owner to open them by hand.
+// The platform screen shows the same words the cafe owner sees in his own employees list.
+const MEMBER_ROLE_LABELS: Record<string, string> = {
+  owner: "المالك",
+  manager: "مدير",
+  cashier: "كاشير",
+  barista: "باريستا",
+  shisha: "صنايعي شيشة",
+  captain: "كابتن",
+  inventory_manager: "مسؤول مخزون",
+};
+
 const ROLE_DEFAULT_MODULES: Record<TenantMember["role"], string[]> = {
   owner: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports", "employees", "settings"],
   manager: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"],
@@ -1488,7 +1499,7 @@ function PlatformAdminPage() {
                         <div key={member.membership_id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
                           <div className="min-w-0">
                             <div className="font-medium">{member.display_name || member.phone || member.email || member.user_id}</div>
-                            <div className="text-xs text-muted-foreground">{member.phone || member.email || member.user_id} · {member.role} · {member.branch_name || tr("كل الفروع", "All branches")}</div>
+                            <div className="text-xs text-muted-foreground">{member.phone || member.email || member.user_id} · {MEMBER_ROLE_LABELS[member.role] ?? member.role} · {member.branch_name || tr("كل الفروع", "All branches")}</div>
                             <div className="mt-1 flex flex-wrap gap-2 text-xs">
                               <Badge variant={member.is_active ? "default" : "destructive"}>{member.is_active ? tr("نشط", "Active") : tr("معطل", "Disabled")}</Badge>
                               <span className="text-muted-foreground">{tr("آخر دخول", "Last sign-in")}: {dateLabel(member.last_sign_in_at, locale)}</span>
