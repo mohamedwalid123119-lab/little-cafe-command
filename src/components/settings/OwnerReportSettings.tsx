@@ -12,6 +12,7 @@ type ReportSettings = {
   telegram_linked_at: string | null;
   send_hour: number;
   enabled: boolean;
+  daily_enabled: boolean;
 };
 
 const field = "mt-1 h-10 w-full rounded-lg border bg-background px-3";
@@ -28,13 +29,16 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
   const [email, setEmail] = useState("");
   const [sendHour, setSendHour] = useState("22");
   const [enabled, setEnabled] = useState(true);
+  // The daily summary is off unless the owner asks for it. Shift close and the
+  // stocktake are the reports that arrive by default.
+  const [dailyEnabled, setDailyEnabled] = useState(false);
 
   const { data: settings } = useQuery<ReportSettings | null>({
     queryKey: ["owner-report-settings", tenantId],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("tenant_report_settings")
-        .select("channel, email, telegram_chat_id, telegram_link_code, telegram_linked_at, send_hour, enabled")
+        .select("channel, email, telegram_chat_id, telegram_link_code, telegram_linked_at, send_hour, enabled, daily_enabled")
         .eq("tenant_id", tenantId)
         .maybeSingle();
       if (error) return null;
@@ -48,6 +52,7 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
     setEmail(settings.email ?? "");
     setSendHour(String(settings.send_hour));
     setEnabled(settings.enabled);
+    setDailyEnabled(Boolean(settings.daily_enabled));
   }, [settings]);
 
   const saveMutation = useMutation({
@@ -58,6 +63,7 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
         email: email.trim() || null,
         send_hour: Number(sendHour),
         enabled,
+        daily_enabled: dailyEnabled,
         updated_at: new Date().toISOString(),
       };
       const { error } = await (supabase as any)
@@ -66,7 +72,7 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
       if (error) throw error;
     },
     onSuccess: async () => {
-      toast.success("تم حفظ إعدادات التقرير اليومي.");
+      toast.success("تم حفظ إعدادات التقارير.");
       await queryClient.invalidateQueries({ queryKey: ["owner-report-settings", tenantId] });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر حفظ الإعدادات."),
@@ -96,8 +102,8 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
     <section className="mt-6 rounded-2xl border bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-lg font-black">تقرير المالك اليومي</h3>
-          <p className="text-sm text-muted-foreground">تقرير بالمبيعات والتكلفة والمرتجعات يوصل لصاحب الكافيه كل يوم في الميعاد اللي تحدده.</p>
+          <h3 className="text-lg font-black">تقارير المالك على تليجرام</h3>
+          <p className="text-sm text-muted-foreground">تقرير بيوصل لصاحب الكافيه مع كل إغلاق وردية ومع كل جرد، بأرقام الوردية أو الجرد نفسه.</p>
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-bold ${enabled ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
           {enabled ? "مفعّل" : "متوقف"}
@@ -112,7 +118,7 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
             <option value="both">الاتنين</option>
           </select>
         </label>
-        <label className="block text-sm font-semibold">ميعاد الإرسال (ساعة اليوم)
+        <label className="block text-sm font-semibold">ميعاد التقرير اليومي (ساعة اليوم)
           <input type="number" min="0" max="23" value={sendHour} onChange={(event) => setSendHour(event.target.value)} className={field} />
         </label>
         <label className="block text-sm font-semibold">إيميل المالك
@@ -120,7 +126,11 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
         </label>
         <label className="flex items-center gap-2 self-end text-sm font-semibold">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          التقرير اليومي شغال
+          تقارير تليجرام شغالة (إغلاق الوردية والجرد)
+        </label>
+        <label className="flex items-center gap-2 self-end text-sm font-semibold">
+          <input type="checkbox" checked={dailyEnabled} onChange={(event) => setDailyEnabled(event.target.checked)} />
+          تقرير يومي إضافي
         </label>
       </div>
 
