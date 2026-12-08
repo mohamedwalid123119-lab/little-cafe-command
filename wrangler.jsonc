@@ -4,7 +4,7 @@
   "main": "src/server.ts",
   "compatibility_date": "2026-11-30",
   "triggers": {
-    "crons": ["0 * * * *"]
+    "crons": ["*/5 * * * *"]
   },
   "observability": {
     "enabled": true,

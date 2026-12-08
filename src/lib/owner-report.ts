@@ -70,3 +70,64 @@ export function fitTelegramMessage(text: string, limit = 4000): string {
   const lastBreak = cut.lastIndexOf("\n");
   return (lastBreak > 0 ? cut.slice(0, lastBreak) : cut) + "\n…";
 }
+
+/** The tenant's own clock, for a shift window the owner can recognise. */
+function localStamp(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  const date = new Intl.DateTimeFormat("ar-EG", {
+    timeZone,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(at);
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(at);
+  return `${date} ${time}`;
+}
+
+export type ShiftReportPayload = {
+  cafeName: string;
+  currency: string;
+  timeZone: string;
+  openedAt: string;
+  closedAt: string;
+  ordersCount: number;
+  sales: number;
+  cashSales: number;
+  cardSales: number;
+  walletSales: number;
+  openingBalance: number;
+  expectedBalance: number | null;
+  closingBalance: number | null;
+};
+
+/**
+ * One message per closed shift, headed with the cafe and the shift window, so it
+ * cannot be mistaken for the daily report or for another shift.
+ */
+export function buildShiftReportText(payload: ShiftReportPayload): string {
+  const lines: string[] = [];
+  lines.push(`تقرير وردية ${payload.cafeName}`);
+  lines.push(`${localStamp(payload.openedAt, payload.timeZone)} — ${localStamp(payload.closedAt, payload.timeZone)}`);
+  lines.push("");
+  lines.push(`المبيعات: ${money(payload.sales, payload.currency)} من ${payload.ordersCount} طلب`);
+  lines.push(`كاش: ${money(payload.cashSales, payload.currency)} · كارت: ${money(payload.cardSales, payload.currency)} · محفظة: ${money(payload.walletSales, payload.currency)}`);
+  lines.push(`رصيد الفتح: ${money(payload.openingBalance, payload.currency)}`);
+  if (payload.expectedBalance != null) {
+    lines.push(`المتوقع في الدرج: ${money(payload.expectedBalance, payload.currency)}`);
+  }
+  if (payload.closingBalance != null) {
+    lines.push(`الفعلي عند الإغلاق: ${money(payload.closingBalance, payload.currency)}`);
+    if (payload.expectedBalance != null) {
+      const variance = Math.round((payload.closingBalance - payload.expectedBalance) * 100) / 100;
+      lines.push(variance === 0 ? "فرق الخزنة: مطابق" : `فرق الخزنة: ${money(variance, payload.currency)}`);
+    }
+  }
+  lines.push("");
+  lines.push("افتح التقارير في CAFE OS للتفاصيل.");
+  return lines.join("\n");
+}

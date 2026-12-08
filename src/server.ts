@@ -2,7 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { buildOwnerReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
+import { buildOwnerReportText, buildShiftReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
 
 type ServerEntry = {
@@ -119,7 +119,24 @@ async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<
   return new Response("ok");
 }
 
+type ShiftPayload = {
+  opened_at: string;
+  closed_at: string;
+  opening_balance: number | null;
+  expected_balance: number | null;
+  closing_balance: number | null;
+  orders_count: number;
+  sales: number;
+  cash_sales: number;
+  card_sales: number;
+  wallet_sales: number;
+};
+
 type DueReportRow = {
+  kind?: string;
+  outbox_id?: string;
+  payload?: ShiftPayload;
+  timezone?: string;
   tenant_id: string;
   chat_id: number | string;
   cafe_name: string;
@@ -147,6 +164,33 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
 
   for (const row of rows) {
     try {
+      if (row.kind === "shift") {
+        const shift = row.payload;
+        if (!shift) continue;
+        const text = fitTelegramMessage(
+          buildShiftReportText({
+            cafeName: row.cafe_name ?? "CAFE OS",
+            currency: row.currency ?? "EGP",
+            timeZone: row.timezone ?? "Africa/Cairo",
+            openedAt: shift.opened_at,
+            closedAt: shift.closed_at,
+            ordersCount: Number(shift.orders_count ?? 0),
+            sales: Number(shift.sales ?? 0),
+            cashSales: Number(shift.cash_sales ?? 0),
+            cardSales: Number(shift.card_sales ?? 0),
+            walletSales: Number(shift.wallet_sales ?? 0),
+            openingBalance: Number(shift.opening_balance ?? 0),
+            expectedBalance: shift.expected_balance == null ? null : Number(shift.expected_balance),
+            closingBalance: shift.closing_balance == null ? null : Number(shift.closing_balance),
+          }),
+        );
+        const shiftSent = await sendTelegram(token, row.chat_id, text);
+        if (shiftSent && row.outbox_id) {
+          await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
+        }
+        continue;
+      }
+
       const payload: OwnerReportPayload = {
         cafeName: row.cafe_name ?? "CAFE OS",
         currency: row.currency ?? "EGP",

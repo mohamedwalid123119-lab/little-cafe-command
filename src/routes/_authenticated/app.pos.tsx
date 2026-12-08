@@ -638,17 +638,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
           `فرق الخزنة ${variance > 0 ? "زيادة" : "عجز"} ${Math.abs(variance).toFixed(2)} عن المتوقع (${expected.toFixed(2)}). اكتب سبب الفرق قبل إغلاق الوردية.`
         );
       }
-      const patch: { status: string; closing_balance: number; closed_by: string; notes?: string } = {
-        status: "closed",
-        closing_balance: amount,
-        closed_by: user.id,
-      };
-      if (variance !== 0) patch.notes = `فرق الخزنة: ${variance.toFixed(2)} — ${reason}`;
-      const { error } = await supabase
-        .from("cash_sessions")
-        .update(patch)
-        .eq("id", session.id)
-        .eq("status", "open");
+      // Close through the guarded call: a role that may not close a shift is told
+      // why, instead of the row quietly not matching.
+      const { error } = await (supabase as any).rpc("close_cash_session", {
+        _session: session.id,
+        _closing_balance: amount,
+        _notes: variance !== 0 ? `فرق الخزنة: ${variance.toFixed(2)} — ${reason}` : null,
+      });
       if (error) throw error;
       return variance;
     },
