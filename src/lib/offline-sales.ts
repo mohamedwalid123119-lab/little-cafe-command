@@ -125,6 +125,10 @@ type RpcClient = { rpc: (name: string, args: Record<string, unknown>) => Promise
 
 const ALREADY_SENT = /مرسل|بالفعل|already/i;
 const ALREADY_PAID = /مدفوع أو مغلق|بالفعل|already/i;
+// The server refuses a new sale when no shift is open on the till. A queued sale
+// replayed after the shift closed is not a rejection: it waits for the next
+// shift, because marking it refused would hide a real sale from the cashier.
+const SHIFT_CLOSED = /افتح الوردية/;
 
 export interface DrainResult {
   sent: number;
@@ -187,6 +191,10 @@ export async function drainSales(client: RpcClient, onProgress?: () => void): Pr
         break;
       }
       const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
+      if (SHIFT_CLOSED.test(message)) {
+        await patchSale(sale.id, { error: "الوردية مغلقة على الخادم — افتح وردية ثم ارفع المعلقة" });
+        break;
+      }
       await patchSale(sale.id, { status: "refused", error: message });
       refused += 1;
     }
