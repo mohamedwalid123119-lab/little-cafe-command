@@ -71,7 +71,18 @@ type OrderRow = {
   barista_rejection_reason?: string | null;
   deleted_at?: string | null;
   deleted_by?: string | null;
-  order_items?: { variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
+  refunded_amount?: number | null;
+  order_items?: { id?: string; variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null; refunded_quantity?: number | null }[];
+};
+
+type OrderRefundRow = {
+  id: string;
+  amount: number;
+  reason: string;
+  restocked: boolean;
+  created_at: string;
+  actor_id: string | null;
+  order_refund_items?: { quantity: number; amount: number; order_item_id: string }[];
 };
 
 const money = (n: number, currency: string) => <Money value={Number(n || 0)} currency={currency} />;
@@ -161,6 +172,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const autoPrintReceipt = useAutoPrintReceipt(tenantId, branchId || null);
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
+  const [refundFormOpen, setRefundFormOpen] = useState(false);
+  const [refundLines, setRefundLines] = useState<Record<string, string>>({});
+  const [refundReason, setRefundReason] = useState("");
+  const [refundRestock, setRefundRestock] = useState(true);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
   // A receipt that failed to print must stay visible: the money is collected and
@@ -233,8 +248,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
         .select(`
           id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label, created_by,
-          deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason,
-          order_items(variant_id, product_name, quantity, unit_price, line_total, notes)
+          deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason, refunded_amount,
+          order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity)
         `)
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
@@ -244,6 +259,25 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       return (data ?? []) as OrderRow[];
     },
   });
+
+  const { data: orderRefunds = [], refetch: refetchOrderRefunds } = useQuery<OrderRefundRow[]>({
+    queryKey: ["pos-order-refunds", tenantId, selectedOrder?.id],
+    enabled: Boolean(selectedOrder?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("order_refunds")
+        .select("id, amount, reason, restocked, created_at, actor_id, order_refund_items(quantity, amount, order_item_id)")
+        .eq("order_id", selectedOrder!.id)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as OrderRefundRow[];
+    },
+  });
+
+  const refundableLines = (selectedOrder?.order_items ?? []).filter(
+    (item) => Number(item.quantity) - Number(item.refunded_quantity ?? 0) > 0,
+  );
+  const orderRefundedTotal = Number(selectedOrder?.refunded_amount ?? 0);
 
   const { data: onlineOrders = [], refetch: refetchOnlineOrders } = useQuery<OrderRow[]>({
     queryKey: ["pos-online-orders", tenantId, branchId],
@@ -622,6 +656,41 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       ]);
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تسجيل الحركة النقدية."),
+  });
+
+  const refundMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
+      const items = Object.entries(refundLines)
+        .map(([order_item_id, quantity]) => ({ order_item_id, quantity: Number(quantity) }))
+        .filter((item) => Number.isFinite(item.quantity) && item.quantity > 0);
+      if (items.length === 0) throw new Error("حدد كمية الإرجاع للصنف الراجع.");
+      if (refundReason.trim().length < 3) throw new Error("اكتب سبب المرتجع من 3 أحرف على الأقل.");
+      const { data, error } = await (supabase as any).rpc("refund_order_items", {
+        _order: selectedOrder.id,
+        _items: items,
+        _reason: refundReason.trim(),
+        _restock: refundRestock,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: async () => {
+      const orderId = selectedOrder?.id;
+      toast.success(refundRestock ? "تم تسجيل المرتجع ورجوع المخزون إلى طبقاته." : "تم تسجيل المرتجع بدون إرجاع مخزون.");
+      setRefundFormOpen(false);
+      setRefundLines({});
+      setRefundReason("");
+      const { data } = await refetchOrders();
+      const fresh = (data ?? []).find((order) => order.id === orderId);
+      if (fresh) setSelectedOrder(fresh);
+      await Promise.all([
+        refetchOrderRefunds(),
+        queryClient.invalidateQueries({ queryKey: ["pos-cash-movements", tenantId, branchId] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
+      ]);
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع."),
   });
 
   const deleteOrderMutation = useMutation({
@@ -1417,7 +1486,14 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
               <div className="grid grid-cols-[1fr_auto_auto] gap-2 bg-muted p-3 text-xs font-bold"><span>الصنف</span><span>الكمية</span><span>الإجمالي</span></div>
               {(selectedOrder.order_items ?? []).map((item, i) => (
                 <div key={i} className="grid grid-cols-[1fr_auto_auto] gap-2 border-t p-3 text-sm">
-                  <div>{item.product_name}{item.notes && <p className="mt-1 whitespace-pre-wrap rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"><b>تعليق الباريستا:</b> {item.notes}</p>}</div>
+                  <div>{item.product_name}{item.notes && <p className="mt-1 whitespace-pre-wrap rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"><b>تعليق الباريستا:</b> {item.notes}</p>}
+                    {Number(item.refunded_quantity ?? 0) > 0 && (
+                      <p className="mt-1 rounded-md bg-rose-500/10 p-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                        مرتجع × {Number(item.refunded_quantity)} · {money(Number(item.refunded_quantity) * Number(item.unit_price ?? 0), tenant.currency)}
+                        {Number(item.refunded_quantity) < Number(item.quantity) && <span className="opacity-80"> (من أصل {Number(item.quantity)})</span>}
+                      </p>
+                    )}
+                  </div>
                   <span>{item.quantity}</span>
                   <b>{money(Number(item.line_total ?? Number(item.unit_price ?? 0) * item.quantity), tenant.currency)}</b>
                 </div>
@@ -1428,8 +1504,62 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
               <div className="flex justify-between"><span>الخصم</span><b>{money(Number(selectedOrder.discount ?? 0), tenant.currency)}</b></div>
               <div className="flex justify-between"><span>الضريبة</span><b>{money(Number(selectedOrder.tax ?? 0), tenant.currency)}</b></div>
               <div className="flex justify-between border-t pt-3 text-xl font-black"><span>الإجمالي</span><span className="text-primary">{money(Number(selectedOrder.total), tenant.currency)}</span></div>
+              {orderRefundedTotal > 0 && (
+                <>
+                  <div className="flex justify-between"><span>المدفوع في الأصل</span><b>{money(Number(selectedOrder.total), tenant.currency)}</b></div>
+                  <div className="flex justify-between text-rose-700 dark:text-rose-300"><span>المرتجع</span><b>{money(orderRefundedTotal, tenant.currency)}</b></div>
+                  <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الصافي بعد المرتجع</span><span>{money(Number(selectedOrder.total) - orderRefundedTotal, tenant.currency)}</span></div>
+                </>
+              )}
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات الطلب / العميل: {selectedOrder.notes}</p>}
+            {(selectedOrder.payment_status === "paid" || orderRefundedTotal > 0) && (
+              <div className="mt-4 rounded-xl border border-rose-500/30 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-rose-700 dark:text-rose-300">مرتجع</h4>
+                  {refundableLines.length > 0 && selectedOrder.payment_status !== "cancelled" && (
+                    <button type="button" onClick={() => { setRefundFormOpen((open) => !open); setRefundLines({}); }} className="rounded-lg border border-rose-500/40 px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-300">
+                      {refundFormOpen ? "إلغاء" : "تسجيل مرتجع"}
+                    </button>
+                  )}
+                </div>
+                {refundFormOpen && (
+                  <div className="mt-3 space-y-3">
+                    {refundableLines.map((item) => (
+                      <label key={item.id} className="flex items-center justify-between gap-2 text-sm">
+                        <span>{item.product_name} <span className="text-xs text-muted-foreground">(متاح {Number(item.quantity) - Number(item.refunded_quantity ?? 0)})</span></span>
+                        <input type="number" min="0" max={Number(item.quantity) - Number(item.refunded_quantity ?? 0)} step="1" value={refundLines[item.id ?? ""] ?? ""} onChange={(e) => setRefundLines((current) => ({ ...current, [item.id ?? ""]: e.target.value }))} className="h-9 w-20 rounded-lg border bg-background px-2 text-center" placeholder="0" />
+                      </label>
+                    ))}
+                    <label className="block text-sm font-semibold">سبب المرتجع
+                      <input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" placeholder="مثال: العميل رجع المشروب" />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={refundRestock} onChange={(e) => setRefundRestock(e.target.checked)} />
+                      إرجاع المخزون (يرجع للمخزون ومن طبقات التكلفة اللي خرج منها)
+                    </label>
+                    <button type="button" disabled={refundMutation.isPending} onClick={() => refundMutation.mutate()} className="min-h-11 w-full rounded-xl bg-rose-700 px-4 py-2 font-bold text-white disabled:opacity-50">
+                      {refundMutation.isPending ? "جارٍ تسجيل المرتجع..." : "تأكيد المرتجع"}
+                    </button>
+                    <p className="text-xs text-muted-foreground">المرتجع بيتسجل على الوردية المفتوحة الآن، والورديات المقفولة مابتتفتحش تاني.</p>
+                  </div>
+                )}
+                {orderRefunds.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    {orderRefunds.map((refund) => (
+                      <div key={refund.id} className="rounded-lg bg-rose-500/5 p-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <b>{money(Number(refund.amount), tenant.currency)} · {refund.restocked ? "مع إرجاع مخزون" : "بدون إرجاع مخزون"}</b>
+                          <time className="text-muted-foreground">{dateLabel(refund.created_at)} · {time(refund.created_at)}</time>
+                        </div>
+                        <p className="mt-1">السبب: {refund.reason}</p>
+                        <p className="mt-1 text-muted-foreground">الأصناف: {(refund.order_refund_items ?? []).map((line) => "× " + Number(line.quantity)).join(" · ") || "—"}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="mt-4 rounded-xl border p-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="font-bold">سجل عمليات الطلب</h4>

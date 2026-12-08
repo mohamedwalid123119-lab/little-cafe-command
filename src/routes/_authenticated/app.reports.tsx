@@ -241,6 +241,24 @@ function Reports({
     staleTime: 30000,
   });
 
+  const refundsQuery = useQuery<{ count: number; amount: number; restocked_amount: number } | null>({
+    queryKey: ["refunds-summary", tenantId, branch, from, to],
+    enabled: Boolean(from && to && from <= to),
+    staleTime: 30000,
+    queryFn: async () => {
+      const { data: summary, error } = await (supabase as any).rpc("refunds_summary", {
+        _tenant: tenantId,
+        _branch: branch === "all" ? null : branch,
+        _from: from,
+        _to: to,
+      });
+      // The function arrives with the refunds migration; until that is applied the
+      // reports page simply has no returns figure rather than failing to load.
+      if (error) return null;
+      return summary as unknown as { count: number; amount: number; restocked_amount: number };
+    },
+  });
+
   const data = reportQuery.data;
   const daily = dailyQuery.data ?? [];
   const shifts = shiftsQuery.data ?? [];
@@ -255,6 +273,8 @@ function Reports({
   }
 
   const showCosts = canSeeCosts({ role, modules });
+  const refundsAmount = Number(refundsQuery.data?.amount ?? 0);
+  const refundsCount = Number(refundsQuery.data?.count ?? 0);
 
   // The database returns null profit when costing is incomplete, which used to show as
   // "غير متاح" for every profit line. The same numbers are computable from the payload, so
@@ -393,6 +413,12 @@ function Reports({
                   <p className="mt-2 text-xl font-bold tabular-nums">{value}</p>
                 </article>
               ))}
+              {refundsCount > 0 && (
+                <article className="rounded-xl border border-rose-500/30 bg-card p-4">
+                  <p className="text-sm text-muted-foreground">المرتجعات ({num(refundsCount)})</p>
+                  <p className="mt-2 text-xl font-bold tabular-nums text-rose-700 dark:text-rose-300">{money(refundsAmount)}</p>
+                </article>
+              )}
             </div>
 
             {showCosts && profitIsEstimated && (
