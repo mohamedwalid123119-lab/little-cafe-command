@@ -188,8 +188,8 @@ async function sendDueOwnerReports(env: ReportEnv, now = new Date()): Promise<vo
     try {
       const report = await serviceRpc<{
         sales?: { orders_count?: number; total_sales?: number; net_sales?: number };
-        costs?: { fifo_cogs?: number };
-        profit?: { gross_profit?: number | null };
+        costs?: { fifo_cogs?: number; uncosted_items?: number };
+        profit?: { gross_profit?: number | null; net_profit?: number | null };
         expenses?: { total?: number };
       }>(env, "detailed_profit_report", {
         _tenant: row.tenant_id,
@@ -216,6 +216,8 @@ async function sendDueOwnerReports(env: ReportEnv, now = new Date()): Promise<vo
         netSales: Number(report?.sales?.net_sales ?? 0),
         fifoCogs: report?.costs?.fifo_cogs ?? null,
         grossProfit: report?.profit?.gross_profit ?? null,
+        netProfit: report?.profit?.net_profit ?? null,
+        uncostedItems: Number(report?.costs?.uncosted_items ?? 0),
         expensesTotal: report?.expenses?.total ?? null,
         refundsAmount: refunds?.amount ?? null,
         refundsCount: refunds?.count ?? null,

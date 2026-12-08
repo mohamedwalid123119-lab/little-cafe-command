@@ -11,6 +11,8 @@ export type OwnerReportPayload = {
   netSales: number;
   fifoCogs: number | null;
   grossProfit: number | null;
+  netProfit: number | null;
+  uncostedItems: number;
   expensesTotal: number | null;
   refundsAmount: number | null;
   refundsCount: number | null;
@@ -24,6 +26,8 @@ const money = (value: number | null | undefined, currency: string) => {
 
 export function buildOwnerReportText(payload: OwnerReportPayload): string {
   const lines: string[] = [];
+  const uncosted = Number(payload.uncostedItems ?? 0);
+  const marginNote = uncosted > 0 ? ` (تقديري — ${uncosted} صنف بدون تكلفة)` : "";
   lines.push(`تقرير ${payload.cafeName} — ${payload.to}`);
   lines.push("");
   lines.push(`المبيعات: ${money(payload.netSales, payload.currency)} من ${payload.ordersCount} طلب`);
@@ -34,10 +38,18 @@ export function buildOwnerReportText(payload: OwnerReportPayload): string {
     lines.push(`تكلفة الخامات: ${money(payload.fifoCogs, payload.currency)}`);
   }
   if (payload.grossProfit != null) {
-    lines.push(`مجمل الربح: ${money(payload.grossProfit, payload.currency)}`);
+    lines.push(`هامش الربح: ${money(payload.grossProfit, payload.currency)}${marginNote}`);
+  } else if (payload.fifoCogs != null) {
+    // The margin is sales minus cost of goods; show it even when the cost is partial,
+    // but never as a clean figure when items are still uncosted.
+    const margin = payload.netSales - payload.fifoCogs;
+    lines.push(`هامش الربح: ${money(margin, payload.currency)}${marginNote || " (تقديري)"}`);
   }
   if (payload.expensesTotal != null && payload.expensesTotal > 0) {
     lines.push(`المصروفات: ${money(payload.expensesTotal, payload.currency)}`);
+  }
+  if (payload.netProfit != null) {
+    lines.push(`الربح: ${money(payload.netProfit, payload.currency)}`);
   }
   if (payload.topItems.length > 0) {
     lines.push("");
