@@ -115,12 +115,16 @@ function Page() {
     .filter((product) => product.is_active && (categoryFilter === "all" || product.category_id === categoryFilter))
     .flatMap((product) => (product.product_variants ?? [])
       .map((variant) => ({ product, variant })));
-  const rawIngredients = ingredients.filter((ingredient) => ingredient.is_active && ingredient.kind === "raw");
+  // The grid has to carry packaging too (cups, lids, water, bags), not only raw
+  // materials: a drink's real cost is bean + milk + cup. Raw materials come first.
+  const matrixIngredients = ingredients
+    .filter((ingredient) => ingredient.is_active && (ingredient.kind === "raw" || ingredient.kind === "packaging"))
+    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "raw" ? -1 : 1));
   const matrixQuantity = (recipeId: string | null, ingredientId: string) => {
     if (!recipeId) return "";
     const item = gridItems.find((entry) => entry.recipe_id === recipeId && entry.ingredient_id === ingredientId);
     if (!item) return "";
-    const ingredient = rawIngredients.find((entry) => entry.id === ingredientId);
+    const ingredient = matrixIngredients.find((entry) => entry.id === ingredientId);
     const usedUnit = units.find((entry) => entry.code === item.unit);
     const baseUnit = units.find((entry) => entry.code === ingredient?.base_unit);
     const amount = usedUnit && baseUnit
@@ -135,7 +139,37 @@ function Page() {
     setMessage("");
     try {
       const value = rawValue.trim();
+      const amount = value ? Number(value) : 0;
+      if (value && (!Number.isFinite(amount) || amount <= 0)) {
+        throw new Error(t("أدخل كمية أكبر من صفر أو اترك الخانة فارغة.", "Enter a quantity greater than zero or leave the cell empty."));
+      }
       let recipeId = variant.recipe_id ?? null;
+      if (!recipeId && value) {
+        // Filling several cells for the same variant before the grid refreshes used
+        // to create one recipe row per cell and leave the rest orphaned. Claim the
+        // variant first: only the save that actually wins the link keeps its recipe.
+        const { data: created, error: createError } = await supabase.from("recipes").insert({
+          tenant_id: tenantId,
+          name: variant.name && variant.name !== "عادي" ? `${product.name} - ${variant.name}` : product.name,
+          kind: "menu_item", yield_quantity: 1, yield_unit: "pcs",
+        }).select("id").single();
+        if (createError) throw createError;
+        const { data: claimed, error: claimError } = await supabase.from("product_variants")
+          .update({ recipe_id: created.id })
+          .eq("id", variant.id).eq("tenant_id", tenantId).is("recipe_id", null)
+          .select("id");
+        if (claimError || !claimed || claimed.length === 0) {
+          await supabase.from("recipes").delete().eq("id", created.id).eq("tenant_id", tenantId);
+          if (claimError) throw claimError;
+          const { data: current, error: readError } = await supabase.from("product_variants")
+            .select("recipe_id").eq("id", variant.id).eq("tenant_id", tenantId).maybeSingle();
+          if (readError) throw readError;
+          recipeId = current?.recipe_id ?? null;
+          if (!recipeId) throw new Error(t("تعذر ربط الوصفة بالمنتج. حاول مرة أخرى.", "Could not link a recipe to this product. Try again."));
+        } else {
+          recipeId = created.id;
+        }
+      }
       const existing = recipeId ? gridItems.find((entry) => entry.recipe_id === recipeId && entry.ingredient_id === ingredient.id) : undefined;
       if (!value) {
         if (existing) {
@@ -143,20 +177,7 @@ function Page() {
           if (error) throw error;
         }
       } else {
-        const amount = Number(value);
-        if (!Number.isFinite(amount) || amount <= 0) throw new Error(t("أدخل كمية أكبر من صفر أو اترك الخانة فارغة.", "Enter a quantity greater than zero or leave the cell empty."));
-        if (!recipeId) {
-          const { data: created, error: createError } = await supabase.from("recipes").insert({
-            tenant_id: tenantId,
-            name: variant.name && variant.name !== "عادي" ? `${product.name} - ${variant.name}` : product.name,
-            kind: "menu_item", yield_quantity: 1, yield_unit: "pcs",
-          }).select("id").single();
-          if (createError) throw createError;
-          recipeId = created.id;
-          const { error: linkError } = await supabase.from("product_variants").update({ recipe_id: recipeId })
-            .eq("id", variant.id).eq("tenant_id", tenantId);
-          if (linkError) throw linkError;
-        }
+        if (!recipeId) throw new Error(t("تعذر ربط الوصفة بالمنتج. حاول مرة أخرى.", "Could not link a recipe to this product. Try again."));
         const payload = { quantity: amount, unit: ingredient.base_unit };
         if (existing) {
           const { error } = await supabase.from("recipe_items").update(payload).eq("id", existing.id).eq("tenant_id", tenantId);
@@ -569,7 +590,7 @@ function Page() {
               <div className="text-xs text-muted-foreground">{t("منتج", "Products")}</div>
             </div>
             <div className="min-w-24 rounded-lg border bg-card px-4 py-2">
-              <div className="text-xl font-bold tabular-nums">{rawIngredients.length}</div>
+              <div className="text-xl font-bold tabular-nums">{matrixIngredients.length}</div>
               <div className="text-xs text-muted-foreground">{t("خامة", "Ingredients")}</div>
             </div>
           </div>
@@ -599,7 +620,7 @@ function Page() {
             <div>
               <h2 className="font-bold">{t("جدول ربط المنتجات بالخامات", "Product / Ingredient Grid")}</h2>
               <p className="text-xs text-muted-foreground">{t("اضغط على أي خلية لإدخال الكمية. اتركها فارغة إذا كانت الخامة غير مستخدمة.", "Enter the amount directly in a cell. Leave it blank when the ingredient is not used.")}</p>
-              {rawIngredients.length === 0 && <p className="mt-1 text-xs font-medium text-amber-600">{t("الجدول ظاهر، لكن لا توجد خامات نشطة في المخزون لتظهر كأعمدة. أضف الخامات من المخزون أولاً.", "The grid is visible, but there are no active raw materials to use as columns. Add raw materials in Inventory first.")}</p>}
+              {matrixIngredients.length === 0 && <p className="mt-1 text-xs font-medium text-amber-600">{t("الجدول ظاهر، لكن لا توجد خامات نشطة في المخزون لتظهر كأعمدة. أضف الخامات من المخزون أولاً.", "The grid is visible, but there are no active raw materials to use as columns. Add raw materials in Inventory first.")}</p>}
             </div>
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">{t("حفظ تلقائي عند مغادرة الخلية", "Auto-save on cell exit")}</span>
           </div>
@@ -612,7 +633,7 @@ function Page() {
                 <thead className="sticky top-0 z-20">
                   <tr className="bg-muted">
                     <th className="sticky right-0 z-30 min-w-56 border-b border-l bg-muted px-4 py-3 text-start">{t("المنتج", "Product")}</th>
-                    {rawIngredients.map((ingredient) => (
+                    {matrixIngredients.map((ingredient) => (
                       <th key={ingredient.id} className="min-w-36 border-b border-l px-3 py-3 text-center">
                         <div className="font-bold">{ingredient.name}</div>
                         <div className="mt-1 text-xs font-normal text-muted-foreground">{unitName(ingredient.base_unit)}</div>
@@ -630,7 +651,7 @@ function Page() {
                       // The matrix cell quantities remain editable, but the displayed total must match
                       // the same costing calculation used by the recipe and variant costing views.
                       const linkedRecipe = recipeId ? recipes.find((recipe) => recipe.id === recipeId) : undefined;
-                      const calculatedTotal = rawIngredients.reduce((sum, ingredient) =>
+                      const calculatedTotal = matrixIngredients.reduce((sum, ingredient) =>
                         sum + Number(matrixQuantity(recipeId, ingredient.id) || 0) * Number(ingredient.cost_per_base_unit || 0), 0);
                       const storedIngredientCost = Number(linkedRecipe?.ingredient_cost);
                       const total = linkedRecipe && Number.isFinite(storedIngredientCost)
@@ -643,7 +664,7 @@ function Page() {
                             {variant.name && variant.name !== "عادي" && <div className="mt-1 text-xs text-muted-foreground">{variant.name}</div>}
                             {!recipeId && <div className="mt-1 text-xs text-amber-600">{t("لم تُحدد مكونات بعد", "Not configured yet")}</div>}
                           </th>
-                          {rawIngredients.map((ingredient) => {
+                          {matrixIngredients.map((ingredient) => {
                             const key = `${variant.id}:${ingredient.id}`;
                             const value = matrixQuantity(recipeId, ingredient.id);
                             return (
