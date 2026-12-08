@@ -1,4 +1,5 @@
 
+import { Money } from "@/components/money";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -24,10 +25,7 @@ export const Route = createFileRoute("/_authenticated/app/cost")({
 });
 
 function money(value: number, currency = "EGP", language: "ar" | "en" = "ar") {
-  return `${value.toLocaleString(language === "ar" ? "ar-EG" : "en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ${currency}`;
+  return <Money value={value} currency={currency} locale={language === "ar" ? "ar-EG" : "en-US"} />;
 }
 
 function percentage(value: number | null) {

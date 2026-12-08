@@ -12,6 +12,7 @@ import {
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentMethod,
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
+import { Money } from "@/components/money";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
@@ -73,8 +74,7 @@ type OrderRow = {
   order_items?: { variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null }[];
 };
 
-const money = (n: number, currency: string) =>
-  `${Number(n || 0).toLocaleString("ar-EG", { maximumFractionDigits: 2 })} ${currency}`;
+const money = (n: number, currency: string) => <Money value={Number(n || 0)} currency={currency} />;
 
 const time = (value: string) =>
   new Date(value).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });

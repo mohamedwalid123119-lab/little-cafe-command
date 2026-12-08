@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Money } from "@/components/money";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
@@ -59,7 +60,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
   const [search, setSearch] = useState("");
   const currency = tenant.currency || "EGP";
   const locale = "ar-EG";
-  const money = (value: number) => new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 2 }).format(value || 0);
+  const money = (value: number) => <Money value={Number(value || 0)} currency={currency} locale={locale} />;
   const unitCost = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 8, minimumFractionDigits: 0 }).format(value || 0);
   const displayUnit = (unit?: string | null) => ({ g: "جم", ml: "مللي", pcs: "قطعة" }[unit ?? ""] ?? unit ?? "");
   const number = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(value || 0);

@@ -16,6 +16,7 @@ import {
   type DashboardData,
   type RangePreset,
 } from "@/lib/dashboard";
+import { Money } from "@/components/money";
 
 export const Route = createFileRoute("/_authenticated/app/")({
   head: () => ({
@@ -193,15 +194,15 @@ function Dashboard({
   const profitEstimate = estimateProfit(profitReport.data, data?.current.expenses);
 
   function money(value: number | null | undefined) {
-    if (value === null || value === undefined || !Number.isFinite(value)) {
-      return tr(isArabic, "غير متاح", "Unavailable");
-    }
-
-    return new Intl.NumberFormat(isArabic ? "ar-EG" : "en-US", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(value);
+    return (
+      <Money
+        value={value}
+        currency={currency}
+        locale={isArabic ? "ar-EG" : "en-US"}
+        unavailable={tr(isArabic, "غير متاح", "Unavailable")}
+        fractionDigits={0}
+      />
+    );
   }
 
   function num(value: number | null | undefined) {
@@ -383,7 +384,7 @@ function Metric({
   hint,
 }: {
   title: string;
-  value: string;
+  value: React.ReactNode;
   hint?: string;
 }) {
   return (
@@ -436,7 +437,7 @@ function estimateProfit(report: ProfitReport | undefined, expenses: number | nul
 
 type DashboardProps = {
   data: DashboardData;
-  money: (v: number | null | undefined) => string;
+  money: (v: number | null | undefined) => React.ReactNode;
   num: (v: number | null | undefined) => string;
   isArabic: boolean;
 };
@@ -764,7 +765,7 @@ function Alerts({ data, money, num, isArabic }: DashboardProps) {
   );
 }
 
-function Info({ label, value }: { label: string; value: string }) {
+function Info({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-gray-200 py-3 text-sm last:border-0 dark:border-[#333]">
       <span className="text-gray-600 dark:text-gray-300">{label}</span>
@@ -773,7 +774,7 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-function MetricInline({ label, value }: { label: string; value: string }) {
+function MetricInline({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between rounded-lg bg-[#f5f3ed] p-3 text-sm dark:bg-[#222]">
       <span>{label}</span>

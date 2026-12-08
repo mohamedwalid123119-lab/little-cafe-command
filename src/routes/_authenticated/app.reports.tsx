@@ -6,6 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
+import { Money } from "@/components/money";
 import { presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
 
@@ -246,12 +247,7 @@ function Reports({
   const currency = tenant.currency || "EGP";
 
   function money(value: number | null | undefined) {
-    if (value == null) return "غير متاح";
-    return new Intl.NumberFormat("ar-EG", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 2,
-    }).format(value);
+    return <Money value={value} currency={currency} />;
   }
 
   function num(value: number | null | undefined) {
