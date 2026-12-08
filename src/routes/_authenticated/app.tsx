@@ -155,14 +155,15 @@ function AppLayout() {
   const memberRole = membership?.role as TenantRole | undefined;
   const items = membership
     ? NAV_ITEMS.filter((i) => {
-        // The two stations open by role, not by module: the barista queue belongs to a
-        // barista, and the shisha screen belongs to the shisha station and management.
+        // The two stations open by role, not by module: the barista queue belongs to the
+        // barista and to cafe management, and the shisha screen belongs to the shisha
+        // station and management.
         const moduleAllowed = hasModule(
           { role: membership.role as TenantRole, modules: membership.modules },
           i.module
         );
         const stationAllowed = i.path === "/app/barista"
-          ? memberRole === "barista"
+          ? memberRole === "owner" || memberRole === "manager" || memberRole === "barista"
           : i.path === "/app/shisha"
             ? memberRole === "owner" || memberRole === "manager" || memberRole === "barista" || memberRole === "shisha"
             // A shisha worker carries the pos module for the station's own queries, but
