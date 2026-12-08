@@ -1534,6 +1534,7 @@ function PlatformAdminPage() {
                         </label>
                       </div>
                       <Input value={memberCreateDraft.reason} onChange={e=>setMemberCreateDraft({...memberCreateDraft,reason:e.target.value})} placeholder={tr("سبب الإضافة أو الربط (مطلوب)", "Reason for adding or linking (required)")} />
+                      {errorMessage && <p className="text-sm font-bold text-destructive">{errorMessage}</p>}
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button size="sm" variant="outline" onClick={()=>setMemberCreateDraft(null)}>{tr("إلغاء","Cancel")}</Button>
                         <Button size="sm" onClick={()=>void createOrLinkTenantMember()} disabled={saving || memberCreateDraft.reason.trim().length<5 || !memberCreateDraft.phone.trim() || !memberCreateDraft.displayName.trim()}><Plus className="me-1 size-3" />{tr("إنشاء / ربط المستخدم","Create / link user")}</Button>
@@ -1583,6 +1584,7 @@ function PlatformAdminPage() {
                         </div>
                       </div>
                       <Input value={memberDraft.reason} onChange={e=>setMemberDraft({...memberDraft,reason:e.target.value})} placeholder={tr("سبب التعديل (مطلوب)", "Reason for change (required)")} />
+                      {errorMessage && <p className="text-sm font-bold text-destructive">{errorMessage}</p>}
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button size="sm" variant="outline" onClick={()=>setMemberDraft(null)}>{tr("إلغاء", "Cancel")}</Button>
                         <Button size="sm" onClick={()=>void saveTenantMember()} disabled={saving || memberDraft.reason.trim().length<5}><Save className="me-1 size-3" />{tr("حفظ الصلاحيات", "Save permissions")}</Button>
