@@ -656,9 +656,13 @@ function Page() {
                       // The matrix cell quantities remain editable, but the displayed total must match
                       // the same costing calculation used by the recipe and variant costing views.
                       const linkedRecipe = recipeId ? recipes.find((recipe) => recipe.id === recipeId) : undefined;
-                      const calculatedTotal = matrixIngredients.reduce((sum, ingredient) =>
-                        sum + Number(matrixQuantity(recipeId, ingredient.id) || 0)
-                          * Number(fifoCosts.find((row) => row.ingredient_id === ingredient.id)?.next_unit_cost ?? 0), 0);
+                      const calculatedTotal = matrixIngredients.reduce((sum, ingredient) => {
+                        const fifoRow = fifoCosts.find((row) => row.ingredient_id === ingredient.id);
+                        // FIFO layer cost when it exists; the reference price only while
+                        // the costing migration has not been applied yet.
+                        const unitCost = fifoRow ? Number(fifoRow.next_unit_cost ?? 0) : Number(ingredient.cost_per_base_unit ?? 0);
+                        return sum + Number(matrixQuantity(recipeId, ingredient.id) || 0) * unitCost;
+                      }, 0);
                       const storedIngredientCost = Number(linkedRecipe?.ingredient_cost);
                       const total = linkedRecipe && Number.isFinite(storedIngredientCost)
                         ? storedIngredientCost

@@ -350,7 +350,11 @@ function Costing({ tenantId }: { tenantId: string }) {
                       <td className="p-3 font-semibold">{hasRecipe ? formatMoney(cost) : "—"}</td>
 
                       <td className="p-3">
-                        {hasRecipe ? formatMoney(Number((row as unknown as { fifo_stock_cost?: number }).fifo_stock_cost ?? 0)) : "—"}
+                        {!hasRecipe
+                          ? "—"
+                          : (row as unknown as { fifo_stock_cost?: number | null }).fifo_stock_cost == null
+                            ? "—"
+                            : formatMoney(Number((row as unknown as { fifo_stock_cost?: number }).fifo_stock_cost))}
                         {(row as unknown as { cost_missing_layers?: boolean }).cost_missing_layers && (
                           <span className="ms-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
                             {t.missingLayer}
