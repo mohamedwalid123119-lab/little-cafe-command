@@ -54,6 +54,7 @@ begin
   return 'ready';
 end;
 $function$
+;
 
 CREATE OR REPLACE FUNCTION public.record_order_print(_order uuid, _print_kind text)
  RETURNS integer
@@ -108,6 +109,7 @@ begin
   return v_count;
 end;
 $function$
+;
 
 CREATE OR REPLACE FUNCTION public.owner_update_employee_membership(_tenant uuid, _membership uuid, _role text, _branch uuid, _modules text[], _is_active boolean, _actor uuid, _reason text)
  RETURNS jsonb
@@ -202,6 +204,7 @@ begin
   return to_jsonb(v_after);
 end;
 $function$
+;
 
 CREATE OR REPLACE FUNCTION public.role_default_modules(_role tenant_role)
  RETURNS text[]
@@ -219,3 +222,4 @@ AS $function$
     WHEN 'inventory_manager' THEN ARRAY['dashboard','inventory','suppliers']
   END
 $function$
+;
