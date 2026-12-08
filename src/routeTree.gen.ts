@@ -11,23 +11,35 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
-import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
-import { Route as AuthenticatedSupportRouteImport } from './routes/_authenticated/support'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as StaffLoginRouteImport } from './routes/staff-login'
+import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
+import { Route as AuthenticatedSupportRouteImport } from './routes/_authenticated/support'
+import { Route as MenuTokenRouteImport } from './routes/menu.$token'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
+import { Route as AuthenticatedAppAccountRouteImport } from './routes/_authenticated/app.account'
+import { Route as AuthenticatedAppBaristaRouteImport } from './routes/_authenticated/app.barista'
 import { Route as AuthenticatedAppCostRouteImport } from './routes/_authenticated/app.cost'
 import { Route as AuthenticatedAppEmployeesRouteImport } from './routes/_authenticated/app.employees'
 import { Route as AuthenticatedAppExpensesRouteImport } from './routes/_authenticated/app.expenses'
 import { Route as AuthenticatedAppInventoryRouteImport } from './routes/_authenticated/app.inventory'
+import { Route as AuthenticatedAppInventoryItemsRouteImport } from './routes/_authenticated/app.inventory-items'
+import { Route as AuthenticatedAppInventoryMovementsRouteImport } from './routes/_authenticated/app.inventory-movements'
+import { Route as AuthenticatedAppInventoryReceivingRouteImport } from './routes/_authenticated/app.inventory-receiving'
+import { Route as AuthenticatedAppInventoryReportsRouteImport } from './routes/_authenticated/app.inventory-reports'
+import { Route as AuthenticatedAppInventoryStocktakeRouteImport } from './routes/_authenticated/app.inventory-stocktake'
+import { Route as AuthenticatedAppInventoryWasteRouteImport } from './routes/_authenticated/app.inventory-waste'
+import { Route as AuthenticatedAppMenuRouteImport } from './routes/_authenticated/app.menu'
 import { Route as AuthenticatedAppPosRouteImport } from './routes/_authenticated/app.pos'
 import { Route as AuthenticatedAppProductsRouteImport } from './routes/_authenticated/app.products'
 import { Route as AuthenticatedAppPurchasingRouteImport } from './routes/_authenticated/app.purchasing'
 import { Route as AuthenticatedAppRecipesRouteImport } from './routes/_authenticated/app.recipes'
 import { Route as AuthenticatedAppReportsRouteImport } from './routes/_authenticated/app.reports'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
+import { Route as AuthenticatedAppShishaRouteImport } from './routes/_authenticated/app.shisha'
 import { Route as AuthenticatedAppSuppliersRouteImport } from './routes/_authenticated/app.suppliers'
 
 const IndexRoute = IndexRouteImport.update({
@@ -39,16 +51,6 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
-  id: '/_authenticated/admin',
-  path: '/admin',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedSupportRoute = AuthenticatedSupportRouteImport.update({
-  id: '/_authenticated/support',
-  path: '/support',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
@@ -58,6 +60,16 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
+} as any)
+const StaffLoginRoute = StaffLoginRouteImport.update({
+  id: '/staff-login',
+  path: '/staff-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAppRoute = AuthenticatedAppRouteImport.update({
   id: '/app',
@@ -69,9 +81,29 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSupportRoute = AuthenticatedSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const MenuTokenRoute = MenuTokenRouteImport.update({
+  id: '/menu/$token',
+  path: '/menu/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppAccountRoute = AuthenticatedAppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppBaristaRoute = AuthenticatedAppBaristaRouteImport.update({
+  id: '/barista',
+  path: '/barista',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
 const AuthenticatedAppCostRoute = AuthenticatedAppCostRouteImport.update({
@@ -97,6 +129,47 @@ const AuthenticatedAppInventoryRoute =
     path: '/inventory',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppInventoryItemsRoute =
+  AuthenticatedAppInventoryItemsRouteImport.update({
+    id: '/inventory-items',
+    path: '/inventory-items',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppInventoryMovementsRoute =
+  AuthenticatedAppInventoryMovementsRouteImport.update({
+    id: '/inventory-movements',
+    path: '/inventory-movements',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppInventoryReceivingRoute =
+  AuthenticatedAppInventoryReceivingRouteImport.update({
+    id: '/inventory-receiving',
+    path: '/inventory-receiving',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppInventoryReportsRoute =
+  AuthenticatedAppInventoryReportsRouteImport.update({
+    id: '/inventory-reports',
+    path: '/inventory-reports',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppInventoryStocktakeRoute =
+  AuthenticatedAppInventoryStocktakeRouteImport.update({
+    id: '/inventory-stocktake',
+    path: '/inventory-stocktake',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppInventoryWasteRoute =
+  AuthenticatedAppInventoryWasteRouteImport.update({
+    id: '/inventory-waste',
+    path: '/inventory-waste',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppMenuRoute = AuthenticatedAppMenuRouteImport.update({
+  id: '/menu',
+  path: '/menu',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
 const AuthenticatedAppPosRoute = AuthenticatedAppPosRouteImport.update({
   id: '/pos',
   path: '/pos',
@@ -130,6 +203,11 @@ const AuthenticatedAppSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppShishaRoute = AuthenticatedAppShishaRouteImport.update({
+  id: '/shisha',
+  path: '/shisha',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
 const AuthenticatedAppSuppliersRoute =
   AuthenticatedAppSuppliersRouteImport.update({
     id: '/suppliers',
@@ -141,20 +219,32 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/staff-login': typeof StaffLoginRoute
+  '/admin': typeof AuthenticatedAdminRoute
   '/app': typeof AuthenticatedAppRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
-  '/admin': typeof AuthenticatedAdminRoute
   '/support': typeof AuthenticatedSupportRoute
+  '/menu/$token': typeof MenuTokenRoute
+  '/app/account': typeof AuthenticatedAppAccountRoute
+  '/app/barista': typeof AuthenticatedAppBaristaRoute
   '/app/cost': typeof AuthenticatedAppCostRoute
   '/app/employees': typeof AuthenticatedAppEmployeesRoute
   '/app/expenses': typeof AuthenticatedAppExpensesRoute
   '/app/inventory': typeof AuthenticatedAppInventoryRoute
+  '/app/inventory-items': typeof AuthenticatedAppInventoryItemsRoute
+  '/app/inventory-movements': typeof AuthenticatedAppInventoryMovementsRoute
+  '/app/inventory-receiving': typeof AuthenticatedAppInventoryReceivingRoute
+  '/app/inventory-reports': typeof AuthenticatedAppInventoryReportsRoute
+  '/app/inventory-stocktake': typeof AuthenticatedAppInventoryStocktakeRoute
+  '/app/inventory-waste': typeof AuthenticatedAppInventoryWasteRoute
+  '/app/menu': typeof AuthenticatedAppMenuRoute
   '/app/pos': typeof AuthenticatedAppPosRoute
   '/app/products': typeof AuthenticatedAppProductsRoute
   '/app/purchasing': typeof AuthenticatedAppPurchasingRoute
   '/app/recipes': typeof AuthenticatedAppRecipesRoute
   '/app/reports': typeof AuthenticatedAppReportsRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
+  '/app/shisha': typeof AuthenticatedAppShishaRoute
   '/app/suppliers': typeof AuthenticatedAppSuppliersRoute
   '/app/': typeof AuthenticatedAppIndexRoute
 }
@@ -162,18 +252,31 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/onboarding': typeof AuthenticatedOnboardingRoute
+  '/staff-login': typeof StaffLoginRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/onboarding': typeof AuthenticatedOnboardingRoute
+  '/support': typeof AuthenticatedSupportRoute
+  '/menu/$token': typeof MenuTokenRoute
+  '/app/account': typeof AuthenticatedAppAccountRoute
+  '/app/barista': typeof AuthenticatedAppBaristaRoute
   '/app/cost': typeof AuthenticatedAppCostRoute
   '/app/employees': typeof AuthenticatedAppEmployeesRoute
   '/app/expenses': typeof AuthenticatedAppExpensesRoute
   '/app/inventory': typeof AuthenticatedAppInventoryRoute
+  '/app/inventory-items': typeof AuthenticatedAppInventoryItemsRoute
+  '/app/inventory-movements': typeof AuthenticatedAppInventoryMovementsRoute
+  '/app/inventory-receiving': typeof AuthenticatedAppInventoryReceivingRoute
+  '/app/inventory-reports': typeof AuthenticatedAppInventoryReportsRoute
+  '/app/inventory-stocktake': typeof AuthenticatedAppInventoryStocktakeRoute
+  '/app/inventory-waste': typeof AuthenticatedAppInventoryWasteRoute
+  '/app/menu': typeof AuthenticatedAppMenuRoute
   '/app/pos': typeof AuthenticatedAppPosRoute
   '/app/products': typeof AuthenticatedAppProductsRoute
   '/app/purchasing': typeof AuthenticatedAppPurchasingRoute
   '/app/recipes': typeof AuthenticatedAppRecipesRoute
   '/app/reports': typeof AuthenticatedAppReportsRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
+  '/app/shisha': typeof AuthenticatedAppShishaRoute
   '/app/suppliers': typeof AuthenticatedAppSuppliersRoute
   '/app': typeof AuthenticatedAppIndexRoute
 }
@@ -183,20 +286,32 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/staff-login': typeof StaffLoginRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/app': typeof AuthenticatedAppRouteWithChildren
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
-  '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/support': typeof AuthenticatedSupportRoute
+  '/menu/$token': typeof MenuTokenRoute
+  '/_authenticated/app/account': typeof AuthenticatedAppAccountRoute
+  '/_authenticated/app/barista': typeof AuthenticatedAppBaristaRoute
   '/_authenticated/app/cost': typeof AuthenticatedAppCostRoute
   '/_authenticated/app/employees': typeof AuthenticatedAppEmployeesRoute
   '/_authenticated/app/expenses': typeof AuthenticatedAppExpensesRoute
   '/_authenticated/app/inventory': typeof AuthenticatedAppInventoryRoute
+  '/_authenticated/app/inventory-items': typeof AuthenticatedAppInventoryItemsRoute
+  '/_authenticated/app/inventory-movements': typeof AuthenticatedAppInventoryMovementsRoute
+  '/_authenticated/app/inventory-receiving': typeof AuthenticatedAppInventoryReceivingRoute
+  '/_authenticated/app/inventory-reports': typeof AuthenticatedAppInventoryReportsRoute
+  '/_authenticated/app/inventory-stocktake': typeof AuthenticatedAppInventoryStocktakeRoute
+  '/_authenticated/app/inventory-waste': typeof AuthenticatedAppInventoryWasteRoute
+  '/_authenticated/app/menu': typeof AuthenticatedAppMenuRoute
   '/_authenticated/app/pos': typeof AuthenticatedAppPosRoute
   '/_authenticated/app/products': typeof AuthenticatedAppProductsRoute
   '/_authenticated/app/purchasing': typeof AuthenticatedAppPurchasingRoute
   '/_authenticated/app/recipes': typeof AuthenticatedAppRecipesRoute
   '/_authenticated/app/reports': typeof AuthenticatedAppReportsRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
+  '/_authenticated/app/shisha': typeof AuthenticatedAppShishaRoute
   '/_authenticated/app/suppliers': typeof AuthenticatedAppSuppliersRoute
   '/_authenticated/app/': typeof AuthenticatedAppIndexRoute
 }
@@ -206,20 +321,32 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/reset-password'
+    | '/staff-login'
+    | '/admin'
     | '/app'
     | '/onboarding'
-    | '/admin'
     | '/support'
+    | '/menu/$token'
+    | '/app/account'
+    | '/app/barista'
     | '/app/cost'
     | '/app/employees'
     | '/app/expenses'
     | '/app/inventory'
+    | '/app/inventory-items'
+    | '/app/inventory-movements'
+    | '/app/inventory-receiving'
+    | '/app/inventory-reports'
+    | '/app/inventory-stocktake'
+    | '/app/inventory-waste'
+    | '/app/menu'
     | '/app/pos'
     | '/app/products'
     | '/app/purchasing'
     | '/app/recipes'
     | '/app/reports'
     | '/app/settings'
+    | '/app/shisha'
     | '/app/suppliers'
     | '/app/'
   fileRoutesByTo: FileRoutesByTo
@@ -227,19 +354,31 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/reset-password'
-    | '/onboarding'
+    | '/staff-login'
     | '/admin'
+    | '/onboarding'
     | '/support'
+    | '/menu/$token'
+    | '/app/account'
+    | '/app/barista'
     | '/app/cost'
     | '/app/employees'
     | '/app/expenses'
     | '/app/inventory'
+    | '/app/inventory-items'
+    | '/app/inventory-movements'
+    | '/app/inventory-receiving'
+    | '/app/inventory-reports'
+    | '/app/inventory-stocktake'
+    | '/app/inventory-waste'
+    | '/app/menu'
     | '/app/pos'
     | '/app/products'
     | '/app/purchasing'
     | '/app/recipes'
     | '/app/reports'
     | '/app/settings'
+    | '/app/shisha'
     | '/app/suppliers'
     | '/app'
   id:
@@ -248,20 +387,32 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/reset-password'
+    | '/staff-login'
+    | '/_authenticated/admin'
     | '/_authenticated/app'
     | '/_authenticated/onboarding'
-    | '/_authenticated/admin'
     | '/_authenticated/support'
+    | '/menu/$token'
+    | '/_authenticated/app/account'
+    | '/_authenticated/app/barista'
     | '/_authenticated/app/cost'
     | '/_authenticated/app/employees'
     | '/_authenticated/app/expenses'
     | '/_authenticated/app/inventory'
+    | '/_authenticated/app/inventory-items'
+    | '/_authenticated/app/inventory-movements'
+    | '/_authenticated/app/inventory-receiving'
+    | '/_authenticated/app/inventory-reports'
+    | '/_authenticated/app/inventory-stocktake'
+    | '/_authenticated/app/inventory-waste'
+    | '/_authenticated/app/menu'
     | '/_authenticated/app/pos'
     | '/_authenticated/app/products'
     | '/_authenticated/app/purchasing'
     | '/_authenticated/app/recipes'
     | '/_authenticated/app/reports'
     | '/_authenticated/app/settings'
+    | '/_authenticated/app/shisha'
     | '/_authenticated/app/suppliers'
     | '/_authenticated/app/'
   fileRoutesById: FileRoutesById
@@ -271,6 +422,8 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  StaffLoginRoute: typeof StaffLoginRoute
+  MenuTokenRoute: typeof MenuTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -303,6 +456,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/staff-login': {
+      id: '/staff-login'
+      path: '/staff-login'
+      fullPath: '/staff-login'
+      preLoaderRoute: typeof StaffLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/app': {
       id: '/_authenticated/app'
       path: '/app'
@@ -317,13 +484,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/admin': {
-      id: '/_authenticated/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AuthenticatedAdminRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/support': {
       id: '/_authenticated/support'
       path: '/support'
@@ -331,11 +491,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSupportRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/menu/$token': {
+      id: '/menu/$token'
+      path: '/menu/$token'
+      fullPath: '/menu/$token'
+      preLoaderRoute: typeof MenuTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/app/': {
       id: '/_authenticated/app/'
       path: '/'
       fullPath: '/app/'
       preLoaderRoute: typeof AuthenticatedAppIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/account': {
+      id: '/_authenticated/app/account'
+      path: '/account'
+      fullPath: '/app/account'
+      preLoaderRoute: typeof AuthenticatedAppAccountRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/barista': {
+      id: '/_authenticated/app/barista'
+      path: '/barista'
+      fullPath: '/app/barista'
+      preLoaderRoute: typeof AuthenticatedAppBaristaRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/cost': {
@@ -364,6 +545,55 @@ declare module '@tanstack/react-router' {
       path: '/inventory'
       fullPath: '/app/inventory'
       preLoaderRoute: typeof AuthenticatedAppInventoryRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/inventory-items': {
+      id: '/_authenticated/app/inventory-items'
+      path: '/inventory-items'
+      fullPath: '/app/inventory-items'
+      preLoaderRoute: typeof AuthenticatedAppInventoryItemsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/inventory-movements': {
+      id: '/_authenticated/app/inventory-movements'
+      path: '/inventory-movements'
+      fullPath: '/app/inventory-movements'
+      preLoaderRoute: typeof AuthenticatedAppInventoryMovementsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/inventory-receiving': {
+      id: '/_authenticated/app/inventory-receiving'
+      path: '/inventory-receiving'
+      fullPath: '/app/inventory-receiving'
+      preLoaderRoute: typeof AuthenticatedAppInventoryReceivingRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/inventory-reports': {
+      id: '/_authenticated/app/inventory-reports'
+      path: '/inventory-reports'
+      fullPath: '/app/inventory-reports'
+      preLoaderRoute: typeof AuthenticatedAppInventoryReportsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/inventory-stocktake': {
+      id: '/_authenticated/app/inventory-stocktake'
+      path: '/inventory-stocktake'
+      fullPath: '/app/inventory-stocktake'
+      preLoaderRoute: typeof AuthenticatedAppInventoryStocktakeRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/inventory-waste': {
+      id: '/_authenticated/app/inventory-waste'
+      path: '/inventory-waste'
+      fullPath: '/app/inventory-waste'
+      preLoaderRoute: typeof AuthenticatedAppInventoryWasteRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/menu': {
+      id: '/_authenticated/app/menu'
+      path: '/menu'
+      fullPath: '/app/menu'
+      preLoaderRoute: typeof AuthenticatedAppMenuRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/pos': {
@@ -408,6 +638,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppSettingsRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/shisha': {
+      id: '/_authenticated/app/shisha'
+      path: '/shisha'
+      fullPath: '/app/shisha'
+      preLoaderRoute: typeof AuthenticatedAppShishaRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/suppliers': {
       id: '/_authenticated/app/suppliers'
       path: '/suppliers'
@@ -419,31 +656,54 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedAppRouteChildren {
+  AuthenticatedAppAccountRoute: typeof AuthenticatedAppAccountRoute
+  AuthenticatedAppBaristaRoute: typeof AuthenticatedAppBaristaRoute
   AuthenticatedAppCostRoute: typeof AuthenticatedAppCostRoute
   AuthenticatedAppEmployeesRoute: typeof AuthenticatedAppEmployeesRoute
   AuthenticatedAppExpensesRoute: typeof AuthenticatedAppExpensesRoute
   AuthenticatedAppInventoryRoute: typeof AuthenticatedAppInventoryRoute
+  AuthenticatedAppInventoryItemsRoute: typeof AuthenticatedAppInventoryItemsRoute
+  AuthenticatedAppInventoryMovementsRoute: typeof AuthenticatedAppInventoryMovementsRoute
+  AuthenticatedAppInventoryReceivingRoute: typeof AuthenticatedAppInventoryReceivingRoute
+  AuthenticatedAppInventoryReportsRoute: typeof AuthenticatedAppInventoryReportsRoute
+  AuthenticatedAppInventoryStocktakeRoute: typeof AuthenticatedAppInventoryStocktakeRoute
+  AuthenticatedAppInventoryWasteRoute: typeof AuthenticatedAppInventoryWasteRoute
+  AuthenticatedAppMenuRoute: typeof AuthenticatedAppMenuRoute
   AuthenticatedAppPosRoute: typeof AuthenticatedAppPosRoute
   AuthenticatedAppProductsRoute: typeof AuthenticatedAppProductsRoute
   AuthenticatedAppPurchasingRoute: typeof AuthenticatedAppPurchasingRoute
   AuthenticatedAppRecipesRoute: typeof AuthenticatedAppRecipesRoute
   AuthenticatedAppReportsRoute: typeof AuthenticatedAppReportsRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
+  AuthenticatedAppShishaRoute: typeof AuthenticatedAppShishaRoute
   AuthenticatedAppSuppliersRoute: typeof AuthenticatedAppSuppliersRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
 }
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
+  AuthenticatedAppAccountRoute: AuthenticatedAppAccountRoute,
+  AuthenticatedAppBaristaRoute: AuthenticatedAppBaristaRoute,
   AuthenticatedAppCostRoute: AuthenticatedAppCostRoute,
   AuthenticatedAppEmployeesRoute: AuthenticatedAppEmployeesRoute,
   AuthenticatedAppExpensesRoute: AuthenticatedAppExpensesRoute,
   AuthenticatedAppInventoryRoute: AuthenticatedAppInventoryRoute,
+  AuthenticatedAppInventoryItemsRoute: AuthenticatedAppInventoryItemsRoute,
+  AuthenticatedAppInventoryMovementsRoute:
+    AuthenticatedAppInventoryMovementsRoute,
+  AuthenticatedAppInventoryReceivingRoute:
+    AuthenticatedAppInventoryReceivingRoute,
+  AuthenticatedAppInventoryReportsRoute: AuthenticatedAppInventoryReportsRoute,
+  AuthenticatedAppInventoryStocktakeRoute:
+    AuthenticatedAppInventoryStocktakeRoute,
+  AuthenticatedAppInventoryWasteRoute: AuthenticatedAppInventoryWasteRoute,
+  AuthenticatedAppMenuRoute: AuthenticatedAppMenuRoute,
   AuthenticatedAppPosRoute: AuthenticatedAppPosRoute,
   AuthenticatedAppProductsRoute: AuthenticatedAppProductsRoute,
   AuthenticatedAppPurchasingRoute: AuthenticatedAppPurchasingRoute,
   AuthenticatedAppRecipesRoute: AuthenticatedAppRecipesRoute,
   AuthenticatedAppReportsRoute: AuthenticatedAppReportsRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
+  AuthenticatedAppShishaRoute: AuthenticatedAppShishaRoute,
   AuthenticatedAppSuppliersRoute: AuthenticatedAppSuppliersRoute,
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
 }
@@ -452,16 +712,16 @@ const AuthenticatedAppRouteWithChildren =
   AuthenticatedAppRoute._addFileChildren(AuthenticatedAppRouteChildren)
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedAppRoute: typeof AuthenticatedAppRouteWithChildren
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
-  AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedSupportRoute: typeof AuthenticatedSupportRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedAppRoute: AuthenticatedAppRouteWithChildren,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
-  AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedSupportRoute: AuthenticatedSupportRoute,
 }
 
@@ -473,6 +733,8 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  StaffLoginRoute: StaffLoginRoute,
+  MenuTokenRoute: MenuTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
