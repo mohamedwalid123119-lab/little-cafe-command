@@ -2910,6 +2910,10 @@ export type Database = {
         }
         Returns: Json
       }
+      owner_mark_member_deleted: {
+        Args: { _tenant: string; _membership: string; _reason: string }
+        Returns: undefined
+      }
       platform_admin_manage_subscription: {
         Args: {
           _billing_period_days: number
