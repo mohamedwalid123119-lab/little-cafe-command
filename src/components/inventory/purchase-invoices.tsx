@@ -8,6 +8,27 @@ import { supabase } from "@/integrations/supabase/client";
 
 const authRoute = getRouteApi("/_authenticated");
 
+type CorrectionImpact = {
+  changed?: boolean;
+  consumed?: number;
+  layer_remaining?: number;
+  old_quantity?: number;
+  new_quantity?: number;
+  old_unit_cost?: number;
+  new_unit_cost?: number;
+  purchase_total?: number;
+  recipes?: { recipe_id: string; name: string; before: number; after: number }[];
+};
+
+type CorrectionHistoryRow = {
+  id: string;
+  action: string;
+  summary: string | null;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  created_at: string;
+};
+
 export function PurchaseInvoicesPanel() {
   const { user } = authRoute.useRouteContext();
   const { language } = useAppPreferences();
@@ -98,10 +119,31 @@ export function PurchaseInvoicesPanel() {
   const [replacementIngredientId, setReplacementIngredientId] = useState("");
   const [replacementQuantity, setReplacementQuantity] = useState("");
   const [replacementUnitCost, setReplacementUnitCost] = useState("");
+  const [correctionItemId, setCorrectionItemId] = useState<string | null>(null);
+  const [correctionQuantity, setCorrectionQuantity] = useState("");
+  const [correctionUnitCost, setCorrectionUnitCost] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionImpact, setCorrectionImpact] = useState<CorrectionImpact | null>(null);
+  const [correctionMessage, setCorrectionMessage] = useState("");
 
   const selectedPurchase = purchases.find((p) => p.id === selectedPurchaseId);
   const selectedPurchaseData = selectedPurchase as (typeof selectedPurchase & { paid_amount?: number; supplier_credit_amount?: number }) | undefined;
   const isApprover = membership?.role === "owner" || membership?.role === "manager";
+
+  const { data: editHistory = [] } = useQuery({
+    queryKey: ["purchase-edits", selectedPurchase?.id],
+    enabled: Boolean(selectedPurchase?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("action_audit_log")
+        .select("id, action, summary, before_data, after_data, created_at")
+        .eq("entity_type", "purchase")
+        .eq("entity_id", selectedPurchase?.id)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as CorrectionHistoryRow[];
+    },
+  });
 
   const { data: openCashSessions = [] } = useQuery({
     queryKey: ["purchase-open-cash-sessions", tenantId, branchId],
@@ -334,6 +376,80 @@ export function PurchaseInvoicesPanel() {
 
     setConfirmBigQuantity(false);
     addItemMutation.mutate();
+  };
+
+  const previewCorrectionMutation = useMutation({
+    mutationFn: async () => {
+      if (!correctionItemId) throw new Error(t("اختر بندًا أولاً", "Pick a line first"));
+      const { data, error } = await (supabase as any).rpc("preview_purchase_invoice_line_correction", {
+        _purchase_item: correctionItemId,
+        _quantity: Number(correctionQuantity),
+        _unit_cost: Number(correctionUnitCost),
+        _reason: correctionReason || "preview",
+      });
+      if (error) throw error;
+      return data as CorrectionImpact;
+    },
+    onSuccess: (data) => {
+      setCorrectionImpact(data);
+      setCorrectionMessage("");
+    },
+    onError: (error: Error) => {
+      setCorrectionImpact(null);
+      setCorrectionMessage(error.message);
+    },
+  });
+
+  const applyCorrectionMutation = useMutation({
+    mutationFn: async () => {
+      if (!correctionItemId) throw new Error(t("اختر بندًا أولاً", "Pick a line first"));
+      if (correctionReason.trim().length < 3) throw new Error(t("اكتب سبب التعديل", "Write the reason for the change"));
+      const { data, error } = await (supabase as any).rpc("apply_purchase_invoice_line_correction", {
+        _purchase_item: correctionItemId,
+        _quantity: Number(correctionQuantity),
+        _unit_cost: Number(correctionUnitCost),
+        _reason: correctionReason,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: async () => {
+      setCorrectionMessage(t("تم تصحيح البند وتحديث الطبقة والتكلفة والوصفات", "Line corrected; layer, cost and recipes updated"));
+      setCorrectionImpact(null);
+      setCorrectionItemId(null);
+      await refresh();
+      await queryClient.invalidateQueries({ queryKey: ["purchase-edits"] });
+    },
+    onError: (error: Error) => setCorrectionMessage(error.message),
+  });
+
+  const removeLineMutation = useMutation({
+    mutationFn: async () => {
+      if (!correctionItemId) throw new Error(t("اختر بندًا أولاً", "Pick a line first"));
+      if (correctionReason.trim().length < 3) throw new Error(t("اكتب سبب الحذف", "Write the reason for removing it"));
+      const { data, error } = await (supabase as any).rpc("remove_purchase_invoice_line", {
+        _purchase_item: correctionItemId,
+        _reason: correctionReason,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: async () => {
+      setCorrectionMessage(t("تم حذف البند من الفاتورة", "Line removed from the invoice"));
+      setCorrectionItemId(null);
+      await refresh();
+      await queryClient.invalidateQueries({ queryKey: ["purchase-edits"] });
+    },
+    onError: (error: Error) => setCorrectionMessage(error.message),
+  });
+
+  const startCorrection = (item: { id: string; quantity: number | string; unit_cost: number | string }) => {
+    setCorrectionItemId(item.id);
+    setCorrectionQuantity(String(item.quantity));
+    setCorrectionUnitCost(String(item.unit_cost));
+    setCorrectionReason("");
+    setCorrectionImpact(null);
+    setCorrectionMessage("");
   };
 
   const receiveMutation = useMutation({
@@ -726,19 +842,169 @@ export function PurchaseInvoicesPanel() {
                 ) : (
                   <div className="space-y-2">
                     {purchaseItems.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                        <div>
-                          <strong>{item.ingredient?.name || t("خامة", "Ingredient")}</strong>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            {Number(item.quantity).toLocaleString(numberLocale)} {unitName(item.ingredient?.base_unit || "")}
-                          </p>
+                      <div key={item.id} className="rounded-lg border p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <strong>{item.ingredient?.name || t("خامة", "Ingredient")}</strong>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              {Number(item.quantity).toLocaleString(numberLocale)} {unitName(item.ingredient?.base_unit || "")}
+                              {" · "}
+                              {Number(item.unit_cost).toLocaleString(numberLocale, { maximumFractionDigits: 4 })}{" "}
+                              {t("للوحدة", "per unit")}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <strong>
+                              {Number((item as typeof item & { purchase_total?: number | null }).purchase_total ?? item.line_total ?? 0).toLocaleString(numberLocale)} {t("ج.م", "EGP")}
+                            </strong>
+                            {selectedPurchase.status === "received" && isApprover && (
+                              <button
+                                type="button"
+                                onClick={() => startCorrection(item as { id: string; quantity: number; unit_cost: number })}
+                                className="rounded-lg border px-3 py-1 text-xs font-semibold"
+                              >
+                                {t("تصحيح", "Correct")}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <strong>
-                          {Number((item as typeof item & { purchase_total?: number | null }).purchase_total ?? item.line_total ?? 0).toLocaleString(numberLocale)} {t("ج.م", "EGP")}
-                        </strong>
+
+                        {correctionItemId === item.id && (
+                          <div className="mt-3 grid gap-3 rounded-lg bg-muted p-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-sm font-medium">{t("الكمية", "Quantity")}</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.001"
+                                value={correctionQuantity}
+                                onChange={(event) => {
+                                  setCorrectionQuantity(event.target.value);
+                                  setCorrectionImpact(null);
+                                }}
+                                className="w-full rounded-lg border bg-background p-2"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-sm font-medium">{t("سعر الوحدة", "Unit price")}</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.0001"
+                                value={correctionUnitCost}
+                                onChange={(event) => {
+                                  setCorrectionUnitCost(event.target.value);
+                                  setCorrectionImpact(null);
+                                }}
+                                className="w-full rounded-lg border bg-background p-2"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-sm font-medium">{t("سبب التعديل", "Reason")}</label>
+                              <input
+                                type="text"
+                                value={correctionReason}
+                                onChange={(event) => setCorrectionReason(event.target.value)}
+                                placeholder={t("مثال: سعر الكوب في الفاتورة غلط", "e.g. the cup price on this invoice is wrong")}
+                                className="w-full rounded-lg border bg-background p-2"
+                              />
+                            </div>
+
+                            {correctionImpact?.recipes?.length ? (
+                              <div className="rounded-lg border bg-background p-2 text-sm sm:col-span-2">
+                                <p className="font-semibold">{t("الأثر قبل الحفظ", "Impact before saving")}</p>
+                                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                                  {correctionImpact.recipes.map((recipe) => (
+                                    <li key={recipe.recipe_id}>
+                                      {recipe.name}: {Number(recipe.before).toLocaleString(numberLocale, { maximumFractionDigits: 4 })}{" → "}
+                                      {Number(recipe.after).toLocaleString(numberLocale, { maximumFractionDigits: 4 })}
+                                    </li>
+                                  ))}
+                                </ul>
+                                {Number(correctionImpact.consumed ?? 0) > 0 && (
+                                  <p className="mt-2 text-xs text-amber-700">
+                                    {t(
+                                      `تم استهلاك ${Number(correctionImpact.consumed).toLocaleString(numberLocale)} من هذا البند؛ التصحيح يسري على المتبقي فقط ولن يعيد كتابة مبيعات سابقة.`,
+                                      `${Number(correctionImpact.consumed).toLocaleString(numberLocale)} of this line has already been used; the correction applies to what remains and never rewrites past sales.`,
+                                    )}
+                                  </p>
+                                )}
+                              </div>
+                            ) : null}
+
+                            {correctionMessage && <p className="text-sm text-amber-700 sm:col-span-2">{correctionMessage}</p>}
+
+                            <div className="flex flex-wrap gap-2 sm:col-span-2">
+                              <button
+                                type="button"
+                                onClick={() => previewCorrectionMutation.mutate()}
+                                disabled={previewCorrectionMutation.isPending || !correctionQuantity || correctionUnitCost === ""}
+                                className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                              >
+                                {previewCorrectionMutation.isPending ? t("جارٍ الحساب...", "Checking...") : t("اعرض الأثر", "Show impact")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => applyCorrectionMutation.mutate()}
+                                disabled={applyCorrectionMutation.isPending || !correctionQuantity || correctionUnitCost === ""}
+                                className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                              >
+                                {applyCorrectionMutation.isPending ? t("جارٍ الحفظ...", "Saving...") : t("حفظ التصحيح", "Save correction")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeLineMutation.mutate()}
+                                disabled={removeLineMutation.isPending}
+                                className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
+                              >
+                                {removeLineMutation.isPending ? t("جارٍ الحذف...", "Removing...") : t("حذف البند", "Remove line")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCorrectionItemId(null);
+                                  setCorrectionImpact(null);
+                                  setCorrectionMessage("");
+                                }}
+                                className="rounded-lg border px-3 py-2 text-sm"
+                              >
+                                {t("إغلاق", "Close")}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
+                )}
+
+                {selectedPurchase.status === "received" && isApprover && editHistory.length > 0 && (
+                  <details className="mt-3 rounded-lg border p-3 text-sm">
+                    <summary className="cursor-pointer font-semibold">
+                      {t("سجل تعديلات الفاتورة", "Invoice edit history")} ({editHistory.length})
+                    </summary>
+                    <ul className="mt-2 space-y-2">
+                      {editHistory.map((entry) => {
+                        const before = entry.before_data ?? {};
+                        const after = entry.after_data ?? {};
+                        const removed = Boolean(after["removed"]);
+                        return (
+                          <li key={entry.id} className="rounded-lg bg-muted p-2">
+                            <div className="font-medium">{entry.summary}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {new Date(entry.created_at).toLocaleString(numberLocale)}
+                            </div>
+                            <div className="mt-1 text-xs">
+                              {removed
+                                ? t("تم حذف البند", "Line removed")
+                                : `${t("قبل", "Before")}: ${Number(before["quantity"] ?? 0).toLocaleString(numberLocale)} × ${Number(before["unit_cost"] ?? 0).toFixed(4)} — ${t("بعد", "After")}: ${Number(after["quantity"] ?? 0).toLocaleString(numberLocale)} × ${Number(after["unit_cost"] ?? 0).toFixed(4)}`}
+                              {typeof after["reason"] === "string" && after["reason"] ? ` · ${String(after["reason"])}` : ""}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </details>
                 )}
 
                 {selectedPurchase.status === "draft" && (

@@ -89,6 +89,7 @@ create table public.ingredients (
   purchase_price numeric(14,4) not null default 0,
   cost_per_base_unit numeric(20,8) not null default 0,
   has_received_purchase boolean not null default false,
+  updated_at timestamptz not null default now(),
   unique (id, tenant_id)
 );
 
@@ -267,3 +268,58 @@ returns boolean language sql stable as $function$ select false $function$;
 
 create or replace function public.tenant_is_writable(_tenant uuid)
 returns boolean language sql stable as $function$ select true $function$;
+
+-- Purchase invoices: the source of a cost layer.
+create table public.suppliers (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  name text not null,
+  unique (id, tenant_id)
+);
+
+create table public.purchases (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  branch_id uuid not null,
+  supplier_id uuid,
+  reference_number text,
+  status text not null default 'draft',
+  total_amount numeric(14,2) not null default 0,
+  notes text,
+  received_at timestamptz,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, tenant_id)
+);
+
+create table public.purchase_items (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  purchase_id uuid not null,
+  ingredient_id uuid not null,
+  quantity numeric(14,3) not null,
+  unit_cost numeric(12,4) not null,
+  line_total numeric(14,2) generated always as (round(quantity * unit_cost, 2)) stored,
+  created_at timestamptz not null default now(),
+  foreign key (purchase_id, tenant_id) references public.purchases(id, tenant_id) on delete cascade,
+  foreign key (ingredient_id, tenant_id) references public.ingredients(id, tenant_id)
+);
+
+create table public.ingredient_cost_history (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  ingredient_id uuid not null,
+  old_purchase_price numeric(14,4),
+  new_purchase_price numeric(14,4) not null,
+  old_purchase_quantity numeric(14,4),
+  new_purchase_quantity numeric(14,4) not null,
+  old_purchase_unit text,
+  new_purchase_unit text not null,
+  old_cost_per_base_unit numeric(20,8),
+  new_cost_per_base_unit numeric(20,8) not null,
+  changed_by uuid,
+  source_type text,
+  source_purchase_id uuid,
+  created_at timestamptz not null default now()
+);
