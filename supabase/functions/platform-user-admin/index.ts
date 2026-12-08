@@ -18,6 +18,7 @@ const roleModules: Record<string, string[]> = {
   manager: ["dashboard","pos","products","recipes","cost","inventory","purchasing","suppliers","expenses","reports"],
   cashier: ["pos"],
   barista: ["pos"],
+  shisha: ["pos"],
   captain: ["pos"],
   inventory_manager: ["dashboard","inventory","purchasing","suppliers"],
 };

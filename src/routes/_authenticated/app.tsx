@@ -157,14 +157,19 @@ function AppLayout() {
     ? NAV_ITEMS.filter((i) => {
         // The two stations open by role, not by module: the barista queue belongs to a
         // barista, and the shisha screen belongs to the shisha station and management.
+        const moduleAllowed = hasModule(
+          { role: membership.role as TenantRole, modules: membership.modules },
+          i.module
+        );
         const stationAllowed = i.path === "/app/barista"
           ? memberRole === "barista"
           : i.path === "/app/shisha"
-            ? memberRole === "owner" || memberRole === "manager" || memberRole === "barista"
-            : hasModule(
-                { role: membership.role as TenantRole, modules: membership.modules },
-                i.module
-              );
+            ? memberRole === "owner" || memberRole === "manager" || memberRole === "barista" || memberRole === "shisha"
+            // A shisha worker carries the pos module for the station's own queries, but
+            // the till is not his screen and must not appear in his sidebar.
+            : i.path === "/app/pos"
+              ? moduleAllowed && memberRole !== "shisha"
+              : moduleAllowed;
         return stationAllowed
           && (supportSession || isFeatureEnabled(accessState?.features, i.module === "menu" ? "qr_menu" : i.module));
       })

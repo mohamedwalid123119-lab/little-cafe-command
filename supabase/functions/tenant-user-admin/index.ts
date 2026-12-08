@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
-const defaults:Record<string,string[]>={manager:["dashboard","pos","products","recipes","cost","inventory","purchasing","suppliers","expenses","reports"],cashier:["pos"],barista:["pos"],captain:["pos"],inventory_manager:["dashboard","inventory","purchasing","suppliers"]};
+const defaults:Record<string,string[]>={manager:["dashboard","pos","products","recipes","cost","inventory","purchasing","suppliers","expenses","reports"],cashier:["pos"],barista:["pos"],shisha:["pos"],captain:["pos"],inventory_manager:["dashboard","inventory","purchasing","suppliers"]};
 const allowed=new Set(["dashboard","pos","products","recipes","cost","inventory","purchasing","suppliers","expenses","reports","employees","settings","multi_branch","qr_menu","advanced_analytics"]);
 function phone(v:unknown){let d=String(v??"").replace(/\D/g,"");if(d.startsWith("0020"))d=d.slice(2);else if(d.startsWith("0"))d="20"+d.slice(1);else if(!d.startsWith("20"))d="20"+d;if(!/^20(10|11|12|15)\d{8}$/.test(d))throw Error("رقم الموبايل المصري غير صحيح");return "+"+d;}
 function secret(){const s=Deno.env.get("SUPABASE_SECRET_KEYS");if(s){const x=JSON.parse(s);if(x.default)return x.default;}const k=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");if(k)return k;throw Error("Server key is not configured");}

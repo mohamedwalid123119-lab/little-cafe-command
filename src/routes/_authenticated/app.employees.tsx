@@ -10,10 +10,10 @@ import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/app/employees")({ head: () => ({ meta: [{ title: "Employees — CAFE OS" }] }), component: Page });
 const authRoute = getRouteApi("/_authenticated");
-type StaffRole = "manager" | "cashier" | "barista" | "captain" | "inventory_manager";
+type StaffRole = "manager" | "cashier" | "barista" | "shisha" | "captain" | "inventory_manager";
 type Draft = { name:string; phone:string; password:string; role:StaffRole; branchId:string; modules:string[]; reason:string };
 type Edit = { id:string; name:string; phone:string; role:StaffRole; branchId:string; modules:string[]; active:boolean; reason:string };
-const roles:Record<StaffRole,string>={manager:ROLE_LABELS.manager,cashier:ROLE_LABELS.cashier,barista:ROLE_LABELS.barista,captain:ROLE_LABELS.captain,inventory_manager:ROLE_LABELS.inventory_manager};
+const roles:Record<StaffRole,string>={manager:ROLE_LABELS.manager,cashier:ROLE_LABELS.cashier,barista:ROLE_LABELS.barista,shisha:ROLE_LABELS.shisha,captain:ROLE_LABELS.captain,inventory_manager:ROLE_LABELS.inventory_manager};
 const allModules = Object.keys(PERMISSION_KEYS) as PermissionKey[];
 async function readEdgeFunctionError(error: unknown): Promise<string | null> {
  const context=(error as {context?:unknown}|null)?.context;

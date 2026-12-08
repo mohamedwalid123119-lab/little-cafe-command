@@ -1,4 +1,4 @@
-export type TenantRole = "owner" | "manager" | "cashier" | "barista" | "captain" | "inventory_manager";
+export type TenantRole = "owner" | "manager" | "cashier" | "barista" | "shisha" | "captain" | "inventory_manager";
 
 export const MODULES = {
   dashboard: "لوحة التحكم",
@@ -33,6 +33,7 @@ export const ROLE_LABELS: Record<TenantRole, string> = {
   manager: "مدير",
   cashier: "كاشير",
   barista: "باريستا",
+  shisha: "صنايعي شيشة",
   captain: "كابتن",
   inventory_manager: "مسؤول مخزون",
 };
@@ -47,6 +48,9 @@ export function roleDefaultModules(role: TenantRole): PermissionKey[] {
       return ["dashboard", "pos", "products", "menu", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"];
     case "cashier":
     case "barista":
+    // A shisha worker needs the pos module because the orders and the station RPC are
+    // gated on it; the POS screen itself is closed to his role in the router and the nav.
+    case "shisha":
     case "captain":
       return ["pos"];
     case "inventory_manager":

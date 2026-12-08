@@ -80,7 +80,7 @@ function Page() {
 
   const tenantId = membership?.tenant_id ?? "";
   const role = membership?.role ?? "";
-  const canUseStation = role === "owner" || role === "manager" || role === "barista"
+  const canUseStation = role === "owner" || role === "manager" || role === "barista" || role === "shisha"
     || Boolean((membership as { support_session_id?: string } | undefined)?.support_session_id);
 
   const branchesQuery = useQuery({
