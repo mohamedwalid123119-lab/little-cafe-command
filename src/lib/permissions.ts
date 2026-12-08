@@ -80,6 +80,11 @@ export function canEditInventory(role: TenantRole) {
   return role === "owner" || role === "manager" || role === "inventory_manager";
 }
 
+/** Who may correct a stock balance. The database only accepts an `adjustment` movement from these two roles. */
+export function canAdjustStock(role: TenantRole) {
+  return role === "owner" || role === "manager";
+}
+
 /** Cost, margin and expense visibility. Cashiers and baristas get sales-only reporting. */
 export function canSeeCosts(m: { role: TenantRole; modules: string[] | null }) {
   return hasModule(m, "cost");

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Printer, Globe, Check, X } from "lucide-react";
 import { toast } from "sonner";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
@@ -16,6 +16,7 @@ import { Money } from "@/components/money";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
+import { canAdjustStock, type TenantRole } from "@/lib/permissions";
 import {
   drainSales,
   listSales,
@@ -118,6 +119,17 @@ const paymentLabel: Record<string, string> = {
 const typeLabel = (type: string, table?: string | null) =>
   type === "takeaway" ? "تيك أواي" : type === "delivery" ? "دليفري" : `صالة${table ? ` · طاولة ${table}` : ""}`;
 
+/**
+ * The server names the ingredient it refused in the sale error:
+ * «مخزون غير كافٍ: معسل تفاح — الرصيد المتاح 900.000». The count fix reads that
+ * name back so the cashier corrects the ingredient the server actually blocked.
+ */
+function shortageName(error: string | null): string | null {
+  if (!error) return null;
+  const name = error.match(/مخزون غير كافٍ:\s*(.+?)\s*—/)?.[1];
+  return name ? name.trim() : null;
+}
+
 function Page() {
   const { user } = Route.useRouteContext();
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
@@ -132,6 +144,7 @@ function Page() {
         preferredBranch={membership.branch_id}
         canCollect={membership.role !== "captain"}
         canOpenShift={membership.role !== "captain"}
+        role={membership.role as TenantRole}
       />
     </ModulePage>
   );
@@ -156,8 +169,11 @@ type ClosedShiftSummary = {
   deposits: number;
 };
 
-function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tenantId: string; preferredBranch: string | null; canCollect: boolean; canOpenShift: boolean }) {
+function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: { tenantId: string; preferredBranch: string | null; canCollect: boolean; canOpenShift: boolean; role: TenantRole }) {
   const { user } = Route.useRouteContext();
+  // Correcting a balance writes an `adjustment` movement, which the database
+  // allows only for the owner and the manager.
+  const canFixStock = canAdjustStock(role);
   const { language } = useAppPreferences();
   const queryClient = useQueryClient();
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
@@ -263,6 +279,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const [queueOpen, setQueueOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const syncingRef = useRef(false);
+  // Fixing the count of the ingredient that blocked a queued sale, without
+  // leaving the till screen.
+  const [stockFix, setStockFix] = useState<{
+    saleId: string;
+    name: string;
+    ingredientId: string | null;
+    balance: number | null;
+    baseUnit: string;
+  } | null>(null);
+  const [stockFixCount, setStockFixCount] = useState("");
+  const [stockFixNote, setStockFixNote] = useState("");
+  const [stockFixBusy, setStockFixBusy] = useState(false);
+  const [stockFixMessage, setStockFixMessage] = useState("");
 
   const pendingSales = useMemo(() => queuedSales.filter((sale) => sale.status !== "done"), [queuedSales]);
 
@@ -317,6 +346,98 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       window.clearInterval(timer);
     };
   }, [reloadQueue, runSync]);
+
+  const openStockFix = useCallback(async (sale: OfflineSale) => {
+    const name = shortageName(sale.error);
+    setStockFixCount("");
+    setStockFixNote("");
+    setStockFixMessage("");
+    if (!name) {
+      toast.error("رسالة السيرفر مش موضحة الخامة الناقصة. راجع المخزون من شاشة المخزون.");
+      return;
+    }
+    setStockFix({ saleId: sale.id, name, ingredientId: null, balance: null, baseUnit: "" });
+    try {
+      const { data: ingredient } = await (supabase as any)
+        .from("ingredients")
+        .select("id, name, base_unit")
+        .eq("tenant_id", tenantId)
+        .ilike("name", name)
+        .maybeSingle();
+      if (!ingredient) {
+        setStockFixMessage(`مش لاقي خامة اسمها «${name}» في مخزون الفرع. راجع المخزون.`);
+        return;
+      }
+      const { data: stockRow } = await (supabase as any)
+        .from("v_ingredient_stock")
+        .select("quantity")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("ingredient_id", ingredient.id)
+        .maybeSingle();
+      setStockFix({
+        saleId: sale.id,
+        name: ingredient.name,
+        ingredientId: ingredient.id,
+        balance: Number(stockRow?.quantity ?? 0),
+        baseUnit: ingredient.base_unit ?? "",
+      });
+    } catch (error) {
+      console.warn("offline queue: stock fix read failed", error);
+      setStockFixMessage("تعذر قراءة رصيد الخامة. جرب تاني أو راجع المخزون.");
+    }
+  }, [tenantId, branchId]);
+
+  const saveStockFix = useCallback(async () => {
+    if (!stockFix?.ingredientId) return;
+    const counted = Number(stockFixCount);
+    if (!Number.isFinite(counted) || counted < 0) {
+      setStockFixMessage("اكتب الرصيد الفعلي بالعد (صفر أو أكتر).");
+      return;
+    }
+    const balance = stockFix.balance ?? 0;
+    const delta = Math.round((counted - balance) * 1000) / 1000;
+    if (delta <= 0) {
+      setStockFixMessage("الرصيد اللي كتبته مش أكبر من المسجل، فمش هيزود المخزون. الهالك والتالف بيتسجلوا من شاشة المخزون.");
+      return;
+    }
+    setStockFixBusy(true);
+    setStockFixMessage("");
+    try {
+      const { data: ingredient } = await (supabase as any)
+        .from("ingredients")
+        .select("cost_per_base_unit")
+        .eq("id", stockFix.ingredientId)
+        .single();
+      const { data: movement, error } = await (supabase as any)
+        .from("inventory_movements")
+        .insert({
+          tenant_id: tenantId,
+          branch_id: branchId,
+          ingredient_id: stockFix.ingredientId,
+          movement_type: "adjustment",
+          quantity: delta,
+          unit_cost: Number(ingredient?.cost_per_base_unit ?? 0),
+          notes: stockFixNote.trim() || "تصحيح رصيد من شاشة البيع بعد رفض بيعة أوفلاين",
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
+      if (!movement) throw new Error("لم يتم تسجيل حركة المخزون.");
+      setMessage(`تم تعديل مخزون ${stockFix.name} بـ +${delta} ${stockFix.baseUnit}. جارٍ إعادة رفع البيعة...`);
+      setStockFix(null);
+      setStockFixMessage("");
+      await runSync();
+      await reloadQueue();
+      await refreshData();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "تعذر حفظ تعديل المخزون.";
+      setStockFixMessage(detail);
+      toast.error(detail);
+    } finally {
+      setStockFixBusy(false);
+    }
+  }, [stockFix, stockFixCount, stockFixNote, tenantId, branchId, runSync, reloadQueue]);
 
   const [filterFrom, setFilterFrom] = useState("");
   const [filterTo, setFilterTo] = useState("");
@@ -1390,7 +1511,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                     {sale.status === "refused"
                       ? `مرفوضة: ${sale.error ?? ""}`
                       : sale.status === "needs_stock"
-                        ? `المخزون خلص والسيرفر رفضها: ${sale.error ?? ""} — راجع المخزون، أو احذفها بعد المراجعة`
+                        ? `المخزون خلص والسيرفر رفضها: ${sale.error ?? ""}`
                         : sale.status === "needs_shift"
                           ? `الوردية اتقفلت قبل تحصيلها: ${sale.error ?? ""} — افتح وردية ثم ارفع المعلقة`
                           : sale.status === "sent"
@@ -1399,10 +1520,82 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                               ? "اتسجلت، باقي الإرسال"
                               : "مستنية الرفع"}
                   </span>
-                  {(sale.status === "refused" || sale.status === "needs_stock") && (
-                    <button type="button" onClick={() => { void removeSale(sale.id).then(reloadQueue); }} className="rounded border px-2 py-1 text-xs">
-                      مسحها بعد المراجعة
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {sale.status === "needs_stock" && (
+                      <>
+                        <Link to="/app/inventory" className="rounded border px-2 py-1 text-xs font-bold">
+                          راجع المخزون
+                        </Link>
+                        {canFixStock && (
+                          <button
+                            type="button"
+                            onClick={() => { void openStockFix(sale); }}
+                            className="rounded border border-amber-600 bg-amber-100 px-2 py-1 text-xs font-bold dark:bg-amber-900/40"
+                          >
+                            عدّل المخزون
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {(sale.status === "refused" || sale.status === "needs_stock") && (
+                      <button type="button" onClick={() => { void removeSale(sale.id).then(reloadQueue); }} className="rounded border px-2 py-1 text-xs">
+                        مسحها بعد المراجعة
+                      </button>
+                    )}
+                  </div>
+                  {stockFix?.saleId === sale.id && (
+                    <div className="mt-2 w-full rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-sm dark:bg-amber-950/40">
+                      {stockFix.ingredientId ? (
+                        <>
+                          <p className="font-bold">
+                            تعديل رصيد «{stockFix.name}» — المسجل دلوقتي {stockFix.balance} {stockFix.baseUnit}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            اكتب الرصيد الفعلي بعد العد. الزيادة بتتسجل حركة تسوية باسمك، والبيعة بتترفع تاني لوحدها.
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-end gap-2">
+                            <label className="flex flex-col text-xs font-bold">
+                              الرصيد الفعلي
+                              <input
+                                value={stockFixCount}
+                                onChange={(event) => setStockFixCount(event.target.value)}
+                                inputMode="decimal"
+                                placeholder="0"
+                                className="mt-1 w-28 rounded border px-2 py-1 text-sm"
+                              />
+                            </label>
+                            <label className="flex flex-col text-xs font-bold">
+                              ملاحظة (اختياري)
+                              <input
+                                value={stockFixNote}
+                                onChange={(event) => setStockFixNote(event.target.value)}
+                                className="mt-1 w-44 rounded border px-2 py-1 text-sm"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => { void saveStockFix(); }}
+                              disabled={stockFixBusy}
+                              className="rounded-lg bg-amber-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+                            >
+                              {stockFixBusy ? "جارٍ الحفظ..." : "احفظ وارفع البيعة"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setStockFix(null); setStockFixMessage(""); }}
+                              className="rounded border px-3 py-2 text-sm"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="font-bold">{stockFixMessage || "جارٍ قراءة رصيد الخامة..."}</p>
+                      )}
+                      {stockFix.ingredientId && stockFixMessage && (
+                        <p className="mt-2 font-bold text-red-700">{stockFixMessage}</p>
+                      )}
+                    </div>
                   )}
                 </li>
               ))}
