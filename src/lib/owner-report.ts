@@ -1,0 +1,60 @@
+// The daily owner report, as words. Pure functions only: the numbers come in, the
+// message text goes out, so this can be tested without a network or a bot token.
+
+export type OwnerReportPayload = {
+  cafeName: string;
+  currency: string;
+  from: string;
+  to: string;
+  ordersCount: number;
+  totalSales: number;
+  netSales: number;
+  fifoCogs: number | null;
+  grossProfit: number | null;
+  expensesTotal: number | null;
+  refundsAmount: number | null;
+  refundsCount: number | null;
+  topItems: { name: string; quantity: number }[];
+};
+
+const money = (value: number | null | undefined, currency: string) => {
+  const amount = Number(value ?? 0);
+  return `${amount.toLocaleString("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${currency}`;
+};
+
+export function buildOwnerReportText(payload: OwnerReportPayload): string {
+  const lines: string[] = [];
+  lines.push(`تقرير ${payload.cafeName} — ${payload.to}`);
+  lines.push("");
+  lines.push(`المبيعات: ${money(payload.netSales, payload.currency)} من ${payload.ordersCount} طلب`);
+  if (payload.refundsCount && payload.refundsCount > 0) {
+    lines.push(`المرتجعات: ${money(payload.refundsAmount, payload.currency)} (${payload.refundsCount})`);
+  }
+  if (payload.fifoCogs != null) {
+    lines.push(`تكلفة الخامات: ${money(payload.fifoCogs, payload.currency)}`);
+  }
+  if (payload.grossProfit != null) {
+    lines.push(`مجمل الربح: ${money(payload.grossProfit, payload.currency)}`);
+  }
+  if (payload.expensesTotal != null && payload.expensesTotal > 0) {
+    lines.push(`المصروفات: ${money(payload.expensesTotal, payload.currency)}`);
+  }
+  if (payload.topItems.length > 0) {
+    lines.push("");
+    lines.push("الأكثر مبيعًا:");
+    for (const item of payload.topItems.slice(0, 5)) {
+      lines.push(`• ${item.name} — ${item.quantity}`);
+    }
+  }
+  lines.push("");
+  lines.push("افتح التقارير في CAFE OS للتفاصيل.");
+  return lines.join("\n");
+}
+
+// Telegram caps a message at 4096 characters; cut on a line boundary, never mid-word.
+export function fitTelegramMessage(text: string, limit = 4000): string {
+  if (text.length <= limit) return text;
+  const cut = text.slice(0, limit);
+  const lastBreak = cut.lastIndexOf("\n");
+  return (lastBreak > 0 ? cut.slice(0, lastBreak) : cut) + "\n…";
+}

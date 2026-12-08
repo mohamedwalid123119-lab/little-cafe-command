@@ -8,6 +8,7 @@ import {
 import { useState } from "react";
 
 import { ModulePage } from "@/components/module-page";
+import { OwnerReportSettings } from "@/components/settings/OwnerReportSettings";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
@@ -81,6 +82,7 @@ function Page() {
   return (
     <ModulePage module="settings" wide>
       <Settings tenantId={membership.tenant_id} />
+      <OwnerReportSettings tenantId={membership.tenant_id} />
     </ModulePage>
   );
 }
