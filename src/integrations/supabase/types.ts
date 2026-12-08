@@ -2914,6 +2914,22 @@ export type Database = {
         Args: { _tenant: string; _membership: string; _reason: string }
         Returns: undefined
       }
+      platform_admin_create_subscription: {
+        Args: {
+          _tenant_id: string
+          _plan_id: string
+          _period_start: string
+          _period_end: string
+          _billing_period_days?: number
+          _custom_price_egp?: number
+          _amount_paid_egp?: number
+          _paid_at?: string
+          _payment_method?: string
+          _reference?: string
+          _reason?: string
+        }
+        Returns: string
+      }
       platform_admin_manage_subscription: {
         Args: {
           _billing_period_days: number

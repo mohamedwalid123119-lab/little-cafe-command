@@ -110,6 +110,13 @@ type SubscriptionDraft = {
   periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
   customPrice: string; reason: string;
 };
+// Activating a cafe that never had a subscription: the plan and the period, plus what the
+// cafe actually paid and when, because the money now arrives outside the system.
+type ActivationDraft = {
+  tenantId: string; planId: string; periodStart: string; periodEnd: string;
+  billingPeriodDays: string; customPrice: string;
+  amountPaid: string; paidAt: string; paymentMethod: string; reference: string; reason: string;
+};
 type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "monitoring" | "activity" | "team";
 const PLAN_FEATURES = [
   ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
@@ -334,6 +341,8 @@ function PlatformAdminPage() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
   const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionDraft | null>(null);
+  const [activation, setActivation] = useState<ActivationDraft | null>(null);
+  const [activatableTenants, setActivatableTenants] = useState<Tenant[]>([]);
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
@@ -524,6 +533,11 @@ function PlatformAdminPage() {
   }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, search, statusFilter]);
 
   useEffect(() => {
+    if (!isPlatformAdmin || tab !== "subscriptions") return;
+    void loadActivatableTenants();
+  }, [isPlatformAdmin, tab]);
+
+  useEffect(() => {
     if (!hasPlatformConsoleAccess || tab !== "activity") return;
     const timer = window.setTimeout(() => void loadAuditEvents(1, auditSearch), 250);
     return () => window.clearTimeout(timer);
@@ -578,6 +592,71 @@ function PlatformAdminPage() {
     const date = new Date(year, month - 1, day);
     date.setDate(date.getDate() + days);
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  }
+  // Every cafe that has no subscription row. The subscriptions table can only ever show
+  // cafes that already have one, so this list is what makes a new paying cafe reachable.
+  async function loadActivatableTenants() {
+    if (!isPlatformAdmin) {
+      setActivatableTenants([]);
+      return;
+    }
+    const [tenantResult, subscriptionResult] = await Promise.all([
+      supabase.from("tenants")
+        .select("id, name, phone, city, status, created_at, is_archived")
+        .order("created_at", { ascending: false }).limit(1000),
+      supabase.from("subscriptions").select("tenant_id").limit(5000),
+    ]);
+    if (tenantResult.error || subscriptionResult.error) return;
+    const covered = new Set((subscriptionResult.data ?? []).map((row) => (row as { tenant_id: string }).tenant_id));
+    setActivatableTenants(((tenantResult.data ?? []) as unknown as Tenant[])
+      .filter((tenant) => !covered.has(tenant.id) && !tenant.is_archived));
+  }
+  function openActivation(tenantId = "") {
+    const plan = plans.find((item) => item.is_active) ?? plans[0];
+    const start = dateInput(new Date().toISOString());
+    const days = String(plan?.billing_period_days ?? 30);
+    setActivation({
+      tenantId, planId: plan?.id ?? "",
+      periodStart: start, periodEnd: periodEndFrom(start, days), billingPeriodDays: days,
+      customPrice: "",
+      amountPaid: plan ? String(plan.price_egp) : "",
+      paidAt: start, paymentMethod: "cash", reference: "", reason: "",
+    });
+    setErrorMessage(""); setSuccessMessage("");
+  }
+  async function saveActivation() {
+    if (!activation) return;
+    if (!activation.tenantId) { setErrorMessage(tr("اختر الكافيه أولًا.", "Choose the cafe first.")); return; }
+    if (!activation.planId) { setErrorMessage(tr("اختر الباقة.", "Choose the plan.")); return; }
+    if (!activation.periodEnd) { setErrorMessage(tr("حدد تاريخ انتهاء الاشتراك.", "Set the subscription end date.")); return; }
+    if (!activation.reason.trim()) { setErrorMessage(tr("اكتب سبب التفعيل قبل الحفظ.", "Enter a reason for activation before saving.")); return; }
+    const tenantName = activatableTenants.find((item) => item.id === activation.tenantId)?.name ?? "";
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { error } = await rpcCall("platform_admin_create_subscription", {
+      _tenant_id: activation.tenantId,
+      _plan_id: activation.planId,
+      _period_start: dateIso(activation.periodStart),
+      _period_end: dateIso(activation.periodEnd),
+      _billing_period_days: activation.billingPeriodDays === "" ? null : Number(activation.billingPeriodDays),
+      _custom_price_egp: activation.customPrice === "" ? null : Number(activation.customPrice),
+      _amount_paid_egp: activation.amountPaid === "" ? null : Number(activation.amountPaid),
+      _paid_at: activation.amountPaid === "" ? null : dateIso(activation.paidAt),
+      _payment_method: activation.amountPaid === "" ? null : activation.paymentMethod,
+      _reference: activation.reference.trim() || null,
+      _reason: activation.reason.trim(),
+    });
+    if (error) setErrorMessage(error.message);
+    else {
+      setActivation(null);
+      setSuccessMessage(tr(
+        `تم تفعيل اشتراك ${tenantName} وتسجيل المبلغ المدفوع. الاشتراك يتوقف تلقائيًا بعد تاريخ الانتهاء.`,
+        `${tenantName} is now on a subscription and the payment was recorded. It stops on its own after the end date.`,
+      ));
+      await loadDashboard();
+      await loadSubscriptions(1);
+      await loadActivatableTenants();
+    }
+    setSaving(false);
   }
   function openSubscriptionEditor(item: Subscription) {
     const tenant = tenants.find((entry) => entry.id === item.tenant_id);
@@ -1649,6 +1728,44 @@ function PlatformAdminPage() {
                 <Button size="sm" variant="outline" onClick={exportSubscriptionsCsv} disabled={!subscriptions.length}>{tr("تصدير CSV", "Export CSV")}</Button>
               </div>
             </div>
+            {isPlatformAdmin && (
+              <Card className="border-primary/40">
+                <CardHeader className="flex flex-row items-start justify-between gap-3">
+                  <div>
+                    <CardTitle>{tr("تفعيل اشتراك لكافيه", "Activate a cafe subscription")}</CardTitle>
+                    <CardDescription>{tr("اختر الكافيه والباقة والمدة، وسجّل المبلغ المدفوع. الاشتراك ينتهي في التاريخ اللي تحدده ويتوقف لوحده بعده.", "Pick the cafe, the plan and the duration, then record what was paid. The subscription ends on the date you set and stops on its own after it.")}</CardDescription>
+                  </div>
+                  {!activation && <Button size="sm" onClick={() => openActivation()} disabled={!activatableTenants.length}><Plus className="me-2 size-4" />{tr("تفعيل اشتراك", "Activate subscription")}</Button>}
+                </CardHeader>
+                {activation ? (
+                  <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <label className="space-y-1 text-sm">{tr("الكافيه", "Cafe")}<select value={activation.tenantId} onChange={e => setActivation({...activation,tenantId:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="">{tr("اختر الكافيه", "Select cafe")}</option>{activatableTenants.map(t=><option key={t.id} value={t.id}>{t.name}{t.phone ? ` · ${t.phone}` : ""}</option>)}</select></label>
+                    <label className="space-y-1 text-sm">{tr("الباقة", "Plan")}<select value={activation.planId} onChange={e => { const nextPlan = plans.find(p => p.id === e.target.value); const days = String(nextPlan?.billing_period_days ?? activation.billingPeriodDays); setActivation({...activation,planId:e.target.value,billingPeriodDays:days,periodEnd:periodEndFrom(activation.periodStart || dateInput(new Date().toISOString()), days),amountPaid:activation.customPrice.trim() === "" && nextPlan ? String(nextPlan.price_egp) : activation.amountPaid}); }} className="h-10 w-full rounded-md border bg-background px-3">{plans.map(p=><option key={p.id} value={p.id}>{p.name_ar} · {moneyLabel(Number(p.price_egp),locale)}</option>)}</select></label>
+                    <label className="space-y-1 text-sm">{tr("بداية الاشتراك", "Start date")}<input type="date" value={activation.periodStart} onChange={e => setActivation({...activation,periodStart:e.target.value,periodEnd:periodEndFrom(e.target.value, activation.billingPeriodDays) || activation.periodEnd})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("المدة بالأيام", "Duration in days")}<input type="number" min="1" max="3650" value={activation.billingPeriodDays} onChange={e => setActivation({...activation,billingPeriodDays:e.target.value,periodEnd:periodEndFrom(activation.periodStart || dateInput(new Date().toISOString()), e.target.value) || activation.periodEnd})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("ينتهي في", "Ends on")}<input type="date" value={activation.periodEnd} onChange={e => setActivation({...activation,periodEnd:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /><span className="block text-xs text-muted-foreground">{tr("الكافيه يشتغل لحد آخر اليوم ده وبعدها يتوقف لوحده.", "The cafe works through the end of this day, then stops on its own.")}</span></label>
+                    <label className="space-y-1 text-sm">{tr("سعر خاص للكافيه (اختياري)", "Cafe-specific price (optional)")}<input type="number" min="0" step="0.01" value={activation.customPrice} onChange={e => setActivation({...activation,customPrice:e.target.value,amountPaid:e.target.value === "" ? activation.amountPaid : e.target.value})} placeholder={tr("اتركه فارغًا لاستخدام سعر الباقة", "Leave blank to use the plan price")} className="h-10 w-full rounded-md border bg-background px-3" /><span className="block text-xs text-muted-foreground">{tr("السعر الخاص يخص هذا الكافيه فقط ولا يغيّر سعر الباقة.", "The override applies to this cafe only and never changes the plan price.")}</span></label>
+                    <label className="space-y-1 text-sm">{tr("المبلغ المدفوع (جنيه)", "Amount paid (EGP)")}<input type="number" min="0" step="0.01" value={activation.amountPaid} onChange={e => setActivation({...activation,amountPaid:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /><span className="block text-xs text-muted-foreground">{tr("اتركه فاضي لو المبلغ لسه ما اتحصلش.", "Leave it empty when nothing has been collected yet.")}</span></label>
+                    <label className="space-y-1 text-sm">{tr("تاريخ الدفع", "Payment date")}<input type="date" value={activation.paidAt} onChange={e => setActivation({...activation,paidAt:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                    <label className="space-y-1 text-sm">{tr("طريقة الدفع", "Payment method")}<select value={activation.paymentMethod} onChange={e => setActivation({...activation,paymentMethod:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="cash">نقدي</option><option value="bank_transfer">تحويل بنكي</option><option value="wallet">محفظة</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></label>
+                    <label className="space-y-1 text-sm">{tr("مرجع الدفع (اختياري)", "Payment reference (optional)")}<input value={activation.reference} onChange={e => setActivation({...activation,reference:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" placeholder={tr("رقم تحويل أو إيصال", "Transfer or receipt number")} /></label>
+                    <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التفعيل (إلزامي)", "Reason for activation (required)")}<textarea value={activation.reason} onChange={e => setActivation({...activation,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: اشتراك سنوي مدفوع كاش", "Example: annual plan paid in cash")} /></label>
+                    <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
+                      <Button onClick={() => void saveActivation()} disabled={saving || !activation.tenantId || !activation.planId || !activation.periodEnd || !activation.reason.trim()}><Save className="me-2 size-4" />{saving ? tr("جارٍ التفعيل...", "Activating...") : tr("تفعيل الاشتراك", "Activate subscription")}</Button>
+                      <Button variant="outline" onClick={() => setActivation(null)}>{tr("إلغاء", "Cancel")}</Button>
+                      <p className="w-full text-xs text-muted-foreground">{tr("التفعيل يسجّل الاشتراك والتحصيل في سجل الإدارة، والكافيه يتوقف تلقائيًا بعد تاريخ الانتهاء.", "Activation records the subscription and the payment in the admin log, and the cafe stops on its own after the end date.")}</p>
+                    </div>
+                  </CardContent>
+                ) : (
+                  <CardContent className="space-y-2">
+                    <p className="text-xs font-semibold text-muted-foreground">{tr(`كافيهات من غير اشتراك (${activatableTenants.length})`, `Cafes without a subscription (${activatableTenants.length})`)}</p>
+                    {activatableTenants.length
+                      ? <div className="flex flex-wrap gap-2">{activatableTenants.map(t=><Button key={t.id} size="sm" variant="outline" onClick={() => openActivation(t.id)}><Plus className="me-1 size-3" />{t.name} · {statusText(t.status, ar)}</Button>)}</div>
+                      : <p className="text-sm text-muted-foreground">{tr("كل الكافيهات عندها اشتراك مسجل.", "Every cafe already has a subscription on record.")}</p>}
+                  </CardContent>
+                )}
+              </Card>
+            )}
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input value={subscriptionSearch} onChange={e=>setSubscriptionSearch(e.target.value)} placeholder={tr("ابحث باسم الكافيه أو الهاتف أو الباقة...", "Search cafe, phone or plan...")} className="flex-1" />
               <select value={subscriptionStatusFilter} onChange={e=>setSubscriptionStatusFilter(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="all">{tr("كل الحالات","All statuses")}</option><option value="trialing">{tr("تجريبي","Trial")}</option><option value="active">{tr("نشط","Active")}</option><option value="past_due">{tr("متأخر","Past due")}</option><option value="paused">{tr("متوقف مؤقتًا","Paused")}</option><option value="suspended">{tr("موقوف","Suspended")}</option><option value="expired">{tr("منتهي","Expired")}</option><option value="cancelled">{tr("ملغي","Cancelled")}</option></select>
