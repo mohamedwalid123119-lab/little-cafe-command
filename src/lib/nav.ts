@@ -172,6 +172,9 @@ export function homePathFor(m: { role: TenantRole; modules: string[] | null }): 
   // The barista station is opened by role, not by module, so a barista whose membership
   // carries no pos module must still land there instead of on the locked dashboard.
   if (m.role === "barista") return "/app/barista";
+  // The shisha worker owns the shisha station and nothing else, so he lands there even
+  // though his membership carries the pos module the station queries are gated on.
+  if (m.role === "shisha") return "/app/shisha";
   if ((m.role === "cashier" || m.role === "captain") && hasModule(m, "pos")) return "/app/pos";
   if (hasModule(m, "pos")) return "/app/pos";
   // Anyone else lands on the first section they can actually open.

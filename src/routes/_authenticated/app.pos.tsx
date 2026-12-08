@@ -22,6 +22,9 @@ export const Route = createFileRoute("/_authenticated/app/pos")({
   beforeLoad: async ({ context }) => {
     const memberships = await context.queryClient.ensureQueryData(q.myMemberships(context.user.id));
     if (memberships[0]?.role === "barista") throw redirect({ to: "/app/barista", replace: true });
+    // A shisha worker holds the pos module for the station's queries, but the till is
+    // not his screen: send him to the shisha station instead of opening the POS.
+    if (memberships[0]?.role === "shisha") throw redirect({ to: "/app/shisha", replace: true });
   },
   component: Page,
 });

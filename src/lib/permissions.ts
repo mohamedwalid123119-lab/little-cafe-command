@@ -1,4 +1,4 @@
-export type TenantRole = "owner" | "manager" | "cashier" | "barista" | "captain" | "inventory_manager";
+export type TenantRole = "owner" | "manager" | "cashier" | "barista" | "shisha" | "captain" | "inventory_manager";
 
 export const MODULES = {
   dashboard: "لوحة التحكم",
@@ -33,6 +33,7 @@ export const ROLE_LABELS: Record<TenantRole, string> = {
   manager: "مدير",
   cashier: "كاشير",
   barista: "باريستا",
+  shisha: "صنايعي شيشة",
   captain: "كابتن",
   inventory_manager: "مسؤول مخزون",
 };
@@ -49,6 +50,11 @@ export function roleDefaultModules(role: TenantRole): PermissionKey[] {
     case "barista":
     case "captain":
       return ["pos"];
+    // The shisha worker has no permissions at all. The station's orders and its ready
+    // action are opened to his role in the database, not through a module, so his
+    // permission list stays empty and his sidebar holds one item.
+    case "shisha":
+      return [];
     case "inventory_manager":
       return ["dashboard", "inventory", "purchasing", "suppliers"];
   }

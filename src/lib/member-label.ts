@@ -17,6 +17,7 @@ const roleLabels: Record<string, string> = {
   cashier: "الكاشير",
   captain: "الكابتن",
   barista: "الباريستا",
+  shisha: "صنايعي الشيشة",
   inventory_manager: "مسؤول المخزون",
   employee: "موظف",
 };

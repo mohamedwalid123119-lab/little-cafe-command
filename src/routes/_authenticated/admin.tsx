@@ -35,7 +35,7 @@ type TenantProfileDraft = {
 };
 type TenantMember = {
   membership_id: string; user_id: string; email: string | null; display_name: string | null; phone: string | null;
-  role: "owner" | "manager" | "cashier" | "barista" | "captain" | "inventory_manager";
+  role: "owner" | "manager" | "cashier" | "barista" | "shisha" | "captain" | "inventory_manager";
   branch_id: string | null; branch_name: string | null; modules: string[]; is_active: boolean;
   created_at: string; last_sign_in_at: string | null;
 };
@@ -49,6 +49,7 @@ const ROLE_DEFAULT_MODULES: Record<TenantMember["role"], string[]> = {
   manager: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"],
   cashier: ["pos", "reports"],
   barista: ["pos"],
+  shisha: [],
   captain: ["pos"],
   inventory_manager: ["dashboard", "inventory", "purchasing", "suppliers"],
 };
@@ -1511,7 +1512,7 @@ function PlatformAdminPage() {
                         <label className="space-y-1 text-sm">{tr("كلمة المرور الأولية", "Initial password")}<Input type="password" value={memberCreateDraft.password} onChange={e=>setMemberCreateDraft({...memberCreateDraft,password:e.target.value})} placeholder={tr("8 أحرف على الأقل للحساب الجديد","At least 8 characters for a new account")} /></label>
                         <label className="space-y-1 text-sm">{tr("الدور", "Role")}
                           <select value={memberCreateDraft.role} onChange={e=>setMemberCreateDraft({...memberCreateDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
-                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="inventory_manager">Inventory manager</option>
+                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="shisha">Shisha worker</option><option value="inventory_manager">Inventory manager</option>
                           </select>
                         </label>
                         <label className="space-y-1 text-sm">{tr("الفرع", "Branch")}
@@ -1545,7 +1546,7 @@ function PlatformAdminPage() {
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="space-y-1 text-sm">{tr("الدور", "Role")}
                           <select value={memberDraft.role} onChange={e => setMemberDraft({...memberDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
-                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="inventory_manager">Inventory manager</option>
+                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="shisha">Shisha worker</option><option value="inventory_manager">Inventory manager</option>
                           </select>
                         </label>
                         <label className="space-y-1 text-sm">{tr("الفرع", "Branch")}
