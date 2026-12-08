@@ -195,6 +195,8 @@ create table public.orders (
   paid_at timestamptz,
   table_label text,
   order_number bigint not null,
+  total numeric(14,2) not null default 0,
+  tax numeric(14,2) not null default 0,
   barista_status text not null default 'not_sent',
   barista_preparation_status text,
   notes text,
