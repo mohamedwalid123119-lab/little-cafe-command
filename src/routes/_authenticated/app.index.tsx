@@ -645,8 +645,8 @@ function Products({ data, money, num, isArabic }: DashboardProps) {
         <p className="mb-4 text-xs text-amber-700 dark:text-amber-400">
           {tr(
             isArabic,
-            "الأرباح المعروضة هنا تقديرية حسب تكلفة الوصفة، وليست صافي ربح FIFO المعتمد.",
-            "Profits shown here are estimates based on recipe costs, not verified FIFO net profit.",
+            "الأرباح هنا محسوبة من تكلفة طبقات المخزون (FIFO) التي خصمها النظام لكل صنف. لو ظهرت حركات FIFO غير مكتملة فالرقم غير مكتمل.",
+            "Profits here come from the FIFO inventory layers the system charged each item. If FIFO movements are incomplete, the figure is incomplete.",
           )}
         </p>
         {data.top_products.length ? data.top_products.map((item, index) => (

@@ -99,6 +99,7 @@ function Costing({ tenantId }: { tenantId: string }) {
     packaging: isArabic ? "التغليف" : "Packaging",
     waste: isArabic ? "الهالك" : "Waste",
     total: isArabic ? "إجمالي التكلفة" : "Total Cost",
+    fifoStock: isArabic ? "تكلفة المخزون FIFO" : "FIFO Stock Cost",
     profit: isArabic ? "ربح الوحدة" : "Unit Profit",
     costPercent: isArabic ? "نسبة التكلفة" : "Cost %",
     suggested: isArabic ? "السعر المقترح" : "Suggested Price",
@@ -126,6 +127,10 @@ function Costing({ tenantId }: { tenantId: string }) {
     formula6: isArabic
       ? "ربح الوحدة ليس صافي ربح الكافيه؛ لا يشمل المصروفات التشغيلية العامة أو الرواتب أو الإيجار."
       : "Unit profit is not the cafe's net profit; it excludes general operating expenses, salaries and rent.",
+    formula7: isArabic
+      ? "تكلفة الخامات محسوبة من طبقات شراء المخزون (FIFO): أقدم طبقة متاحة أولاً، بنفس الطريقة التي يخصم بها المخزون عند البيع. تكلفة المخزون الفعلية هي ما يخصمه النظام فعليًا، وإجمالي التكلفة يضيف عليها بدل الهالك."
+      : "Ingredient cost comes from the inventory purchase layers (FIFO): oldest available layer first, the same way stock is drawn at the till. The FIFO stock cost is what the ledger actually charges; the total adds the waste allowance.",
+    missingLayer: isArabic ? "خامة بدون طبقة تكلفة" : "Ingredient without a cost layer",
   };
 
   const categories = useMemo(
@@ -269,7 +274,7 @@ function Costing({ tenantId }: { tenantId: string }) {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className={`w-full min-w-[1250px] text-sm ${isArabic ? "text-right" : "text-left"}`}>
+            <table className={`w-full min-w-[1400px] text-sm ${isArabic ? "text-right" : "text-left"}`}>
               <thead className="bg-muted/50">
                 <tr>
                   <th className="p-3">{t.product}</th>
@@ -281,6 +286,7 @@ function Costing({ tenantId }: { tenantId: string }) {
                   <th className="p-3">{t.packaging}</th>
                   <th className="p-3">{t.waste}</th>
                   <th className="p-3">{t.total}</th>
+                  <th className="p-3">{t.fifoStock}</th>
                   <th className="p-3">{t.profit}</th>
                   <th className="p-3">{t.costPercent}</th>
                   <th className="p-3">{t.suggested}</th>
@@ -343,6 +349,15 @@ function Costing({ tenantId }: { tenantId: string }) {
                       <td className="p-3">{hasRecipe ? formatMoney(wasteCost) : "—"}</td>
                       <td className="p-3 font-semibold">{hasRecipe ? formatMoney(cost) : "—"}</td>
 
+                      <td className="p-3">
+                        {hasRecipe ? formatMoney(Number((row as unknown as { fifo_stock_cost?: number }).fifo_stock_cost ?? 0)) : "—"}
+                        {(row as unknown as { cost_missing_layers?: boolean }).cost_missing_layers && (
+                          <span className="ms-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                            {t.missingLayer}
+                          </span>
+                        )}
+                      </td>
+
                       <td
                         className={`p-3 font-semibold ${
                           !hasRecipe ? "" : profit >= 0 ? "text-green-700" : "text-red-700"
@@ -377,6 +392,7 @@ function Costing({ tenantId }: { tenantId: string }) {
           <li>{t.formula4}</li>
           <li>{t.formula5}</li>
           <li>{t.formula6}</li>
+          <li>{t.formula7}</li>
         </ul>
       </div>
     </div>

@@ -49,6 +49,11 @@ function Page() {
     enabled: Boolean(tenantId),
   });
 
+  const { data: fifoCosts = [] } = useQuery({
+    ...q.ingredientFifoCosts(tenantId),
+    enabled: Boolean(tenantId),
+  });
+
   const { data: units = [] } = useQuery(q.units());
   const { data: products = [] } = useQuery({ ...q.products(tenantId), enabled: Boolean(tenantId) });
   const { data: categories = [] } = useQuery({ ...q.categories(tenantId), enabled: Boolean(tenantId) });
@@ -652,7 +657,8 @@ function Page() {
                       // the same costing calculation used by the recipe and variant costing views.
                       const linkedRecipe = recipeId ? recipes.find((recipe) => recipe.id === recipeId) : undefined;
                       const calculatedTotal = matrixIngredients.reduce((sum, ingredient) =>
-                        sum + Number(matrixQuantity(recipeId, ingredient.id) || 0) * Number(ingredient.cost_per_base_unit || 0), 0);
+                        sum + Number(matrixQuantity(recipeId, ingredient.id) || 0)
+                          * Number(fifoCosts.find((row) => row.ingredient_id === ingredient.id)?.next_unit_cost ?? 0), 0);
                       const storedIngredientCost = Number(linkedRecipe?.ingredient_cost);
                       const total = linkedRecipe && Number.isFinite(storedIngredientCost)
                         ? storedIngredientCost

@@ -2,6 +2,17 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { UnitDef } from "./costing";
 
+export type FifoIngredientCost = {
+  ingredient_id: string;
+  name: string;
+  base_unit: string;
+  next_unit_cost: number | null;
+  fifo_remaining: number;
+  layer_count: number;
+  has_layer: boolean;
+  reference_cost_per_base_unit: number;
+};
+
 async function run<T>(p: PromiseLike<{ data: T | null; error: unknown }>): Promise<T> {
   const { data, error } = await p;
   if (error) throw error;
@@ -122,6 +133,16 @@ export const q = {
     queryOptions({
       queryKey: ["ingredients", t],
       queryFn: () => run(supabase.from("ingredients").select("*").eq("tenant_id", t).order("group_name").order("name")),
+    }),
+  // Cost of the next unit that would actually be made, taken from the oldest
+  // remaining FIFO layer. ingredients.cost_per_base_unit is only a reference.
+  ingredientFifoCosts: (t: string) =>
+    queryOptions({
+      queryKey: ["ingredient-fifo-costs", t],
+      queryFn: () =>
+        run<FifoIngredientCost[]>(
+          (supabase as any).from("v_ingredient_cost_fifo").select("*").eq("tenant_id", t),
+        ),
     }),
   ingredientHistory: (id: string) =>
     queryOptions({
