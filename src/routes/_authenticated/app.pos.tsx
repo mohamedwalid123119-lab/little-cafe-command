@@ -840,6 +840,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     onSuccess: async (_data, variables) => {
       setMessage("تم تحصيل الطلب بنجاح.");
       setSelectedOrder(null);
+      // Never carry the last method into the next collection: a cashier who paid by
+      // card once would otherwise collect the next customer's cash as a card.
+      setPaymentMethod("cash");
+      setReceived("");
       if (autoPrintReceipt) {
         const paid = orders.find((order) => order.id === variables.orderId);
         if (paid) printReceiptFor({ ...paid, payment_method: variables.method, payment_status: "paid" });
