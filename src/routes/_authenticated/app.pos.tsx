@@ -199,6 +199,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [tablePaymentMethod, setTablePaymentMethod] = useState<PaymentMethod>("cash");
   const [orderType, setOrderType] = useState<OrderType>("dine_in");
+  const [deliveryName, setDeliveryName] = useState("");
+  const [deliveryPhone, setDeliveryPhone] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [tableLabel, setTableLabel] = useState("");
   const [notes, setNotes] = useState("");
   const [received, setReceived] = useState("");
@@ -482,6 +485,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
       if (!cart.length) throw new Error("السلة فارغة.");
       if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
+      if (orderType === "delivery") {
+        if (!deliveryName.trim()) throw new Error("اكتب اسم العميل للتوصيل.");
+        if (deliveryPhone.trim().length < 6) throw new Error("اكتب رقم تليفون العميل.");
+        if (!deliveryAddress.trim()) throw new Error("اكتب عنوان التوصيل.");
+      }
 
       const { data: orderId, error } = await (supabase as any).rpc("create_draft_order", {
         _tenant: tenantId,
@@ -494,6 +502,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       });
       if (error) throw error;
 
+      await saveDeliveryDetails(orderId as string);
+
       const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", { _order: orderId });
       if (sendError) throw new Error(`تم إنشاء الطلب، لكن تعذر إرساله للباريستا: ${sendError.message}`);
       return orderId as string;
@@ -505,6 +515,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       setOrderType("dine_in");
       setTableLabel("");
       setNotes("");
+      setDeliveryName("");
+      setDeliveryPhone("");
+      setDeliveryAddress("");
       setReceived("");
       setScreen("operations");
       await refreshData();
@@ -518,6 +531,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       if (!session?.id) throw new Error("الوردية غير مفتوحة.");
       if (!cart.length) throw new Error("لا يمكن حفظ طلب فارغ.");
       if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
+      if (orderType === "delivery") {
+        if (!deliveryName.trim()) throw new Error("اكتب اسم العميل للتوصيل.");
+        if (deliveryPhone.trim().length < 6) throw new Error("اكتب رقم تليفون العميل.");
+        if (!deliveryAddress.trim()) throw new Error("اكتب عنوان التوصيل.");
+      }
       const { error } = await (supabase as any).rpc("update_draft_order", {
         _order: editingOrderId,
         _items: saleItems(cart),
@@ -527,6 +545,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
         _notes: notes.trim() || null,
       });
       if (error) throw error;
+      await saveDeliveryDetails(editingOrderId);
       const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", {
         _order: editingOrderId,
       });
@@ -670,6 +689,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
         .order("created_at");
       if (error) return [];
       return (data ?? []) as { id: string; method: string; amount: number }[];
+    },
+  });
+
+  const { data: orderDelivery } = useQuery<{ customer_name: string; phone: string; address: string } | null>({
+    queryKey: ["pos-order-delivery", tenantId, selectedOrder?.id],
+    enabled: Boolean(selectedOrder?.id),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("order_delivery_details")
+        .select("customer_name, phone, address")
+        .eq("order_id", selectedOrder!.id)
+        .maybeSingle();
+      if (error) return null;
+      return (data ?? null) as { customer_name: string; phone: string; address: string } | null;
     },
   });
 
@@ -852,6 +885,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
       toast.error(detail);
     },
   });
+
+  async function saveDeliveryDetails(orderId: string) {
+    if (orderType !== "delivery") return;
+    const { error } = await (supabase as any).from("order_delivery_details").upsert({
+      order_id: orderId,
+      tenant_id: tenantId,
+      branch_id: branchId,
+      customer_name: deliveryName.trim(),
+      phone: deliveryPhone.trim(),
+      address: deliveryAddress.trim(),
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "order_id" });
+    if (error) throw new Error(`تم إنشاء الطلب، لكن تعذر حفظ بيانات التوصيل: ${error.message}`);
+  }
 
   async function refreshData() {
     await Promise.all([
@@ -1438,6 +1485,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                     ))}
                   </select>
                 </label>}
+                {orderType === "delivery" && (
+                  <div className="space-y-2 rounded-xl border border-sky-500/30 p-3">
+                    <p className="text-sm font-bold">بيانات التوصيل</p>
+                    <label className="block text-sm font-semibold">اسم العميل
+                      <input value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" placeholder="اسم العميل" />
+                    </label>
+                    <label className="block text-sm font-semibold">تليفون العميل
+                      <input value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)} inputMode="tel" className="mt-1 h-10 w-full rounded-lg border bg-background px-3" placeholder="01xxxxxxxxx" />
+                    </label>
+                    <label className="block text-sm font-semibold">العنوان
+                      <textarea value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border bg-background p-2 text-sm" placeholder="الشارع، رقم العمارة، الدور، علامة مميزة" />
+                    </label>
+                  </div>
+                )}
                 <label className="block text-sm font-semibold">الخصم بالجنيه
                   <input type="number" min="0" max={totals.subtotal} value={discount} onChange={(e) => setDiscount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" />
                 </label>
@@ -1558,6 +1619,14 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
               )}
             </div>
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات الطلب / العميل: {selectedOrder.notes}</p>}
+            {orderDelivery && (
+              <div className="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-sm">
+                <p className="font-bold">بيانات التوصيل</p>
+                <p className="mt-1">العميل: {orderDelivery.customer_name}</p>
+                <a href={`tel:${orderDelivery.phone}`} className="mt-1 block font-bold text-sky-700 underline dark:text-sky-300">{orderDelivery.phone}</a>
+                <p className="mt-1 whitespace-pre-wrap">{orderDelivery.address}</p>
+              </div>
+            )}
             {orderPayments.length > 0 && (
               <div className="mt-3 rounded-xl border p-3 text-sm">
                 <p className="font-bold">تفاصيل الدفع</p>
