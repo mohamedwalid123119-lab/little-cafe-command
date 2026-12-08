@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
+import { csvDownload, money2 } from "@/lib/csv";
 
 const authRoute = getRouteApi("/_authenticated");
 
@@ -658,6 +659,45 @@ export function PurchaseInvoicesPanel() {
   const draftCount = purchases.filter((p) => p.status === "draft").length;
   const receivedCount = purchases.filter((p) => p.status === "received").length;
 
+  // One row per purchase invoice for the accountant: what was owed, what was
+  // paid, and what the supplier still owes back as credit.
+  function exportPurchasesCsv() {
+    const today = new Date().toISOString().slice(0, 10);
+    csvDownload(
+      `purchases-${today}.csv`,
+      ["تاريخ الفاتورة", "رقم الفاتورة", "المورد", "الفرع", "قبل الخصم", "الخصم", "الضريبة", "الإجمالي", "المدفوع", "رصيد المورد", "الحالة"],
+      purchases.map((purchase) => {
+        const row = purchase as unknown as {
+          invoice_date?: string | null;
+          reference_number?: string | null;
+          created_at?: string | null;
+          subtotal_amount?: number | null;
+          discount_amount?: number | null;
+          tax_amount?: number | null;
+          total_amount?: number | null;
+          paid_amount?: number | null;
+          supplier_credit_amount?: number | null;
+          status: string;
+          supplier?: { name?: string | null } | null;
+          branch?: { name?: string | null } | null;
+        };
+        return [
+          row.invoice_date ?? String(row.created_at ?? "").slice(0, 10),
+          row.reference_number ?? "",
+          row.supplier?.name ?? "",
+          row.branch?.name ?? "",
+          money2(row.subtotal_amount),
+          money2(row.discount_amount),
+          money2(row.tax_amount),
+          money2(row.total_amount),
+          money2(row.paid_amount),
+          money2(row.supplier_credit_amount),
+          statusName(row.status),
+        ];
+      }),
+    );
+  }
+
   return (
       <div className="space-y-6" dir={direction}>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -716,7 +756,17 @@ export function PurchaseInvoicesPanel() {
 
         <div className="grid items-start gap-5 lg:grid-cols-[0.85fr_1.5fr]">
           <section className="rounded-xl border bg-card p-4">
-            <h2 className="mb-3 text-lg font-bold">{t("سجل الفواتير", "Invoice History")}</h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">{t("سجل الفواتير", "Invoice History")}</h2>
+              <button
+                type="button"
+                onClick={exportPurchasesCsv}
+                disabled={purchases.length === 0}
+                className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50"
+              >
+                {t("تصدير CSV", "Export CSV")}
+              </button>
+            </div>
 
             {isLoading ? (
               <p className="p-4 text-center text-muted-foreground">{t("جارٍ التحميل...", "Loading...")}</p>

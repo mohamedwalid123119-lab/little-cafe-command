@@ -11,6 +11,7 @@ import { ModulePage } from "@/components/module-page";
 import { useAppPreferences } from "@/components/app-preferences";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
+import { csvDownload, money2 } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/app/expenses")({
   head: () => ({
@@ -79,6 +80,7 @@ const translations = {
     saved: "تم تسجيل المصروف بنجاح.",
     saveError: "تعذر تسجيل المصروف.",
     noDetails: "—",
+    exportCsv: "تصدير CSV",
   },
   en: {
     noCafe: "No cafe is linked to your account yet.",
@@ -134,6 +136,7 @@ const translations = {
     saved: "Expense recorded successfully.",
     saveError: "Could not record the expense.",
     noDetails: "—",
+    exportCsv: "Export CSV",
   },
 };
 
@@ -302,6 +305,24 @@ function Expenses({
     (sum, item) => sum + Number(item.amount),
     0,
   );
+
+  // The accountant's copy of exactly what this screen is showing: the same
+  // period, branch and category filter, one row per expense.
+  const exportBranchName = branches.find((branch) => branch.id === branchId)?.name ?? "";
+  function exportExpensesCsv() {
+    csvDownload(
+      `expenses-${fromDate}_${toDate}.csv`,
+      ["التاريخ", "التصنيف", "البيان", "طريقة الدفع", "المبلغ", "الفرع"],
+      expenses.map((item) => [
+        item.spent_at,
+        categoryLabel(item.category),
+        item.description ?? "",
+        paymentLabel(item.payment_method),
+        money2(item.amount),
+        exportBranchName,
+      ]),
+    );
+  }
 
   const addMutation = useMutation({
     mutationFn: async () => {
@@ -611,11 +632,21 @@ function Expenses({
           </section>
 
           <section className="overflow-hidden rounded-xl border bg-card">
-            <div className="border-b p-4">
-              <h3 className="font-bold">{t.history}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t.results}: {expenses.length}
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+              <div>
+                <h3 className="font-bold">{t.history}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t.results}: {expenses.length}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={exportExpensesCsv}
+                disabled={expenses.length === 0}
+                className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50"
+              >
+                {t.exportCsv}
+              </button>
             </div>
 
             {isLoading ? (

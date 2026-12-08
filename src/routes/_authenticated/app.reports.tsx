@@ -7,7 +7,8 @@ import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { Money } from "@/components/money";
-import { presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
+import { ORDER_TYPE_LABELS, PAYMENT_LABELS, presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
+import { csvDownload, localDateTime, money2 } from "@/lib/csv";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/app/reports")({
@@ -84,6 +85,20 @@ type Report = {
     closing_balance: number;
     expected_balance: number;
   };
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  paid: "مدفوعة",
+  unpaid: "غير مدفوعة",
+  refunded: "مرتجعة",
+  partially_refunded: "مرتجعة جزئيًا",
+};
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending: "قيد التحضير",
+  completed: "مكتملة",
+  cancelled: "ملغاة",
+  voided: "ملغاة",
 };
 
 type ShiftRow = {
@@ -273,6 +288,81 @@ function Reports({
   }
 
   const showCosts = canSeeCosts({ role, modules });
+
+  // One row per invoice, for the accountant. This screen shows totals, so the
+  // export reads the orders themselves with the same period, branch and tenant
+  // timezone the screen is filtered by.
+  const [exportingSales, setExportingSales] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function exportSalesCsv() {
+    if (from > to) return;
+    setExportingSales(true);
+    setExportError("");
+    try {
+      const shifted = (day: string, days: number) =>
+        new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString();
+      let request = (supabase as any)
+        .from("orders")
+        .select("order_number, created_at, order_type, payment_method, subtotal, discount, tax, total, refunded_amount, status, payment_status, branch_id, deleted_at")
+        .eq("tenant_id", tenantId)
+        .gte("created_at", shifted(from, -2))
+        .lte("created_at", shifted(to, 2))
+        .order("created_at", { ascending: true });
+      if (branch !== "all") request = request.eq("branch_id", branch);
+      const { data: orderRows, error } = await request;
+      if (error) throw new Error(error.message);
+
+      const branchNames = new Map(branches.map((row) => [row.id, row.name]));
+      const rows = ((orderRows ?? []) as {
+        order_number: number | null;
+        created_at: string;
+        order_type: string | null;
+        payment_method: string | null;
+        subtotal: number | null;
+        discount: number | null;
+        tax: number | null;
+        total: number | null;
+        refunded_amount: number | null;
+        status: string | null;
+        payment_status: string | null;
+        branch_id: string | null;
+        deleted_at: string | null;
+      }[])
+        .filter((order) => {
+          if (order.deleted_at) return false;
+          const day = localDateTime(order.created_at, tenantTimeZone).date;
+          return day >= from && day <= to;
+        })
+        .map((order) => {
+          const { date, time } = localDateTime(order.created_at, tenantTimeZone);
+          return [
+            order.order_number ?? "",
+            date,
+            time,
+            order.branch_id ? branchNames.get(order.branch_id) ?? "" : "",
+            order.order_type ? ORDER_TYPE_LABELS[order.order_type] ?? order.order_type : "",
+            order.payment_method ? PAYMENT_LABELS[order.payment_method] ?? order.payment_method : "",
+            money2(order.subtotal),
+            money2(order.discount),
+            money2(order.tax),
+            money2(order.total),
+            money2(order.refunded_amount),
+            order.payment_status ? PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status : "",
+            order.status ? ORDER_STATUS_LABELS[order.status] ?? order.status : "",
+          ];
+        });
+
+      csvDownload(
+        `sales-${from}_${to}.csv`,
+        ["رقم الفاتورة", "التاريخ", "الوقت", "الفرع", "نوع الطلب", "طريقة الدفع", "قيمة الأصناف", "الخصم", "الضريبة", "الإجمالي", "المسترد", "حالة الدفع", "حالة الطلب"],
+        rows,
+      );
+    } catch (error) {
+      setExportError((error as Error).message || "تعذر تصدير المبيعات.");
+    } finally {
+      setExportingSales(false);
+    }
+  }
   const refundsAmount = Number(refundsQuery.data?.amount ?? 0);
   const refundsCount = Number(refundsQuery.data?.count ?? 0);
 
@@ -369,7 +459,7 @@ function Reports({
             </select>
           </label>
 
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
             <button
               type="button"
               onClick={() => reportQuery.refetch()}
@@ -378,6 +468,14 @@ function Reports({
             >
               {reportQuery.isFetching ? "جاري التحديث..." : "تحديث التقرير"}
             </button>
+            <button
+              type="button"
+              onClick={exportSalesCsv}
+              disabled={exportingSales || from > to}
+              className="h-10 whitespace-nowrap rounded-md border px-4 text-sm font-semibold disabled:opacity-50"
+            >
+              {exportingSales ? "جارٍ التصدير..." : "تصدير المبيعات CSV"}
+            </button>
           </div>
         </div>
 
@@ -385,6 +483,10 @@ function Reports({
           <p className="mt-3 text-sm text-destructive">
             تاريخ البداية يجب أن يكون قبل تاريخ النهاية.
           </p>
+        )}
+
+        {exportError && (
+          <p className="mt-3 text-sm text-destructive">تعذر تصدير المبيعات: {exportError}</p>
         )}
       </section>
 
