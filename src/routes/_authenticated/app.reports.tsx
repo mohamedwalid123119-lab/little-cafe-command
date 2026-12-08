@@ -6,7 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { ModulePage } from "@/components/module-page";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
-import { presetRange, todayIn } from "@/lib/dashboard";
+import { presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/app/reports")({
@@ -85,6 +85,18 @@ type Report = {
   };
 };
 
+type ShiftRow = {
+  id: string;
+  opened_at: string;
+  closed_at: string | null;
+  opening_balance: number;
+  expected_balance: number | null;
+  closing_balance: number | null;
+  status: string;
+  orders: number;
+  sales: number;
+};
+
 function Page() {
   const { user } = Route.useRouteContext();
   const { data: memberships } = useSuspenseQuery(q.myMemberships(user.id));
@@ -117,13 +129,95 @@ function Reports({
 }) {
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
+  const tenantTimeZone = (tenant as { timezone?: string | null } | null)?.timezone || "Africa/Cairo";
 
   const [branch, setBranch] = useState(preferredBranch ?? "all");
   // The dashboard opens on the last 7 days, so this page does too. Opening on
   // "today" made the two screens disagree about the same thing: the dashboard
   // showed a week of profit while this page showed zero for one empty day.
-  const [from, setFrom] = useState(() => presetRange("7d", todayIn(tenant.timezone || "Africa/Cairo")).from);
-  const [to, setTo] = useState(() => todayIn(tenant.timezone || "Africa/Cairo"));
+  const [from, setFrom] = useState(() => presetRange("7d", todayIn(tenantTimeZone)).from);
+  const [to, setTo] = useState(() => todayIn(tenantTimeZone));
+
+  // A daily report has to come from the same numbers as the dashboard, so it asks
+  // the same RPC instead of re-adding totals in the browser.
+  const dailyQuery = useQuery({
+    queryKey: ["report-daily", tenantId, branch, from, to],
+    enabled: Boolean(tenantId && from && to && from <= to),
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("dashboard_overview", {
+        _tenant: tenantId,
+        ...(branch === "all" ? {} : { _branch: branch }),
+        _from: from,
+        _to: to,
+      });
+      if (error) throw new Error(error.message);
+      return ((data as unknown as DashboardData)?.daily ?? []) as DashboardData["daily"];
+    },
+  });
+
+  // One row per shift: the drawer numbers from cash_sessions, and the sales that
+  // were collected inside that shift from its orders.
+  const shiftsQuery = useQuery({
+    queryKey: ["report-shifts", tenantId, branch, from, to, tenantTimeZone],
+    enabled: Boolean(tenantId && from && to && from <= to),
+    queryFn: async (): Promise<ShiftRow[]> => {
+      const tz = tenantTimeZone;
+      const shifted = (day: string, days: number) =>
+        new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString();
+      const localDay = (iso: string) =>
+        new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+          .format(new Date(iso));
+
+      let sessionQuery = supabase
+        .from("cash_sessions")
+        .select("id, opened_at, closed_at, opening_balance, expected_balance, closing_balance, status")
+        .eq("tenant_id", tenantId)
+        .gte("opened_at", shifted(from, -2))
+        .lte("opened_at", shifted(to, 2))
+        .order("opened_at", { ascending: false });
+      if (branch !== "all") sessionQuery = sessionQuery.eq("branch_id", branch);
+
+      const { data: sessions, error } = await sessionQuery;
+      if (error) throw new Error(error.message);
+
+      const rows = (sessions ?? []).filter((session) => {
+        const day = localDay(session.opened_at);
+        return day >= from && day <= to;
+      });
+      if (!rows.length) return [];
+
+      const { data: paidOrders, error: ordersError } = await (supabase as any)
+        .from("orders")
+        .select("cash_session_id, total, status, payment_status, deleted_at")
+        .eq("tenant_id", tenantId)
+        .in("cash_session_id", rows.map((row) => row.id));
+      if (ordersError) throw new Error(ordersError.message);
+
+      const totals = new Map<string, { orders: number; sales: number }>();
+      for (const order of (paidOrders ?? []) as {
+        cash_session_id: string | null;
+        total: number | null;
+        status: string | null;
+        payment_status: string | null;
+        deleted_at: string | null;
+      }[]) {
+        if (!order.cash_session_id) continue;
+        if (order.deleted_at) continue;
+        if (order.payment_status !== "paid") continue;
+        if (order.status === "voided" || order.status === "cancelled") continue;
+        const entry = totals.get(order.cash_session_id) ?? { orders: 0, sales: 0 };
+        entry.orders += 1;
+        entry.sales += Number(order.total ?? 0);
+        totals.set(order.cash_session_id, entry);
+      }
+
+      return rows.map((row) => ({
+        ...row,
+        orders: totals.get(row.id)?.orders ?? 0,
+        sales: totals.get(row.id)?.sales ?? 0,
+      }));
+    },
+  });
 
   const reportQuery = useQuery({
     queryKey: ["detailed-profit-report", tenantId, branch, from, to],
@@ -147,6 +241,8 @@ function Reports({
   });
 
   const data = reportQuery.data;
+  const daily = dailyQuery.data ?? [];
+  const shifts = shiftsQuery.data ?? [];
   const currency = tenant.currency || "EGP";
 
   function money(value: number | null | undefined) {
@@ -473,6 +569,99 @@ function Reports({
                 <p className="text-sm text-muted-foreground">لا توجد بيانات.</p>
               )}
             </div>
+          </section>
+
+          <section className="rounded-xl border bg-card p-4">
+            <h2 className="mb-3 font-bold">التقرير اليومي</h2>
+            {daily.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-sm">
+                  <thead>
+                    <tr className="border-b text-right text-muted-foreground">
+                      <th className="p-3">اليوم</th>
+                      <th className="p-3">الطلبات</th>
+                      <th className="p-3">المبيعات</th>
+                      <th className="p-3">صافي المبيعات</th>
+                      <th className="p-3">التكلفة</th>
+                      <th className="p-3">المصروفات</th>
+                      <th className="p-3">صافي الربح</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {daily.map((day) => (
+                      <tr key={day.date} className="border-b last:border-0">
+                        <td className="p-3 font-medium">{day.date}</td>
+                        <td className="p-3 tabular-nums">{num(day.orders)}</td>
+                        <td className="p-3 tabular-nums">{money(day.sales)}</td>
+                        <td className="p-3 tabular-nums">{money(day.net_sales)}</td>
+                        <td className="p-3 tabular-nums">{money(day.cogs)}</td>
+                        <td className="p-3 tabular-nums">{money(day.expenses)}</td>
+                        <td className="p-3 font-bold tabular-nums">{money(day.net_profit)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="py-5 text-center text-sm text-muted-foreground">لا توجد أيام بها مبيعات في الفترة.</p>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              اليوم هنا هو يوم فتح الوردية، مثل لوحة التحكم، فطلب بعد منتصف الليل يتبع الوردية التي بدأ فيها.
+            </p>
+          </section>
+
+          <section className="rounded-xl border bg-card p-4">
+            <h2 className="mb-3 font-bold">تقرير الورديات</h2>
+            {shifts.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-sm">
+                  <thead>
+                    <tr className="border-b text-right text-muted-foreground">
+                      <th className="p-3">الوردية</th>
+                      <th className="p-3">الحالة</th>
+                      <th className="p-3">الطلبات</th>
+                      <th className="p-3">المبيعات المحصّلة</th>
+                      <th className="p-3">رصيد الفتح</th>
+                      <th className="p-3">المتوقع</th>
+                      <th className="p-3">الإغلاق</th>
+                      <th className="p-3">الفرق</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shifts.map((shift) => {
+                      const difference = shift.closing_balance !== null && shift.expected_balance !== null
+                        ? Number(shift.closing_balance) - Number(shift.expected_balance)
+                        : null;
+                      return (
+                        <tr key={shift.id} className="border-b last:border-0">
+                          <td className="p-3 font-medium">
+                            {new Date(shift.opened_at).toLocaleString("ar-EG", {
+                              timeZone: tenantTimeZone,
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })}
+                          </td>
+                          <td className="p-3">{shift.status === "open" ? "مفتوحة" : "مقفولة"}</td>
+                          <td className="p-3 tabular-nums">{num(shift.orders)}</td>
+                          <td className="p-3 tabular-nums">{money(shift.sales)}</td>
+                          <td className="p-3 tabular-nums">{money(shift.opening_balance)}</td>
+                          <td className="p-3 tabular-nums">{money(shift.expected_balance)}</td>
+                          <td className="p-3 tabular-nums">{money(shift.closing_balance)}</td>
+                          <td className={`p-3 tabular-nums font-bold ${difference !== null && Math.abs(difference) > 0.5 ? "text-red-600" : ""}`}>
+                            {difference === null ? "—" : money(difference)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="py-5 text-center text-sm text-muted-foreground">لا توجد ورديات في الفترة.</p>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              الفرق = رصيد الإغلاق ناقص المتوقع. الرقم بالأحمر يعني عجز أو زيادة في الدرج.
+            </p>
           </section>
 
           <section className="rounded-xl border bg-card p-4">
