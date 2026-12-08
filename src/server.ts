@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { buildOwnerReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
+import { deriveWebhookSecret } from "./lib/telegram-auth";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -48,9 +49,8 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 type ReportEnv = {
   TELEGRAM_BOT_TOKEN?: string;
-  TELEGRAM_WEBHOOK_SECRET?: string;
   SUPABASE_URL?: string;
-  SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
 };
 
 const TELEGRAM_API = "https://api.telegram.org";
@@ -69,8 +69,8 @@ async function sendTelegram(token: string, chatId: number | string, text: string
 
 function supabaseBase(env: ReportEnv): { url: string; key: string } {
   const url = env.SUPABASE_URL?.replace(/\/+$/, "");
-  const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set");
+  const key = env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error("SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY is not set");
   return { url, key };
 }
 
@@ -85,33 +85,17 @@ async function serviceRpc<T = unknown>(env: ReportEnv, fn: string, body: unknown
   return (await response.json()) as T;
 }
 
-async function serviceSelect<T>(env: ReportEnv, path: string): Promise<T> {
-  const { url, key } = supabaseBase(env);
-  const response = await fetch(`${url}/rest/v1/${path}`, {
-    headers: { apikey: key, authorization: `Bearer ${key}` },
-  });
-  if (!response.ok) throw new Error(`select ${path} failed: ${response.status} ${await response.text()}`);
-  return (await response.json()) as T;
-}
-
-async function serviceUpdate(env: ReportEnv, path: string, body: unknown): Promise<void> {
-  const { url, key } = supabaseBase(env);
-  const response = await fetch(`${url}/rest/v1/${path}`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json", apikey: key, authorization: `Bearer ${key}` },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(`update ${path} failed: ${response.status} ${await response.text()}`);
-}
-
 // The bot answers /start <code> and nothing else; the code is the only thing that
 // can bind a chat to a tenant.
 async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<Response> {
-  const expected = env.TELEGRAM_WEBHOOK_SECRET;
-  const provided = new URL(request.url).searchParams.get("secret");
+  const token = env.TELEGRAM_BOT_TOKEN;
+  // The secret is derived from the token, so there is nothing else to store.
+  const expected = token ? await deriveWebhookSecret(token) : null;
+  const provided =
+    new URL(request.url).searchParams.get("secret") ??
+    request.headers.get("x-telegram-bot-api-secret-token");
   if (!expected || provided !== expected) return new Response("forbidden", { status: 403 });
 
-  const token = env.TELEGRAM_BOT_TOKEN;
   const update = (await request.json().catch(() => null)) as
     | { message?: { chat?: { id?: number }; text?: string } }
     | null;
@@ -126,7 +110,7 @@ async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<
   }
 
   try {
-    await serviceRpc(env, "bind_telegram_chat", { _code: match[1], _chat_id: chatId });
+    await serviceRpc(env, "telegram_bind_chat", { _token: token, _code: match[1], _chat_id: chatId });
     await sendTelegram(token, chatId, "تم ربط الشات بتقرير الكافيه اليومي. هيوصلك كل يوم في الميعاد اللي محدد في الإعدادات.");
   } catch (error) {
     console.error(error);
@@ -135,103 +119,61 @@ async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<
   return new Response("ok");
 }
 
-type ReportSettingsRow = {
+type DueReportRow = {
   tenant_id: string;
-  channel: "email" | "telegram" | "both";
-  email: string | null;
-  telegram_chat_id: number | null;
-  send_hour: number;
-  last_sent_on: string | null;
-  tenants?: { name?: string; currency?: string; timezone?: string } | null;
+  chat_id: number | string;
+  cafe_name: string;
+  currency: string;
+  today: string;
+  orders_count: number;
+  net_sales: number;
+  fifo_cogs: number | null;
+  gross_profit: number | null;
+  net_profit: number | null;
+  uncosted_items: number;
+  expenses_total: number | null;
+  refunds_amount: number | null;
+  refunds_count: number | null;
 };
 
-function hourIn(timezone: string | undefined, now: Date): number {
-  try {
-    const formatted = new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone || "Africa/Cairo",
-      hour: "2-digit",
-      hour12: false,
-    }).format(now);
-    return Number(formatted);
-  } catch {
-    return now.getUTCHours();
-  }
-}
+// Hourly tick. The database decides who is due, in each tenant's own timezone, and
+// only hands over a tenant whose report has not gone out today. It marks the day
+// sent only after Telegram accepts the message, so a failed send is retried.
+async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
+  const token = env.TELEGRAM_BOT_TOKEN;
+  if (!token) return;
 
-function dayIn(timezone: string | undefined, now: Date): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone || "Africa/Cairo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(now);
-  } catch {
-    return now.toISOString().slice(0, 10);
-  }
-}
-
-// Hourly tick. A tenant gets its report once a day, in its own timezone, and only
-// once: last_sent_on is checked before sending and written after.
-async function sendDueOwnerReports(env: ReportEnv, now = new Date()): Promise<void> {
-  const rows = await serviceSelect<ReportSettingsRow[]>(
-    env,
-    "tenant_report_settings?select=tenant_id,channel,email,telegram_chat_id,send_hour,last_sent_on,tenants(name,currency,timezone)&enabled=eq.true",
-  );
+  const rows = await serviceRpc<DueReportRow[]>(env, "telegram_due_reports", { _token: token });
 
   for (const row of rows) {
-    const timezone = row.tenants?.timezone ?? "Africa/Cairo";
-    if (hourIn(timezone, now) !== row.send_hour) continue;
-    const today = dayIn(timezone, now);
-    if (row.last_sent_on === today) continue;
-
     try {
-      const report = await serviceRpc<{
-        sales?: { orders_count?: number; total_sales?: number; net_sales?: number };
-        costs?: { fifo_cogs?: number; uncosted_items?: number };
-        profit?: { gross_profit?: number | null; net_profit?: number | null };
-        expenses?: { total?: number };
-      }>(env, "detailed_profit_report", {
-        _tenant: row.tenant_id,
-        _branch: null,
-        _from: today,
-        _to: today,
-        _cash_session: null,
-      });
-
-      const refunds = await serviceRpc<{ count?: number; amount?: number } | null>(env, "refunds_summary", {
-        _tenant: row.tenant_id,
-        _branch: null,
-        _from: today,
-        _to: today,
-      }).catch(() => null);
-
       const payload: OwnerReportPayload = {
-        cafeName: row.tenants?.name ?? "CAFE OS",
-        currency: row.tenants?.currency ?? "EGP",
-        from: today,
-        to: today,
-        ordersCount: Number(report?.sales?.orders_count ?? 0),
-        totalSales: Number(report?.sales?.total_sales ?? 0),
-        netSales: Number(report?.sales?.net_sales ?? 0),
-        fifoCogs: report?.costs?.fifo_cogs ?? null,
-        grossProfit: report?.profit?.gross_profit ?? null,
-        netProfit: report?.profit?.net_profit ?? null,
-        uncostedItems: Number(report?.costs?.uncosted_items ?? 0),
-        expensesTotal: report?.expenses?.total ?? null,
-        refundsAmount: refunds?.amount ?? null,
-        refundsCount: refunds?.count ?? null,
+        cafeName: row.cafe_name ?? "CAFE OS",
+        currency: row.currency ?? "EGP",
+        from: row.today,
+        to: row.today,
+        ordersCount: Number(row.orders_count ?? 0),
+        totalSales: Number(row.net_sales ?? 0),
+        netSales: Number(row.net_sales ?? 0),
+        fifoCogs: row.fifo_cogs ?? null,
+        grossProfit: row.gross_profit ?? null,
+        netProfit: row.net_profit ?? null,
+        uncostedItems: Number(row.uncosted_items ?? 0),
+        expensesTotal: row.expenses_total ?? null,
+        refundsAmount: row.refunds_amount ?? null,
+        refundsCount: row.refunds_count ?? null,
         topItems: [],
       };
 
       const text = fitTelegramMessage(buildOwnerReportText(payload));
-
-      if ((row.channel === "telegram" || row.channel === "both") && row.telegram_chat_id && env.TELEGRAM_BOT_TOKEN) {
-        await sendTelegram(env.TELEGRAM_BOT_TOKEN, row.telegram_chat_id, text);
+      const sent = await sendTelegram(token, row.chat_id, text);
+      if (sent) {
+        await serviceRpc(env, "telegram_mark_sent", {
+          _token: token,
+          _tenant: row.tenant_id,
+          _day: row.today,
+        });
       }
-
-      // Email is not wired yet: no provider and no verified sending domain.
-      await serviceUpdate(env, `tenant_report_settings?tenant_id=eq.${row.tenant_id}`, { last_sent_on: today });
     } catch (error) {
       console.error("daily owner report failed", row.tenant_id, error);
     }
