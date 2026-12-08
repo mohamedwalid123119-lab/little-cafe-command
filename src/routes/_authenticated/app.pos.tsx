@@ -704,18 +704,32 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
 
   const payTableMutation = useMutation({
     mutationFn: async ({ tableLabel, orderIds }: { tableLabel: string; orderIds: string[] }) => {
+      const method = tablePaymentMethod;
       const { data, error } = await (supabase as any).rpc("pay_table_orders", {
         _tenant: tenantId, _branch: branchId, _table_label: tableLabel,
-        _order_ids: orderIds, _payment_method: tablePaymentMethod,
+        _order_ids: orderIds, _payment_method: method,
       });
       if (error) throw error;
-      return Number(data ?? 0);
+      return { count: Number(data ?? 0), orderIds, method };
     },
-    onSuccess: async (count) => {
+    onSuccess: async ({ count, orderIds, method }) => {
       setMessage("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
       // Do not leave the previous method selected: the next table must be a
       // deliberate choice, not a carry-over.
       setTablePaymentMethod("cash");
+      if (autoPrintReceipt) {
+        // A table settles several orders in one payment, and paper has to match a
+        // single-order collection: one receipt per order, staggered so the browser
+        // does not drop print jobs.
+        orderIds
+          .map((id) => orders.find((order) => order.id === id))
+          .forEach((order, index) => {
+            if (!order) return;
+            window.setTimeout(() => {
+              printReceiptFor({ ...order, payment_method: method, payment_status: "paid" });
+            }, index * 500);
+          });
+      }
       await refreshData();
     },
     onError: (error) => {
