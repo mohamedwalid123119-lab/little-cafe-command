@@ -2,7 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { buildOwnerReportText, buildShiftReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
+import { buildOwnerReportText, buildShiftReportText, buildStocktakeReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
 
 type ServerEntry = {
@@ -132,10 +132,20 @@ type ShiftPayload = {
   wallet_sales: number;
 };
 
+type StocktakePayload = {
+  branch_name?: string;
+  submitted_at: string;
+  items_count: number;
+  variance_items: number;
+  expected_value: number;
+  counted_value: number;
+  variance_value: number;
+};
+
 type DueReportRow = {
   kind?: string;
   outbox_id?: string;
-  payload?: ShiftPayload;
+  payload?: ShiftPayload | StocktakePayload;
   timezone?: string;
   tenant_id: string;
   chat_id: number | string;
@@ -164,8 +174,32 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
 
   for (const row of rows) {
     try {
+      if (row.kind === "stocktake") {
+        const take = row.payload as StocktakePayload | undefined;
+        if (!take) continue;
+        const text = fitTelegramMessage(
+          buildStocktakeReportText({
+            cafeName: row.cafe_name ?? "CAFE OS",
+            currency: row.currency ?? "EGP",
+            branchName: take.branch_name ?? "",
+            submittedAt: take.submitted_at,
+            timeZone: row.timezone ?? "Africa/Cairo",
+            itemsCount: Number(take.items_count ?? 0),
+            varianceItems: Number(take.variance_items ?? 0),
+            expectedValue: Number(take.expected_value ?? 0),
+            countedValue: Number(take.counted_value ?? 0),
+            varianceValue: Number(take.variance_value ?? 0),
+          }),
+        );
+        const takeSent = await sendTelegram(token, row.chat_id, text);
+        if (takeSent && row.outbox_id) {
+          await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
+        }
+        continue;
+      }
+
       if (row.kind === "shift") {
-        const shift = row.payload;
+        const shift = row.payload as ShiftPayload | undefined;
         if (!shift) continue;
         const text = fitTelegramMessage(
           buildShiftReportText({

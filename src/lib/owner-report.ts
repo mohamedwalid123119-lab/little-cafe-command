@@ -131,3 +131,38 @@ export function buildShiftReportText(payload: ShiftReportPayload): string {
   lines.push("افتح التقارير في CAFE OS للتفاصيل.");
   return lines.join("\n");
 }
+
+export type StocktakeReportPayload = {
+  cafeName: string;
+  currency: string;
+  branchName: string;
+  submittedAt: string;
+  timeZone: string;
+  itemsCount: number;
+  varianceItems: number;
+  expectedValue: number;
+  countedValue: number;
+  varianceValue: number;
+};
+
+/**
+ * One message per submitted stocktake: what was counted against what the system
+ * expected, and what the gap is worth.
+ */
+export function buildStocktakeReportText(payload: StocktakeReportPayload): string {
+  const lines: string[] = [];
+  lines.push(`تقرير جرد ${payload.cafeName}`);
+  lines.push(`${payload.branchName} — ${localStamp(payload.submittedAt, payload.timeZone)}`);
+  lines.push("");
+  lines.push(`الأصناف: ${payload.itemsCount} · فيها فرق: ${payload.varianceItems}`);
+  lines.push(`قيمة المتوقع: ${money(payload.expectedValue, payload.currency)}`);
+  lines.push(`قيمة الفعلي: ${money(payload.countedValue, payload.currency)}`);
+  lines.push(
+    payload.varianceValue === 0
+      ? "الفرق: مطابق"
+      : `الفرق: ${money(payload.varianceValue, payload.currency)}`,
+  );
+  lines.push("");
+  lines.push("افتح المخزون في CAFE OS للتفاصيل.");
+  return lines.join("\n");
+}
