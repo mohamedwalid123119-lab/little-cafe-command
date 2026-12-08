@@ -78,7 +78,8 @@ type OrderRow = {
   deleted_at?: string | null;
   deleted_by?: string | null;
   refunded_amount?: number | null;
-  order_items?: { id?: string; variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null; refunded_quantity?: number | null }[];
+  shisha_status?: string | null;
+  order_items?: { id?: string; variant_id: string; product_name: string; quantity: number; unit_price?: number; line_total?: number; notes?: string | null; refunded_quantity?: number | null; station?: string | null }[];
 };
 
 type OrderRefundRow = {
@@ -283,8 +284,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
         .select(`
           id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
           subtotal, discount, tax, total, payment_method, created_at, table_label, created_by,
-          deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason, refunded_amount,
-          order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity)
+          deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason, refunded_amount, shisha_status,
+          order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity, station)
         `)
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
@@ -1100,6 +1101,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const unpaidOrders = sessionOrders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
+
+  // Why the shift cannot close yet, in the cashier's own words. The button used to be
+  // disabled while the only message on screen talked about unpaid orders, so a cashier
+  // who had not counted the drawer yet was sent to look for orders that were not there.
+  const closeShiftBlockers = useMemo(() => {
+    const blockers: string[] = [];
+    if (closingBalance.trim() === "") blockers.push("اكتب المبلغ النقدي الفعلي اللي عدّيته في الدرج.");
+    else if (!Number.isFinite(Number(closingBalance)) || Number(closingBalance) < 0) blockers.push("المبلغ الفعلي لازم يكون رقم صحيح.");
+    const unpaid = sessionOrders.filter((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled");
+    if (unpaid.length) {
+      blockers.push(`فيه ${unpaid.length} طلب غير مدفوع لازم يتحصّل أو يتلغي الأول: ${unpaid.map((o) => `#${o.order_number}`).join("، ")}`);
+    }
+    return blockers;
+  }, [closingBalance, sessionOrders]);
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -1118,20 +1133,28 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   }
 
   function statusText(order: OrderRow) {
+    const lines = order.order_items ?? [];
+    // A mixed invoice goes to two stations, so the label must not read as if the barista
+    // owns the whole ticket: the shisha lines are already at the shisha station.
+    const hasShisha = Boolean(order.shisha_status) || lines.some((line) => line.station === "shisha");
+    const hasBarista = lines.some((line) => (line.station ?? "barista") !== "shisha");
+    const sentTo = hasShisha && hasBarista ? "للباريستا ومحطة الشيشة" : hasShisha ? "لمحطة الشيشة" : "للباريستا";
+    const shishaReady = hasShisha && order.shisha_status === "ready";
+    const shishaSuffix = shishaReady ? " · الشيشة جاهزة" : "";
     if (order.online_order_status === "cancelled") return "طلب أونلاين ملغي";
     if (order.online_order_status === "awaiting_cashier") return "طلب أونلاين بانتظار مراجعة الكاشير";
     if (order.status === "completed" && order.payment_status === "paid") return "مدفوع ومكتمل";
     if (order.barista_status === "rejected") return "مرفوض من الباريستا";
     if (order.order_source === "qr" && order.online_order_status === "sent" && order.payment_status !== "paid") {
-      if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return "منتظر التحصيل · جاهز";
-      if (order.barista_status === "accepted") return "منتظر التحصيل · قيد التحضير";
-      return "منتظر التحصيل · تم الإرسال للباريستا";
+      if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return `منتظر التحصيل · جاهز${shishaSuffix}`;
+      if (order.barista_status === "accepted") return `منتظر التحصيل · قيد التحضير${shishaSuffix}`;
+      return `منتظر التحصيل · تم الإرسال ${sentTo}`;
     }
-    if (order.payment_status === "paid" && order.barista_status === "sent") return "مدفوع — تم الإرسال للباريستا";
-    if (order.barista_status === "sent") return "تم الإرسال للباريستا — لم يستلمه الباريستا بعد";
-    if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return order.payment_status === "paid" ? "مدفوع — جاهز" : "جاهز للتحصيل";
-    if (order.barista_status === "accepted") return order.payment_status === "paid" ? "مدفوع — قيد التحضير" : "قيد التحضير";
-    return "لم يُرسل للباريستا بعد";
+    if (order.payment_status === "paid" && order.barista_status === "sent") return `مدفوع — تم الإرسال ${sentTo}${shishaSuffix}`;
+    if (order.barista_status === "sent") return `تم الإرسال ${sentTo} — لم يُستلم بعد${shishaSuffix}`;
+    if (order.barista_status === "accepted" && order.barista_preparation_status === "ready") return (order.payment_status === "paid" ? "مدفوع — جاهز" : "جاهز للتحصيل") + shishaSuffix;
+    if (order.barista_status === "accepted") return (order.payment_status === "paid" ? "مدفوع — قيد التحضير" : "قيد التحضير") + shishaSuffix;
+    return hasShisha && !hasBarista ? "لم يُرسل لمحطة الشيشة بعد" : "لم يُرسل للباريستا بعد";
   }
 
   return (
@@ -1234,11 +1257,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                 <input value={closingNote} onChange={(e) => setClosingNote(e.target.value)} maxLength={200} placeholder="مثال: فكة ناقصة أو سحب غير مسجل" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
               </label>
             )}
-            <button disabled={closeSessionMutation.isPending || closingBalance.trim() === "" || sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled")} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
+            <button disabled={closeSessionMutation.isPending || closeShiftBlockers.length > 0} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
           </div>
-          {sessionOrders.some((o) => (o.status === "pending" || o.status === "draft") && o.payment_status !== "paid" && !o.deleted_at && o.online_order_status !== "cancelled") && <p className="mt-2 text-xs text-amber-700">لا يمكن إغلاق الوردية قبل تحصيل أو إلغاء الطلبات غير المدفوعة.</p>}
+          {closeShiftBlockers.length > 0 && (
+            <ul className="mt-2 space-y-1 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              {closeShiftBlockers.map((blocker) => <li key={blocker}>• {blocker}</li>)}
+            </ul>
+          )}
 
           <div className="mt-4 space-y-3 border-t pt-4">
             <h4 className="font-black">حركة الخزنة</h4>

@@ -43,6 +43,8 @@ type BaristaOrder = {
     notes: string | null;
     station?: string | null;
   }>;
+  /** Shisha lines on this invoice, shown as a note: they are at the shisha station, not here. */
+  shisha_line_count?: number;
 };
 
 type Branch = { id: string; name: string; is_main: boolean };
@@ -161,10 +163,14 @@ function Page() {
       // the barista lines: a shisha line belongs to the shisha screen, and an order with
       // nothing left for the barista is not a barista order at all.
       return ((data ?? []) as BaristaOrder[])
-        .map((order) => ({
-          ...order,
-          order_items: linesForStation(order.order_items ?? [], "barista"),
-        }))
+        .map((order) => {
+          const baristaLines = linesForStation(order.order_items ?? [], "barista");
+          return {
+            ...order,
+            order_items: baristaLines,
+            shisha_line_count: (order.order_items ?? []).length - baristaLines.length,
+          };
+        })
         .filter((order) => order.order_items.length > 0);
     },
   });
@@ -503,6 +509,12 @@ function Page() {
             </div>
           ))}
         </div>
+
+        {order.shisha_line_count ? (
+          <p className="mt-3 rounded-xl bg-amber-500/10 p-3 text-xs font-bold text-amber-800 dark:text-amber-200">
+            {tr("أصناف الشيشة في الفاتورة دي عند محطة الشيشة، مش عندك.", "The shisha lines on this invoice are at the shisha station, not here.")}
+          </p>
+        ) : null}
 
         {order.notes && (
           <div className="mt-3 rounded-xl bg-amber-500/10 p-3 text-sm">
