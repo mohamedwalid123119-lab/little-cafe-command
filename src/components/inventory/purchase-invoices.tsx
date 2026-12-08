@@ -1089,45 +1089,13 @@ export function PurchaseInvoicesPanel() {
                     <span>{t("المتبقي", "Remaining")}</span>
                     <strong>{Math.max(0, Number(selectedPurchase.total_amount) - Number(selectedPurchaseData?.paid_amount ?? 0)).toLocaleString(numberLocale)} {t("ج.م", "EGP")}</strong>
                   </div>
-                </div>
-
-                {selectedPurchase.status === "received" && isApprover && Number(selectedPurchase.total_amount) > Number(selectedPurchaseData?.paid_amount ?? 0) && (
-                  <div className="mt-4 space-y-3 rounded-lg border p-3">
-                    <h3 className="font-semibold">{t("تسجيل دفعة للمورد", "Record Supplier Payment")}</h3>
-                    <input type="number" min="0.01" step="0.01" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} placeholder={t("قيمة الدفعة", "Payment amount")} className="w-full rounded-lg border bg-background p-3" />
-                    <select value={paymentSource} onChange={(e) => setPaymentSource(e.target.value)} className="w-full rounded-lg border bg-background p-3">
-                      <option value="cash_session">{t("درج الكاشير / الوردية", "Cash drawer / shift")}</option>
-                      <option value="cafe_treasury">{t("خزنة الكافيه", "Cafe treasury")}</option>
-                      <option value="bank_account">{t("حساب بنكي", "Bank account")}</option>
-                      <option value="wallet">{t("محفظة إلكترونية", "E-wallet")}</option>
-                      <option value="owner_personal">{t("أموال صاحب الكافيه الشخصية", "Owner personal funds")}</option>
-                      <option value="other">{t("مصدر آخر", "Other source")}</option>
-                    </select>
-                    {paymentSource === "cash_session" && (
-                      <select value={cashSessionId} onChange={(e) => setCashSessionId(e.target.value)} className="w-full rounded-lg border bg-background p-3">
-                        <option value="">{t("اختار الوردية المفتوحة", "Select open shift")}</option>
-                        {openCashSessions.map((session) => <option key={session.id} value={session.id}>{new Date(session.opened_at).toLocaleString(numberLocale)}</option>)}
-                      </select>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {t(
+                      "الشراء يُسجل مدفوعًا نقدًا في نفس خطوة الحفظ، ولا يبقى على المورد رصيد.",
+                      "A purchase is recorded as paid in cash in the same step, so no supplier balance is left.",
                     )}
-                    <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="w-full rounded-lg border bg-background p-3">
-                      <option value="cash">{t("نقدي", "Cash")}</option>
-                      <option value="card">{t("بطاقة", "Card")}</option>
-                      <option value="wallet">{t("محفظة", "Wallet")}</option>
-                      <option value="bank_transfer">{t("تحويل بنكي", "Bank transfer")}</option>
-                      <option value="other">{t("أخرى", "Other")}</option>
-                    </select>
-                    <input value={paymentNotes} onChange={(e) => setPaymentNotes(e.target.value)} placeholder={t("ملاحظات أو رقم مرجعي", "Notes or payment reference")} className="w-full rounded-lg border bg-background p-3" />
-                    <button type="button" disabled={paymentMutation.isPending || !paymentAmount} onClick={() => paymentMutation.mutate()} className="w-full rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50">
-                      {paymentMutation.isPending ? t("جارٍ تسجيل الدفعة...", "Recording payment...") : t("تسجيل الدفعة", "Record Payment")}
-                    </button>
-                    {purchasePayments.map((payment: any) => (
-                      <div key={payment.id} className="flex justify-between gap-2 border-t pt-2 text-sm">
-                        <span>{payment.source_type} · {new Date(payment.paid_at).toLocaleDateString(numberLocale)}</span>
-                        <strong>{Number(payment.amount).toLocaleString(numberLocale)} {t("ج.م", "EGP")}</strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                  </p>
+                </div>
 
                 <div className="mt-4 space-y-3 rounded-lg border p-3">
                   <h3 className="font-semibold">{t("صور ومستندات الفاتورة", "Invoice Photos & Documents")}</h3>
