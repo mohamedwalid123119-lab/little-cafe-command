@@ -48,11 +48,13 @@ export function roleDefaultModules(role: TenantRole): PermissionKey[] {
       return ["dashboard", "pos", "products", "menu", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"];
     case "cashier":
     case "barista":
-    // A shisha worker needs the pos module because the orders and the station RPC are
-    // gated on it; the POS screen itself is closed to his role in the router and the nav.
-    case "shisha":
     case "captain":
       return ["pos"];
+    // The shisha worker has no permissions at all. The station's orders and its ready
+    // action are opened to his role in the database, not through a module, so his
+    // permission list stays empty and his sidebar holds one item.
+    case "shisha":
+      return [];
     case "inventory_manager":
       return ["dashboard", "inventory", "purchasing", "suppliers"];
   }

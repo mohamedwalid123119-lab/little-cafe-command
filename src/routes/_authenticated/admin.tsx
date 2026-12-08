@@ -49,7 +49,7 @@ const ROLE_DEFAULT_MODULES: Record<TenantMember["role"], string[]> = {
   manager: ["dashboard", "pos", "products", "recipes", "cost", "inventory", "purchasing", "suppliers", "expenses", "reports"],
   cashier: ["pos", "reports"],
   barista: ["pos"],
-  shisha: ["pos"],
+  shisha: [],
   captain: ["pos"],
   inventory_manager: ["dashboard", "inventory", "purchasing", "suppliers"],
 };
