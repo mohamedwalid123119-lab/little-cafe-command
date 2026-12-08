@@ -126,6 +126,13 @@ type AuditEntry = {
 type OverviewSummary = { total: number; active: number; trial: number; attention: number; new_this_month: number; active_plans: number };
 type PlatformStaff = { user_id: string; email: string | null; role: "platform_admin" | "platform_support"; created_at: string };
 
+// supabase-js keeps the client instance on `this`, so detaching a method like
+// `const rpc = supabase.rpc` throws "Cannot read properties of undefined
+// (reading 'rest')" and the screen that made the call never loads. Every call
+// goes through this bound wrapper instead.
+const rpcCall = (name: string, args?: Record<string, unknown>) =>
+  supabase.rpc(name as never, (args ?? {}) as never) as unknown as Promise<{ data: unknown; error: { message: string } | null }>;
+
 const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
 
 // The audit log stores raw table actions. A person reading it needs words, not
@@ -320,7 +327,7 @@ function PlatformAdminPage() {
 
   async function loadSubscriptions(page = subscriptionPage, searchValue = subscriptionSearch, statusValue = subscriptionStatusFilter) {
     setSubscriptionsLoading(true);
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { data, error } = await rpc("platform_admin_list_subscriptions", {
       _page: page, _page_size: 50, _search: searchValue.trim() || null, _status: statusValue,
     });
@@ -340,7 +347,7 @@ function PlatformAdminPage() {
     setErrorMessage("");
 
     if (isPlatformSupport && !isPlatformAdmin) {
-      const rpc = supabase.rpc as unknown as (name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+      const rpc = rpcCall;
       const [tenantResult, auditResult, overviewResult] = await Promise.all([
         rpc("platform_support_list_tenants", {
           _page: 1, _page_size: 50, _search: null, _status: "all",
@@ -376,13 +383,13 @@ function PlatformAdminPage() {
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
         .order("created_at", { ascending: false }).limit(1000),
-      (supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>)("platform_admin_list_subscriptions", {
+      rpcCall("platform_admin_list_subscriptions", {
         _page: 1, _page_size: 50, _search: null, _status: "all",
       }),
       supabase.from("subscription_plans")
         .select("id, code, name_ar, price_egp, billing_period_days, max_branches, max_users, max_products, max_orders_per_month, trial_days, grace_period_days, features, description, is_active, is_public, sort_order")
         .order("sort_order"),
-      (supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>)("platform_admin_list_audit_events", {
+      rpcCall("platform_admin_list_audit_events", {
         _page: 1, _page_size: 50, _search: null, _tenant_id: null,
       }),
       supabase.from("platform_feature_catalog").select("id,feature_key,label_ar,is_active,sort_order").order("sort_order"),
@@ -603,7 +610,7 @@ function PlatformAdminPage() {
       return;
     }
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { error } = await rpc("platform_admin_manage_subscription", {
       _tenant_id: subscriptionDraft.tenantId,
       _tenant_status: subscriptionDraft.tenantStatus || null,
@@ -644,7 +651,7 @@ function PlatformAdminPage() {
   }
 
   async function loadAuditEvents(page = auditPage, searchValue = auditSearch) {
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { data, error } = isPlatformSupport && !isPlatformAdmin
       ? await rpc("platform_support_list_audit_events", {
           _page: page, _page_size: 50, _search: searchValue.trim() || null,
@@ -682,7 +689,7 @@ function PlatformAdminPage() {
     setSaving(true);
     setErrorMessage("");
     setSuccessMessage("");
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { error } = await rpc("platform_admin_set_platform_support_role", {
       _email: email,
       _enabled: enabled,
@@ -765,7 +772,7 @@ function PlatformAdminPage() {
       return;
     }
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { error } = await rpc("platform_admin_update_tenant_profile", {
       _tenant_id: selectedTenant.id,
       _name: profileDraft.name.trim(),
@@ -866,7 +873,7 @@ function PlatformAdminPage() {
 
   async function loadTenantMembers(tenantId: string) {
     setMembersLoading(true);
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { data, error } = await rpc("platform_admin_list_tenant_members", { _tenant_id: tenantId });
     if (error) {
       setErrorMessage(error.message);
@@ -895,7 +902,7 @@ function PlatformAdminPage() {
       return;
     }
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const { error } = await rpc("platform_admin_update_tenant_member", {
       _membership_id: memberDraft.membershipId,
       _role: memberDraft.role,
@@ -1033,7 +1040,7 @@ function PlatformAdminPage() {
   async function savePlan() {
     if (!planDraft) return;
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
-    const rpc = supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const rpc = rpcCall;
     const nullableNumber = (value: string) => value.trim() === "" ? null : Number(value);
     const { error } = await rpc("platform_admin_upsert_plan", {
       _plan_id: planDraft.id, _code: planDraft.code, _name_ar: planDraft.name_ar,
