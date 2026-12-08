@@ -943,7 +943,7 @@ function PlatformAdminPage() {
       membershipId: member.membership_id, userId: member.user_id,
       email: member.email, displayName: member.display_name,
       role: member.role, branchId: member.branch_id,
-      modules: [...(member.modules ?? [])], isActive: member.is_active, reason: "",
+      modules: Array.isArray(member.modules) ? member.modules.filter((item): item is string => typeof item === "string") : [], isActive: member.is_active, reason: "",
     });
     setErrorMessage("");
     setSuccessMessage("");
@@ -1523,7 +1523,7 @@ function PlatformAdminPage() {
                         <label className="space-y-1 text-sm">{tr("كلمة المرور الأولية", "Initial password")}<Input type="password" value={memberCreateDraft.password} onChange={e=>setMemberCreateDraft({...memberCreateDraft,password:e.target.value})} placeholder={tr("8 أحرف على الأقل للحساب الجديد","At least 8 characters for a new account")} /></label>
                         <label className="space-y-1 text-sm">{tr("الدور", "Role")}
                           <select value={memberCreateDraft.role} onChange={e=>setMemberCreateDraft({...memberCreateDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
-                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="shisha">Shisha worker</option><option value="inventory_manager">Inventory manager</option>
+                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="captain">Captain</option><option value="shisha">Shisha worker</option><option value="inventory_manager">Inventory manager</option>
                           </select>
                         </label>
                         <label className="space-y-1 text-sm">{tr("الفرع", "Branch")}
@@ -1557,7 +1557,7 @@ function PlatformAdminPage() {
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="space-y-1 text-sm">{tr("الدور", "Role")}
                           <select value={memberDraft.role} onChange={e => setMemberDraft({...memberDraft,role:e.target.value as TenantMember["role"]})} className="h-10 w-full rounded-md border bg-background px-3">
-                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="shisha">Shisha worker</option><option value="inventory_manager">Inventory manager</option>
+                            <option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="barista">Barista</option><option value="captain">Captain</option><option value="shisha">Shisha worker</option><option value="inventory_manager">Inventory manager</option>
                           </select>
                         </label>
                         <label className="space-y-1 text-sm">{tr("الفرع", "Branch")}
@@ -1576,7 +1576,7 @@ function PlatformAdminPage() {
                         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                           {PLAN_FEATURES.map(([key,label]) => (
                             <label key={key} className="flex items-center gap-2 text-sm">
-                              <input type="checkbox" checked={memberDraft.modules.includes(key)} onChange={e=>setMemberDraft({...memberDraft,modules:e.target.checked ? [...memberDraft.modules,key] : memberDraft.modules.filter(item=>item!==key)})} />
+                              <input type="checkbox" checked={(Array.isArray(memberDraft.modules) ? memberDraft.modules : []).includes(key)} onChange={e=>setMemberDraft({...memberDraft,modules:e.target.checked ? [...(Array.isArray(memberDraft.modules) ? memberDraft.modules : []),key] : (Array.isArray(memberDraft.modules) ? memberDraft.modules : []).filter(item=>item!==key)})} />
                               {tr(label, key.replaceAll("_"," "))}
                             </label>
                           ))}
