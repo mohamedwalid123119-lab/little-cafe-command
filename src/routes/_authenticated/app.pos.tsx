@@ -1289,8 +1289,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     if (unpaid.length) {
       blockers.push(`فيه ${unpaid.length} طلب غير مدفوع لازم يتحصّل أو يتلغي الأول: ${unpaid.map((o) => `#${o.order_number}`).join("، ")}`);
     }
+    // A sale still on this device has not reached the server, so closing here
+    // would settle a drawer that is missing it.
+    if (pendingSales.length > 0) {
+      blockers.push(`فيه ${pendingSales.length} بيعة لسه على الجهاز مستنية الرفع. ارفعها الأول من «عرض المعلقة» فوق، وإلا هتتحصّل على وردية تانية والسجل ما يطابقش الدرج.`);
+    }
     return blockers;
-  }, [closingBalance, sessionOrders]);
+  }, [closingBalance, sessionOrders, pendingSales]);
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -1381,16 +1386,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
                   <span className="font-bold">
                     {sale.localNumber} · {money(sale.total, tenant.currency)} · {new Date(sale.createdAt).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}
                   </span>
-                  <span className={sale.status === "refused" ? "text-red-700" : "text-muted-foreground"}>
+                  <span className={sale.status === "refused" || sale.status === "needs_stock" ? "text-red-700" : sale.status === "needs_shift" ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground"}>
                     {sale.status === "refused"
                       ? `مرفوضة: ${sale.error ?? ""}`
-                      : sale.status === "sent"
-                        ? "اترفعت، باقي التحصيل"
-                        : sale.status === "drafted"
-                          ? "اتسجلت، باقي الإرسال"
-                          : "مستنية الرفع"}
+                      : sale.status === "needs_stock"
+                        ? `المخزون خلص والسيرفر رفضها: ${sale.error ?? ""} — راجع المخزون، أو احذفها بعد المراجعة`
+                        : sale.status === "needs_shift"
+                          ? `الوردية اتقفلت قبل تحصيلها: ${sale.error ?? ""} — افتح وردية ثم ارفع المعلقة`
+                          : sale.status === "sent"
+                            ? "اترفعت، باقي التحصيل"
+                            : sale.status === "drafted"
+                              ? "اتسجلت، باقي الإرسال"
+                              : "مستنية الرفع"}
                   </span>
-                  {sale.status === "refused" && (
+                  {(sale.status === "refused" || sale.status === "needs_stock") && (
                     <button type="button" onClick={() => { void removeSale(sale.id).then(reloadQueue); }} className="rounded border px-2 py-1 text-xs">
                       مسحها بعد المراجعة
                     </button>
