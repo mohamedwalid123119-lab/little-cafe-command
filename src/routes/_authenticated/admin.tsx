@@ -318,6 +318,7 @@ function PlatformAdminPage() {
       return;
     }
 
+    try {
     const [tenantResult, subscriptionResult, planResult, auditResult, featureResult, overviewResult] = await Promise.all([
       supabase.from("tenants")
         .select("id, name, phone, city, status, created_at, admin_suspension_reason")
@@ -351,7 +352,13 @@ function PlatformAdminPage() {
       setFeatureCatalog((featureResult.data ?? []) as PlatformFeature[]);
       setOverviewSummary((overviewResult.data ?? null) as unknown as OverviewSummary);
     }
-    setLoading(false);
+    } catch (error) {
+      // A rejected read used to leave `loading` true for good, which froze the
+      // cafes list and the platform team list behind a spinner with no reason.
+      setErrorMessage(error instanceof Error ? error.message : "تعذر تحميل بيانات المنصة.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function loadTenantDirectory(page = 1, searchValue = search, statusValue = statusFilter) {
@@ -369,7 +376,9 @@ function PlatformAdminPage() {
     } else {
       const result = data as unknown as { page: number; total_count: number; items: Tenant[] };
       setDirectoryTenants(result.items ?? []);
-      setDirectoryTotal(result.total_count ?? 0);
+      // The admin list call returns no total_count, so the badge read zero and
+      // the next-page button could never enable. Fall back to what came back.
+      setDirectoryTotal(result.total_count ?? result.items?.length ?? 0);
       setDirectoryPage(result.page ?? page);
     }
     setDirectoryLoading(false);
