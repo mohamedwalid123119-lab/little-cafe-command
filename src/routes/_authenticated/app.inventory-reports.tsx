@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { ModulePage } from "@/components/module-page";
+import { memberLabelsById } from "@/lib/member-label";
 import { q } from "@/lib/queries";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -177,7 +178,7 @@ function Reports({ tenantId, preferredBranch }: { tenantId: string; preferredBra
     },
   });
 
-  const creatorNames = useMemo(() => new Map((members as any[]).map((member) => [member.user_id, member.profile?.full_name?.trim() || member.profile?.phone || "مستخدم غير معروف"])), [members]);
+  const creatorNames = useMemo(() => memberLabelsById((members ?? []) as never), [members]);
 
   const stockMap = useMemo(() => {
     const map = new Map<string, number>();
