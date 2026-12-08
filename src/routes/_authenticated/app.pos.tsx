@@ -213,9 +213,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const [refundRestock, setRefundRestock] = useState(true);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
-  // A receipt that failed to print must stay visible: the money is collected and
-  // the paper is the record, so a silent failure is the worst outcome here.
-  const [receiptFailures, setReceiptFailures] = useState<Array<{ id: string; label: string }>>([]);
   const [showSummary, setShowSummary] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [tab, setTab] = useState<"all" | "deleted" | "online">("all");
@@ -378,7 +375,56 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     },
   });
 
-  function printReceiptFor(order: OrderRow): boolean {
+  // Paid orders that carry no receipt print record: what the printer still owes the
+  // cashier. It is read from the database rather than held on the page, so a
+  // reload, a second device or a fresh login shows the same list. A barista who
+  // refreshes mid-shift must not lose the invoices they still have to print.
+  const openSessionId = (session as { id?: string } | null | undefined)?.id ?? null;
+  const { data: unprintedOrders = [] } = useQuery<OrderRow[]>({
+    queryKey: ["pos-unprinted-paid", tenantId, branchId, openSessionId ?? "recent"],
+    enabled: Boolean(tenantId && branchId),
+    refetchInterval: 20000,
+    queryFn: async () => {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      let request = (supabase as any)
+        .from("orders")
+        .select("id, order_number, order_type, table_label, created_at, notes, subtotal, discount, tax, total, payment_method, payment_status, status, cash_session_id, order_items(variant_id, product_name, quantity, unit_price, line_total, notes)")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("payment_status", "paid")
+        .not("status", "in", '("cancelled","refunded")')
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(60);
+      request = openSessionId ? request.eq("cash_session_id", openSessionId) : request.gte("created_at", since);
+      const { data: paid, error } = await request;
+      if (error) throw error;
+      const rows = (paid ?? []) as unknown as OrderRow[];
+      if (!rows.length) return [];
+      const { data: printed, error: printError } = await (supabase as any)
+        .from("order_events")
+        .select("order_id")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("event_type", "order_print_requested")
+        .contains("details", { print_kind: "receipt" })
+        .in("order_id", rows.map((row) => row.id));
+      if (printError) throw printError;
+      const printedIds = new Set(((printed ?? []) as { order_id: string }[]).map((row) => row.order_id));
+      return rows.filter((row) => !printedIds.has(row.id));
+    },
+  });
+
+  async function recordReceiptPrint(orderId: string): Promise<void> {
+    try {
+      await (supabase as any).rpc("record_order_print", { _order: orderId, _print_kind: "receipt" });
+    } catch (error) {
+      // A failed record keeps the invoice in the alert, which is the safe direction.
+      console.warn("receipt print not recorded", error);
+    }
+  }
+
+  async function printReceiptFor(order: OrderRow): Promise<boolean> {
     const html = buildCafePrintHtml({
       kind: "receipt",
       language,
@@ -407,13 +453,16 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
     });
     const frame = printCafeHtml(html, order.id);
     if (!frame) {
-      setReceiptFailures((current) => current.some((entry) => entry.id === order.id)
-        ? current
-        : [...current, { id: order.id, label: `#${order.order_number ?? order.id.slice(0, 8)}` }]);
-      toast.error("تم التحصيل، لكن لم تُطبع الفاتورة. اطبعها من زر إعادة الطباعة.");
+      // Nothing is recorded, so the invoice stays in the unprinted list until
+      // someone prints it or confirms they printed it by hand.
+      toast.error("تم التحصيل، لكن لم تُطبع الفاتورة. اطبعها من قائمة الفواتير غير المطبوعة.");
+      await queryClient.invalidateQueries({ queryKey: ["pos-unprinted-paid", tenantId, branchId] });
       return false;
     }
-    setReceiptFailures((current) => current.filter((entry) => entry.id !== order.id));
+    // The paper came out: record it, so the alert clears and stays cleared after a
+    // reload or from another device.
+    await recordReceiptPrint(order.id);
+    await queryClient.invalidateQueries({ queryKey: ["pos-unprinted-paid", tenantId, branchId] });
     return true;
   }
 
@@ -1101,6 +1150,31 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
           </select>
         </div>
       </header>
+
+      {unprintedOrders.length > 0 && (
+        <section className="rounded-xl border-2 border-red-600 bg-red-50 p-4 dark:bg-red-950/40">
+          <h3 className="font-black text-red-800 dark:text-red-200">فواتير مدفوعة بلا سجل طباعة ({unprintedOrders.length})</h3>
+          <p className="mt-1 text-sm text-red-800 dark:text-red-200">التحصيل تم، لكن لا يوجد سجل أن الفاتورة خرجت للطابعة. أعد طباعتها الآن، أو أكّد أنك طبعت النسخة يدويًا.</p>
+          <ul className="mt-3 space-y-2">
+            {unprintedOrders.slice(0, 10).map((order) => (
+              <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
+                <span className="font-bold">فاتورة #{order.order_number ?? order.id.slice(0, 8)} · {money(Number(order.total), (tenant as { currency?: string } | null)?.currency ?? "EGP")}</span>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => { void printReceiptFor(order); }} className="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white">
+                    إعادة الطباعة
+                  </button>
+                  <button type="button" onClick={() => { void recordReceiptPrint(order.id).then(() => queryClient.invalidateQueries({ queryKey: ["pos-unprinted-paid", tenantId, branchId] })); }} className="rounded-lg border px-3 py-2 text-sm">
+                    تم الطباعة يدويًا
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {unprintedOrders.length > 10 && (
+            <p className="mt-2 text-xs text-red-800 dark:text-red-200">تظهر أحدث 10 فواتير؛ اطبعها ثم ستظهر الباقي.</p>
+          )}
+        </section>
+      )}
 
       {!sessionLoading && !session && !canOpenShift && (
         <section className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
@@ -1870,40 +1944,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
             </div>
           </section>
         </div>
-      )}
-
-      {receiptFailures.length > 0 && (
-        <section className="rounded-xl border-2 border-red-600 bg-red-50 p-4 dark:bg-red-950/40">
-          <h3 className="font-black text-red-800 dark:text-red-200">فواتير لم تُطبع</h3>
-          <p className="mt-1 text-sm text-red-800 dark:text-red-200">التحصيل تم، لكن الفاتورة لم تخرج للطابعة. أعد الطباعة الآن.</p>
-          <ul className="mt-3 space-y-2">
-            {receiptFailures.map((entry) => (
-              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
-                <span className="font-bold">فاتورة {entry.label}</span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const order = orders.find((item) => item.id === entry.id);
-                      if (order) printReceiptFor(order);
-                      else toast.error("لم تعد الفاتورة في القائمة الحالية.");
-                    }}
-                    className="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white"
-                  >
-                    إعادة الطباعة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReceiptFailures((current) => current.filter((item) => item.id !== entry.id))}
-                    className="rounded-lg border px-3 py-2 text-sm"
-                  >
-                    تم الطباعة يدويًا
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
 
       {message && <div role="status" className="rounded-xl border bg-muted p-3 text-sm">{message}</div>}
