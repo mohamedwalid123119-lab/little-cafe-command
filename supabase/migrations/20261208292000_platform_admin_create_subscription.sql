@@ -161,9 +161,11 @@ create or replace function public.platform_admin_create_subscription(
   _reason text default null
 ) returns uuid
 language sql
-security invoker
+security definer
 set search_path = ''
 as $function$
+  -- SECURITY DEFINER like every other public wrapper here: client roles have no usage on
+  -- the private schema, so an invoker wrapper cannot reach its own implementation.
   select private.platform_admin_create_subscription(
     _tenant_id, _plan_id, _period_start, _period_end, _billing_period_days,
     _custom_price_egp, _amount_paid_egp, _paid_at, _payment_method, _reference, _reason

@@ -661,11 +661,15 @@ function PlatformAdminPage() {
     });
     if (error) setErrorMessage(error.message);
     else {
+      // Say only what happened: claiming a payment was recorded when the amount was left
+      // empty would put words in his mouth about money that never moved.
+      const collected = activation.amountPaid.trim() !== "";
       setActivation(null);
-      setSuccessMessage(tr(
-        `تم تفعيل اشتراك ${tenantName} وتسجيل المبلغ المدفوع. الاشتراك يتوقف تلقائيًا بعد تاريخ الانتهاء.`,
-        `${tenantName} is now on a subscription and the payment was recorded. It stops on its own after the end date.`,
-      ));
+      setSuccessMessage(collected
+        ? tr(`تم تفعيل اشتراك ${tenantName} وتسجيل المبلغ المدفوع. الاشتراك يتوقف تلقائيًا بعد تاريخ الانتهاء.`,
+            `${tenantName} is now on a subscription and the payment was recorded. It stops on its own after the end date.`)
+        : tr(`تم تفعيل اشتراك ${tenantName} من غير تسجيل تحصيل. الاشتراك يتوقف تلقائيًا بعد تاريخ الانتهاء.`,
+            `${tenantName} is now on a subscription with no payment recorded. It stops on its own after the end date.`));
       await loadDashboard();
       await loadSubscriptions(1);
       await loadActivatableTenants();
