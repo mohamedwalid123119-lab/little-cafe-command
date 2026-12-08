@@ -85,10 +85,24 @@ async function serviceRpc<T = unknown>(env: ReportEnv, fn: string, body: unknown
   return (await response.json()) as T;
 }
 
+// A secret pasted into a dashboard can carry a trailing newline or a wrapping
+// pair of quotes. Either one changes the hash the database checks against and the
+// token Telegram receives, and the reports then fail silently. Trim it once here,
+// so a paste slip cannot stop the reports.
+function cleanSecret(value: string | undefined): string {
+  let secret = (value ?? "").trim();
+  if (secret.length > 1) {
+    const first = secret.charAt(0);
+    const last = secret.charAt(secret.length - 1);
+    if ((first === '"' || first === "'") && last === first) secret = secret.slice(1, -1).trim();
+  }
+  return secret;
+}
+
 // The bot answers /start <code> and nothing else; the code is the only thing that
 // can bind a chat to a tenant.
 async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<Response> {
-  const token = env.TELEGRAM_BOT_TOKEN;
+  const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
   // The secret is derived from the token, so there is nothing else to store.
   const expected = token ? await deriveWebhookSecret(token) : null;
   const provided =
@@ -167,7 +181,7 @@ type DueReportRow = {
 // only hands over a tenant whose report has not gone out today. It marks the day
 // sent only after Telegram accepts the message, so a failed send is retried.
 async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
-  const token = env.TELEGRAM_BOT_TOKEN;
+  const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
   if (!token) return;
 
   const rows = await serviceRpc<DueReportRow[]>(env, "telegram_due_reports", { _token: token });
