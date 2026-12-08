@@ -7,6 +7,7 @@ import {
   Calculator,
   ChefHat,
   Coffee,
+  Flame,
   LayoutDashboard,
   Settings,
   Truck,
@@ -25,6 +26,7 @@ export interface NavItem {
     | "/app"
     | "/app/pos"
     | "/app/barista"
+    | "/app/shisha"
     | "/app/products"
     | "/app/menu"
     | "/app/recipes"
@@ -65,6 +67,15 @@ export const NAV_ITEMS: NavItem[] = [
     titleEn: "Barista Station",
     description: "استقبال الطلبات وقبولها أو رفضها.",
     descriptionEn: "Receive, accept, and reject incoming orders.",
+  },
+  {
+    module: "pos",
+    path: "/app/shisha",
+    icon: Flame,
+    title: "محطة الشيشة",
+    titleEn: "Shisha Station",
+    description: "أصناف الشيشة وتذاكرها ومتابعة جاهزيتها.",
+    descriptionEn: "Shisha items, their tickets, and readiness.",
   },
   {
     module: "products",

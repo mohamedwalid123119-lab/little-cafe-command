@@ -1,4 +1,4 @@
-export type CafePrintKind = "receipt" | "barista_ticket";
+export type CafePrintKind = "receipt" | "barista_ticket" | "shisha_ticket";
 
 export type CafePrintOrder = {
   orderNumber: number | string;
@@ -77,6 +77,7 @@ export function buildCafePrintHtml({
   settings?: CafePrintSettings | null;
 }): string {
   const isReceipt = kind === "receipt";
+  const isShishaTicket = kind === "shisha_ticket";
   const isArabic = language !== "en";
   const tr = (ar: string, en: string) => isArabic ? ar : en;
   const showNotes = settings?.show_notes !== false;
@@ -135,7 +136,7 @@ export function buildCafePrintHtml({
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${tr(isReceipt ? "فاتورة" : "تذكرة تحضير", isReceipt ? "Receipt" : "Preparation ticket")} #${escapePrintHtml(order.orderNumber)}</title>
+<title>${tr(isReceipt ? "فاتورة" : isShishaTicket ? "تذكرة شيشة" : "تذكرة تحضير", isReceipt ? "Receipt" : isShishaTicket ? "Shisha ticket" : "Preparation ticket")} #${escapePrintHtml(order.orderNumber)}</title>
 <style>
   @page { size: 80mm auto; margin: 3mm; }
   * { box-sizing: border-box; }
@@ -168,7 +169,7 @@ export function buildCafePrintHtml({
 <header>
   <h1>${escapePrintHtml(headerName)}</h1>
   ${headerLines.map((line) => `<p class="header-line">${escapePrintHtml(line)}</p>`).join("\n  ")}
-  <h2>${tr(isReceipt ? "فاتورة مبيعات" : "تذكرة تحضير للباريستا", isReceipt ? "Sales receipt" : "Barista preparation ticket")}</h2>
+  <h2>${tr(isReceipt ? "فاتورة مبيعات" : isShishaTicket ? "تذكرة تحضير الشيشة" : "تذكرة تحضير للباريستا", isReceipt ? "Sales receipt" : isShishaTicket ? "Shisha preparation ticket" : "Barista preparation ticket")}</h2>
   <p>${tr("رقم الطلب", "Order number")}: #${escapePrintHtml(order.orderNumber)}</p>
 </header>
 <div class="meta"><span>${tr("نوع الطلب", "Order type")}</span><b>${escapePrintHtml(orderType)}</b></div>

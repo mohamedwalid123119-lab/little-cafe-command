@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
+import { linesForStation } from "@/lib/stations";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
@@ -40,7 +41,10 @@ type BaristaOrder = {
     unit_price?: number | null;
     line_total?: number | null;
     notes: string | null;
+    station?: string | null;
   }>;
+  /** Shisha lines on this invoice, shown as a note: they are at the shisha station, not here. */
+  shisha_line_count?: number;
 };
 
 type Branch = { id: string; name: string; is_main: boolean };
@@ -143,7 +147,7 @@ function Page() {
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
           subtotal, discount, tax, payment_method,
-          order_items(id, product_name, quantity, unit_price, line_total, notes)
+          order_items(id, product_name, quantity, unit_price, line_total, notes, station)
         `)
         .eq("tenant_id", tenantId)
         .eq("status", "pending")
@@ -155,7 +159,19 @@ function Page() {
       if (activeBranchId) query = query.eq("branch_id", activeBranchId);
       const { data, error } = await query;
       if (error) throw error;
-      return (data ?? []) as BaristaOrder[];
+      // The station is decided by the item's category. The barista queue only carries
+      // the barista lines: a shisha line belongs to the shisha screen, and an order with
+      // nothing left for the barista is not a barista order at all.
+      return ((data ?? []) as BaristaOrder[])
+        .map((order) => {
+          const baristaLines = linesForStation(order.order_items ?? [], "barista");
+          return {
+            ...order,
+            order_items: baristaLines,
+            shisha_line_count: (order.order_items ?? []).length - baristaLines.length,
+          };
+        })
+        .filter((order) => order.order_items.length > 0);
     },
   });
 
@@ -493,6 +509,12 @@ function Page() {
             </div>
           ))}
         </div>
+
+        {order.shisha_line_count ? (
+          <p className="mt-3 rounded-xl bg-amber-500/10 p-3 text-xs font-bold text-amber-800 dark:text-amber-200">
+            {tr("أصناف الشيشة في الفاتورة دي عند محطة الشيشة، مش عندك.", "The shisha lines on this invoice are at the shisha station, not here.")}
+          </p>
+        ) : null}
 
         {order.notes && (
           <div className="mt-3 rounded-xl bg-amber-500/10 p-3 text-sm">
