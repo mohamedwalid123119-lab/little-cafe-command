@@ -317,6 +317,12 @@ function PlatformAdminPage() {
   const [platformStaff, setPlatformStaff] = useState<PlatformStaff[]>([]);
   const [platformStaffEmail, setPlatformStaffEmail] = useState("");
   const [platformStaffLoading, setPlatformStaffLoading] = useState(false);
+  const [staffDraft, setStaffDraft] = useState<{
+    fullName: string;
+    email: string;
+    password: string;
+    role: "platform_support" | "platform_admin";
+  }>({ fullName: "", email: "", password: "", role: "platform_support" });
 
   async function loadSubscriptions(page = subscriptionPage, searchValue = subscriptionSearch, statusValue = subscriptionStatusFilter) {
     setSubscriptionsLoading(true);
@@ -696,6 +702,64 @@ function PlatformAdminPage() {
     setSuccessMessage(enabled
       ? tr("تم منح صلاحية دعم المنصة.", "Platform support access granted.")
       : tr("تم إلغاء صلاحية دعم المنصة.", "Platform support access revoked."));
+    await loadPlatformStaff();
+  }
+
+  // Readable but not guessable: no characters that get lost when a password is
+  // read aloud or typed from a note.
+  function generateStaffPassword() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    const bytes = new Uint32Array(14);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join("");
+  }
+
+  async function callPlatformUserAdmin(body: Record<string, unknown>, fallback: string) {
+    const { data, error } = await supabase.functions.invoke("platform-user-admin", { body });
+    if (error || data?.error) {
+      return { ok: false as const, message: await edgeFunctionErrorMessage(error, data, fallback) };
+    }
+    return { ok: true as const, message: "" };
+  }
+
+  async function createPlatformStaff() {
+    if (!isPlatformAdmin) return;
+    if (!staffDraft.email.includes("@") || staffDraft.password.length < 8) {
+      setErrorMessage(tr("بريد إلكتروني صحيح وكلمة مرور من 8 أحرف على الأقل.", "A valid email and a password of at least 8 characters are required."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const result = await callPlatformUserAdmin({
+      action: "create_platform_staff",
+      email: staffDraft.email.trim(),
+      full_name: staffDraft.fullName.trim(),
+      password: staffDraft.password,
+      role: staffDraft.role,
+    }, tr("تعذر إنشاء حساب الموظف.", "Could not create the staff account."));
+    setSaving(false);
+    if (!result.ok) {
+      setErrorMessage(result.message);
+      return;
+    }
+    setStaffDraft({ fullName: "", email: "", password: "", role: "platform_support" });
+    setSuccessMessage(tr("تم إنشاء الحساب بالصلاحية المحددة. سلّم البريد وكلمة المرور لصاحبهما بأمان.", "Account created with the selected permission. Hand the email and password over securely."));
+    await loadPlatformStaff();
+  }
+
+  async function deactivatePlatformStaff(userId: string) {
+    if (!isPlatformAdmin) return;
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const result = await callPlatformUserAdmin({
+      action: "set_platform_staff_active",
+      user_id: userId,
+      active: false,
+    }, tr("تعذر تعطيل الحساب.", "Could not deactivate the account."));
+    setSaving(false);
+    if (!result.ok) {
+      setErrorMessage(result.message);
+      return;
+    }
+    setSuccessMessage(tr("تم تعطيل الحساب وإلغاء صلاحياته وتسجيل الإجراء.", "Account deactivated, its permissions removed and the action audited."));
     await loadPlatformStaff();
   }
 
@@ -1839,8 +1903,73 @@ function PlatformAdminPage() {
             </div>
             <Card>
               <CardHeader>
-                <CardTitle>{tr("إضافة موظف دعم", "Add support staff")}</CardTitle>
-                <CardDescription>{tr("الحساب يجب أن يكون مسجلًا بالفعل في CAFE OS. لن يتم إنشاء حساب أو كلمة مرور من هذه الشاشة.", "The person must already have a CAFE OS account. This screen does not create accounts or passwords.")}</CardDescription>
+                <CardTitle>{tr("إنشاء عضو في فريق المنصة", "Create a platform team member")}</CardTitle>
+                <CardDescription>{tr("أنت من ينشئ الحساب: تحدد البريد وكلمة المرور والصلاحية. لا تُرسل دعوة بالبريد.", "You create the account yourself: you set the email, the password and the permission. No email invitation is sent.")}</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-sm">
+                  {tr("الاسم", "Name")}
+                  <Input
+                    value={staffDraft.fullName}
+                    onChange={(event) => setStaffDraft({ ...staffDraft, fullName: event.target.value })}
+                    placeholder={tr("اسم الموظف", "Staff name")}
+                  />
+                </label>
+                <label className="space-y-1 text-sm">
+                  {tr("البريد الإلكتروني (اسم الدخول)", "Email (sign-in name)")}
+                  <Input
+                    type="email"
+                    dir="ltr"
+                    value={staffDraft.email}
+                    onChange={(event) => setStaffDraft({ ...staffDraft, email: event.target.value })}
+                    placeholder="name@example.com"
+                  />
+                </label>
+                <label className="space-y-1 text-sm">
+                  {tr("كلمة المرور", "Password")}
+                  <div className="flex gap-2">
+                    <Input
+                      dir="ltr"
+                      value={staffDraft.password}
+                      onChange={(event) => setStaffDraft({ ...staffDraft, password: event.target.value })}
+                      placeholder={tr("8 أحرف على الأقل", "At least 8 characters")}
+                      className="min-w-0 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setStaffDraft({ ...staffDraft, password: generateStaffPassword() })}
+                    >
+                      {tr("توليد", "Generate")}
+                    </Button>
+                  </div>
+                </label>
+                <label className="space-y-1 text-sm">
+                  {tr("الصلاحية", "Permission")}
+                  <select
+                    value={staffDraft.role}
+                    onChange={(event) => setStaffDraft({ ...staffDraft, role: event.target.value as "platform_support" | "platform_admin" })}
+                    className="h-10 w-full rounded-md border bg-background px-3"
+                  >
+                    <option value="platform_support">{tr("موظف دعم: دليل الكافيهات وجلسات دعم مؤقتة", "Support: cafe directory and time-limited support sessions")}</option>
+                    <option value="platform_admin">{tr("مالك المنصة: كل الصلاحيات", "Platform owner: full access")}</option>
+                  </select>
+                </label>
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                  <Button
+                    disabled={saving || !staffDraft.email.includes("@") || staffDraft.password.length < 8}
+                    onClick={() => void createPlatformStaff()}
+                  >
+                    <Plus className="me-1 size-4" /> {tr("إنشاء الحساب", "Create account")}
+                  </Button>
+                  <span className="text-xs text-muted-foreground">{tr("صلاحيتان فقط لأن كل دوال المنصة تتحقق من إحداهما على الخادم.", "Only two levels, because every platform function checks one of them on the server.")}</span>
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>{tr("إعادة صلاحية لحساب موجود", "Restore access for an existing account")}</CardTitle>
+                <CardDescription>{tr("لحساب منشأ من هذه الشاشة ثم عُطّل: يمنح صلاحية الدعم مرة أخرى بنفس البريد.", "For an account created here and later deactivated: grant support access again by its email.")}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3 sm:flex-row">
                 <Input
@@ -1852,6 +1981,7 @@ function PlatformAdminPage() {
                   className="min-w-0 flex-1"
                 />
                 <Button
+                  variant="outline"
                   disabled={saving || !platformStaffEmail.includes("@")}
                   onClick={() => void setPlatformSupportRole(platformStaffEmail.trim(), true)}
                 >
@@ -1876,14 +2006,24 @@ function PlatformAdminPage() {
                       </div>
                     </div>
                     {staff.role === "platform_support" && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => void setPlatformSupportRole(staff.email || "", false)}
-                      >
-                        {tr("إلغاء صلاحية الدعم", "Revoke support access")}
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={saving}
+                          onClick={() => void setPlatformSupportRole(staff.email || "", false)}
+                        >
+                          {tr("إلغاء صلاحية الدعم", "Revoke support access")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={saving}
+                          onClick={() => void deactivatePlatformStaff(staff.user_id)}
+                        >
+                          {tr("تعطيل الحساب", "Deactivate account")}
+                        </Button>
+                      </div>
                     )}
                   </div>
                 ))}

@@ -90,6 +90,129 @@ Deno.serve(async (req: Request) => {
       return json({ branches: data ?? [] });
     }
 
+    // Platform staff accounts are created by the platform owner himself, with the
+    // password he sets and the permissions he ticks. The service-role key lives
+    // only in this function, so this is the one place that can create an auth user.
+    if (
+      action === "create_platform_staff" ||
+      action === "reset_platform_staff_password" ||
+      action === "set_platform_staff_active"
+    ) {
+      const staffEmail = String(body.email ?? "").trim().toLowerCase();
+      const staffName = String(body.full_name ?? "").trim();
+      const staffRole = String(body.role ?? "platform_support");
+      const staffPassword = String(body.password ?? "");
+      const targetId = String(body.user_id ?? "").trim();
+      const platformRoles = ["platform_admin", "platform_support"];
+
+      if (!platformRoles.includes(staffRole)) {
+        return json({ error: "الصلاحية المحددة غير مدعومة" }, 400);
+      }
+      if (staffPassword && staffPassword.length < 8) {
+        return json({ error: "كلمة المرور يجب أن تكون 8 أحرف على الأقل" }, 400);
+      }
+
+      const auditStaff = async (
+        staffAction: string,
+        entityId: string,
+        summary: string,
+        details: Record<string, unknown>,
+      ) => {
+        await admin.from("audit_logs").insert({
+          actor_id: actorId,
+          action: staffAction,
+          entity_type: "platform_staff",
+          entity_id: entityId,
+          summary,
+          details,
+        });
+      };
+
+      if (action === "create_platform_staff") {
+        if (!staffEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(staffEmail)) {
+          return json({ error: "أدخل بريدًا إلكترونيًا صحيحًا" }, 400);
+        }
+        if (!staffPassword) return json({ error: "كلمة المرور مطلوبة" }, 400);
+
+        const { data: created, error: createError } = await admin.auth.admin.createUser({
+          email: staffEmail,
+          password: staffPassword,
+          email_confirm: true,
+          user_metadata: { full_name: staffName || staffEmail },
+        });
+        if (createError || !created?.user) {
+          return json({ error: createError?.message ?? "تعذر إنشاء حساب الموظف" }, 400);
+        }
+
+        const { error: grantError } = await admin
+          .from("user_roles")
+          .insert({ user_id: created.user.id, role: staffRole });
+        if (grantError) {
+          // No half-created account: if the role cannot be granted, the login goes away too.
+          await admin.auth.admin.deleteUser(created.user.id);
+          return json({ error: grantError.message }, 400);
+        }
+
+        await auditStaff(
+          "platform_staff.created",
+          created.user.id,
+          `إنشاء حساب ${staffName || staffEmail} بصلاحية ${staffRole}`,
+          { email: staffEmail, role: staffRole },
+        );
+        return json({ user_id: created.user.id, email: staffEmail, role: staffRole });
+      }
+
+      if (!targetId) return json({ error: "الحساب المطلوب غير محدد" }, 400);
+      const { data: target, error: targetError } = await admin.auth.admin.getUserById(targetId);
+      if (targetError || !target?.user) return json({ error: "الحساب غير موجود" }, 404);
+      const targetEmail = target.user.email ?? "";
+
+      if (action === "reset_platform_staff_password") {
+        if (!staffPassword) return json({ error: "كلمة المرور الجديدة مطلوبة" }, 400);
+        const { error } = await admin.auth.admin.updateUserById(targetId, { password: staffPassword });
+        if (error) return json({ error: error.message }, 400);
+        await auditStaff(
+          "platform_staff.password_reset",
+          targetId,
+          `إعادة تعيين كلمة مرور ${targetEmail}`,
+          { email: targetEmail },
+        );
+        return json({ ok: true });
+      }
+
+      const active = body.active === true;
+      if (!active && targetId === actorId) {
+        return json({ error: "لا يمكنك تعطيل الحساب الذي تسجل الدخول به الآن" }, 400);
+      }
+
+      const { error: banError } = await admin.auth.admin.updateUserById(targetId, {
+        ban_duration: active ? "none" : "876000h",
+      });
+      if (banError) return json({ error: banError.message }, 400);
+
+      if (active) {
+        const { error } = await admin
+          .from("user_roles")
+          .upsert({ user_id: targetId, role: staffRole }, { onConflict: "user_id,role" });
+        if (error) return json({ error: error.message }, 400);
+      } else {
+        const { error } = await admin
+          .from("user_roles")
+          .delete()
+          .eq("user_id", targetId)
+          .in("role", platformRoles);
+        if (error) return json({ error: error.message }, 400);
+      }
+
+      await auditStaff(
+        active ? "platform_staff.reactivated" : "platform_staff.deactivated",
+        targetId,
+        `${active ? "تفعيل" : "تعطيل"} حساب ${targetEmail}`,
+        { email: targetEmail, role: staffRole },
+      );
+      return json({ ok: true });
+    }
+
     if (!tenantId) return json({ error: "الكافيه مطلوب" }, 400);
     if (reason.length < 5 || reason.length > 1000) {
       return json({ error: "سبب الإجراء مطلوب (من 5 إلى 1000 حرف)" }, 400);
