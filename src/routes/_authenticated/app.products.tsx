@@ -178,6 +178,9 @@ function Products({ tenantId }: { tenantId: string }) {
   const [message, setMessage] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [categoryNameEn, setCategoryNameEn] = useState("");
+  // Where the products of a new category are prepared. The shisha category routes its
+  // lines to the shisha screen; everything else goes to the barista station.
+  const [categoryStation, setCategoryStation] = useState<"barista" | "shisha">("barista");
   const [productName, setProductName] = useState("");
   const [productNameEn, setProductNameEn] = useState("");
   const [productDescription, setProductDescription] = useState("");
@@ -219,12 +222,14 @@ function Products({ tenantId }: { tenantId: string }) {
         name_en: categoryNameEn.trim() || null,
         sort_order: categories.length + 1,
         is_active: true,
+        station: categoryStation,
       });
       if (error) throw error;
     },
     onSuccess: async () => {
       setCategoryName("");
       setCategoryNameEn("");
+      setCategoryStation("barista");
       setMessage(t.categorySaved);
       await refresh();
     },
@@ -394,11 +399,21 @@ function Products({ tenantId }: { tenantId: string }) {
         <form className="flex flex-col gap-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setMessage(""); categoryMutation.mutate(); }}>
           <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder={t.categoryPlaceholder} className="min-w-0 flex-1 rounded-lg border bg-background p-3" />
           <input value={categoryNameEn} onChange={(event) => setCategoryNameEn(event.target.value)} placeholder={t.categoryNameEn} className="min-w-0 flex-1 rounded-lg border bg-background p-3" />
+          <select value={categoryStation} onChange={(event) => setCategoryStation(event.target.value === "shisha" ? "shisha" : "barista")} className="rounded-lg border bg-background p-3">
+            <option value="barista">{isArabic ? "يتجهز عند الباريستا" : "Barista station"}</option>
+            <option value="shisha">{isArabic ? "يتجهز عند صنايعي الشيشة" : "Shisha station"}</option>
+          </select>
           <button disabled={categoryMutation.isPending} className="rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">{categoryMutation.isPending ? t.saving : t.add}</button>
         </form>
         <div className="mt-4 flex flex-wrap gap-2">
           {categories.map((category) => <span key={category.id} className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm">
             {isArabic ? category.name : (category as any).name_en || category.name}
+            {(category as any).station === "shisha" && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">{isArabic ? "شيشة" : "Shisha"}</span>}
+            <button type="button" className="font-semibold text-primary" onClick={async () => {
+              const next = (category as any).station === "shisha" ? "barista" : "shisha";
+              const { error } = await (supabase as any).from("categories").update({ station: next }).eq("id", category.id).eq("tenant_id", tenantId);
+              if (error) setMessage(error.message); else { setMessage(isArabic ? "تم تغيير محطة القسم." : "Category station updated."); await refresh(); }
+            }}>{isArabic ? "المحطة" : "Station"}</button>
             <button type="button" className="font-semibold text-primary" onClick={async () => {
               const name = window.prompt(t.editCategory, category.name)?.trim();
               if (!name) return;

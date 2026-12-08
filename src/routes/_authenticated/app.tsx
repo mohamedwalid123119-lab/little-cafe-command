@@ -152,15 +152,22 @@ function AppLayout() {
     },
   };
 
+  const memberRole = membership?.role as TenantRole | undefined;
   const items = membership
-    ? NAV_ITEMS.filter((i) =>
-        (i.path === "/app/barista"
-          ? membership.role === "barista"
-          : hasModule(
-              { role: membership.role as TenantRole, modules: membership.modules },
-              i.module
-            )) && (i.path !== "/app/barista" || membership.role === "barista") && (supportSession || isFeatureEnabled(accessState?.features, i.module === "menu" ? "qr_menu" : i.module))
-      )
+    ? NAV_ITEMS.filter((i) => {
+        // The two stations open by role, not by module: the barista queue belongs to a
+        // barista, and the shisha screen belongs to the shisha station and management.
+        const stationAllowed = i.path === "/app/barista"
+          ? memberRole === "barista"
+          : i.path === "/app/shisha"
+            ? memberRole === "owner" || memberRole === "manager" || memberRole === "barista"
+            : hasModule(
+                { role: membership.role as TenantRole, modules: membership.modules },
+                i.module
+              );
+        return stationAllowed
+          && (supportSession || isFeatureEnabled(accessState?.features, i.module === "menu" ? "qr_menu" : i.module));
+      })
     : NAV_ITEMS;
 
   const localizedItems = items.map((item) => ({

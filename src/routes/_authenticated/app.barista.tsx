@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
+import { linesForStation } from "@/lib/stations";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
@@ -40,6 +41,7 @@ type BaristaOrder = {
     unit_price?: number | null;
     line_total?: number | null;
     notes: string | null;
+    station?: string | null;
   }>;
 };
 
@@ -143,7 +145,7 @@ function Page() {
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
           subtotal, discount, tax, payment_method,
-          order_items(id, product_name, quantity, unit_price, line_total, notes)
+          order_items(id, product_name, quantity, unit_price, line_total, notes, station)
         `)
         .eq("tenant_id", tenantId)
         .eq("status", "pending")
@@ -155,7 +157,15 @@ function Page() {
       if (activeBranchId) query = query.eq("branch_id", activeBranchId);
       const { data, error } = await query;
       if (error) throw error;
-      return (data ?? []) as BaristaOrder[];
+      // The station is decided by the item's category. The barista queue only carries
+      // the barista lines: a shisha line belongs to the shisha screen, and an order with
+      // nothing left for the barista is not a barista order at all.
+      return ((data ?? []) as BaristaOrder[])
+        .map((order) => ({
+          ...order,
+          order_items: linesForStation(order.order_items ?? [], "barista"),
+        }))
+        .filter((order) => order.order_items.length > 0);
     },
   });
 
