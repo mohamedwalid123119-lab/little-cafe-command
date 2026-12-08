@@ -585,12 +585,26 @@ function PlatformAdminPage() {
   function dateIso(value: string) {
     return value ? new Date(value + "T00:00:00").toISOString() : null;
   }
+  // Period and trial end dates are the last day the cafe still works, so they are stored
+  // at the end of that day. Stored at midnight, the cafe lost the day it was promised.
+  function dateIsoEnd(value: string) {
+    return value ? new Date(value + "T23:59:59").toISOString() : null;
+  }
+  function addDays(value: string, days: number) {
+    if (!value) return "";
+    const date = new Date(`${value}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return "";
+    date.setDate(date.getDate() + days);
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  }
   function periodEndFrom(startValue: string, daysValue: string) {
     const days = Number(daysValue);
     if (!startValue || !Number.isInteger(days) || days < 1 || days > 3650) return "";
     const [year, month, day] = startValue.split("-").map(Number);
     const date = new Date(year, month - 1, day);
-    date.setDate(date.getDate() + days);
+    // The picked date is the last day the cafe works, so a 30-day period from the 8th
+    // ends on the 6th, not the 7th.
+    date.setDate(date.getDate() + days - 1);
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
   }
   // Every cafe that has no subscription row. The subscriptions table can only ever show
@@ -636,7 +650,7 @@ function PlatformAdminPage() {
       _tenant_id: activation.tenantId,
       _plan_id: activation.planId,
       _period_start: dateIso(activation.periodStart),
-      _period_end: dateIso(activation.periodEnd),
+      _period_end: dateIsoEnd(activation.periodEnd),
       _billing_period_days: activation.billingPeriodDays === "" ? null : Number(activation.billingPeriodDays),
       _custom_price_egp: activation.customPrice === "" ? null : Number(activation.customPrice),
       _amount_paid_egp: activation.amountPaid === "" ? null : Number(activation.amountPaid),
@@ -720,8 +734,8 @@ function PlatformAdminPage() {
       _subscription_status: subscriptionDraft.status || null,
       _plan_id: subscriptionDraft.planId || null,
       _period_start: dateIso(subscriptionDraft.periodStart),
-      _period_end: dateIso(subscriptionDraft.periodEnd),
-      _trial_ends_at: dateIso(subscriptionDraft.trialEndsAt),
+      _period_end: dateIsoEnd(subscriptionDraft.periodEnd),
+      _trial_ends_at: dateIsoEnd(subscriptionDraft.trialEndsAt),
       _custom_price_egp: subscriptionDraft.customPrice === "" ? null : Number(subscriptionDraft.customPrice),
       _billing_period_days: subscriptionDraft.billingPeriodDays === "" ? null : Number(subscriptionDraft.billingPeriodDays),
       _reason: subscriptionDraft.reason.trim(),
@@ -1790,7 +1804,7 @@ function PlatformAdminPage() {
                   </div>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="mb-2 text-xs font-semibold text-muted-foreground">{tr("تجديد سريع من نهاية الفترة الحالية", "Quick renewal from current period end")}</p>
-                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const currentEnd = subscriptionDraft.periodEnd ? new Date(subscriptionDraft.periodEnd + "T00:00:00").getTime() : 0; const start = new Date(Math.max(Date.now(), currentEnd)); const end = new Date(start); end.setDate(end.getDate()+days); setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:dateInput(start.toISOString()),periodEnd:dateInput(end.toISOString()),billingPeriodDays:String(days),trialEndsAt:""}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
+                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const today = dateInput(new Date().toISOString()); const nextStart = subscriptionDraft.periodEnd && subscriptionDraft.periodEnd >= today ? addDays(subscriptionDraft.periodEnd, 1) : today; setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:nextStart,periodEnd:periodEndFrom(nextStart, String(days)),billingPeriodDays:String(days),trialEndsAt:""}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
                   </div>
                   <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التعديل (إلزامي)", "Reason for change (required)")}<textarea value={subscriptionDraft.reason} onChange={e => setSubscriptionDraft({...subscriptionDraft,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: تجديد 90 يومًا بناءً على اتفاق العميل", "Example: 90-day renewal per customer agreement")} /></label>
                   <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
