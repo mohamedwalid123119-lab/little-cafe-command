@@ -27,6 +27,12 @@ export const Route = createFileRoute("/_authenticated/app/pos")({
 });
 
 type Screen = "operations" | "sale";
+
+type VariantStockRow = {
+  variant_id: string;
+  sellable_units: number | null;
+  out_of_stock: boolean;
+};
 type CashMovementRow = {
   id: string;
   movement_type: "withdrawal" | "deposit";
@@ -146,6 +152,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
   const { data: catalog } = useSuspenseQuery(q.posCatalog(tenantId));
+
   const { data: members = [] } = useQuery({ ...q.members(tenantId), enabled: Boolean(tenantId) });
   // Attribution has to survive a member who never filled in a profile: the role
   // is still the truth about who could have done it, and «مستخدم غير معروف» told
@@ -167,6 +174,33 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
 
   const [branchId, setBranchId] = useState(
     preferredBranch ?? branches.find((b) => b.is_main)?.id ?? branches[0]?.id ?? "",
+  );
+
+  // Sold out comes from stock, not from a switch someone has to remember to flip:
+  // the database says how many of each variant this branch can still make from
+  // its recipe's ingredients. A failed read leaves the till selling, because a
+  // cashier mid-rush must not be stopped by a settings problem.
+  const { data: variantStock = [] } = useQuery({
+    queryKey: ["pos-variant-stock", tenantId, branchId],
+    enabled: Boolean(tenantId && branchId),
+    staleTime: 30_000,
+    queryFn: async (): Promise<VariantStockRow[]> => {
+      const { data, error } = await (supabase as any)
+        .from("v_variant_stock")
+        .select("variant_id, sellable_units, out_of_stock")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId);
+      if (error) {
+        console.warn("variant stock: read failed, the till stays open", error.message);
+        return [];
+      }
+      return (data ?? []) as VariantStockRow[];
+    },
+  });
+
+  const soldOut = useMemo(
+    () => new Set(variantStock.filter((row) => row.out_of_stock).map((row) => row.variant_id)),
+    [variantStock],
   );
   const ticketSettings = useTicketSettings(tenantId, branchId || null);
   const autoPrintReceipt = useAutoPrintReceipt(tenantId, branchId || null);
@@ -475,15 +509,18 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
           id: variant.id,
           name: variant.name && variant.name !== product.name ? `${product.name} - ${variant.name}` : product.name,
           price: Number(variant.selling_price),
+          soldOut: soldOut.has(variant.id),
         }));
     });
-  }, [catalog.products, categoryId, productSearch]);
+  }, [catalog.products, categoryId, productSearch, soldOut]);
 
   const createOrderMutation = useMutation({
     mutationFn: async () => {
       if (!branchId) throw new Error("اختر الفرع أولاً.");
       if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
       if (!cart.length) throw new Error("السلة فارغة.");
+      const soldOutLine = cart.find((line) => soldOut.has(line.variantId));
+      if (soldOutLine) throw new Error(`«${soldOutLine.name}» نفدت كميته. شيله من السلة قبل إرسال الطلب.`);
       if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
       if (orderType === "delivery") {
         if (!deliveryName.trim()) throw new Error("اكتب اسم العميل للتوصيل.");
@@ -1026,6 +1063,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
   const shiftCurrency = (tenant as any)?.currency ?? "EGP";
 
   function addProduct(product: { id: string; name: string; price: number }) {
+    if (soldOut.has(product.id)) {
+      toast.error(`«${product.name}» نفدت كميته ومش هينفع يتباع.`);
+      return;
+    }
     setCart((current) => addToCart(current, {
       variantId: product.id, name: product.name, unitPrice: product.price,
     }));
@@ -1527,11 +1568,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift }: { tena
               <input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} disabled={!categoryId} placeholder={categoryId ? "ابحث داخل القسم..." : "اختر قسمًا أولًا"} className="h-12 w-full rounded-xl border bg-background px-4 disabled:cursor-not-allowed disabled:opacity-50" />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {products.map((product) => (
-                  <button key={product.id} onClick={() => addProduct(product)} className="flex min-h-36 flex-col items-center justify-between rounded-2xl border bg-card p-3 text-center transition hover:border-primary hover:shadow-sm">
+                  <button
+                    key={product.id}
+                    onClick={() => addProduct(product)}
+                    disabled={product.soldOut}
+                    aria-disabled={product.soldOut}
+                    className={`flex min-h-36 flex-col items-center justify-between rounded-2xl border bg-card p-3 text-center transition ${product.soldOut ? "cursor-not-allowed opacity-50" : "hover:border-primary hover:shadow-sm"}`}
+                  >
                     <div className="flex h-16 w-full items-center justify-center rounded-xl bg-muted text-3xl">☕</div>
                     <span className="mt-2 line-clamp-2 text-sm font-bold">{product.name}</span>
                     <span className="mt-2 font-black text-primary">{money(product.price, tenant.currency)}</span>
-                    <span className="mt-1 text-xs text-muted-foreground">+ إضافة</span>
+                    <span className={`mt-1 text-xs ${product.soldOut ? "font-bold text-destructive" : "text-muted-foreground"}`}>
+                      {product.soldOut ? "نفدت الكمية" : "+ إضافة"}
+                    </span>
                   </button>
                 ))}
               </div>
