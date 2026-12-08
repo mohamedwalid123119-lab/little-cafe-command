@@ -290,10 +290,11 @@ function Reports({
     ? data.profit.gross_profit ?? round2(netSales - fifoCogs)
     : null;
   const netProfit = data
-    ? data.profit.net_profit ?? round2((grossProfit ?? 0) - expensesTotal)
+    ? data.profit.net_profit ?? round2(netSales - expensesTotal)
     : null;
   const netAfterWaste = netProfit == null ? null : round2(netProfit - wasteEstimate);
-  const profitIsEstimated = Boolean(data && data.profit.gross_profit == null);
+  const profitIsEstimated = Boolean(data && data.profit.net_profit == null);
+  const marginIsEstimated = Boolean(data && data.profit.gross_profit == null);
 
   const cards: [string, string][] = data
     ? [
@@ -302,14 +303,20 @@ function Reports({
         ...(showCosts
           ? ([
               ["تكلفة الخامات FIFO", money(data.costs.fifo_cogs)],
-              [profitIsEstimated ? "مجمل الربح (تقديري)" : "مجمل الربح", money(grossProfit)],
+              [
+                marginIsEstimated ? "هامش الربح (تقديري)" : "هامش الربح (بعد تكلفة الخامات)",
+                money(grossProfit),
+              ],
               ["إجمالي المصروفات", money(data.expenses.total)],
-              [profitIsEstimated ? "صافي الربح قبل الهالك (تقديري)" : "صافي الربح قبل الهالك", money(netProfit)],
+              [
+                profitIsEstimated ? "الربح قبل الهالك (تقديري)" : "الربح قبل الهالك (المبيعات − المصروفات)",
+                money(netProfit),
+              ],
               ["تكلفة الهالك التقديرية", money(data.costs.waste_cost_estimate)],
               [
                 profitIsEstimated
-                  ? "صافي الربح بعد خصم الهالك (تقديري)"
-                  : "صافي الربح بعد خصم الهالك التقديري",
+                  ? "الربح بعد خصم الهالك (تقديري)"
+                  : "الربح بعد خصم الهالك التقديري",
                 money(netAfterWaste),
               ],
             ] as [string, string][])
@@ -421,9 +428,15 @@ function Reports({
               )}
             </div>
 
-            {showCosts && profitIsEstimated && (
+            {showCosts && (
+              <p className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+                الربح = صافي المبيعات − إجمالي المصروفات. فاتورة الشراء المستلمة بتتحسب مصروف، وتكلفة الخامات معروضة في هامش الربح لوحدها ومش بتتخصم تاني من الربح.
+              </p>
+            )}
+
+            {showCosts && marginIsEstimated && (
               <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
-                الأرباح هنا تقديرية: التكلفة ناقصة لـ{uncostedItems} صنف و{uncoveredOrders} طلب، فالتكلفة المسجلة أقل من الحقيقية والربح المعروض أعلى من الفعلي. سجّل وصفة أو فاتورة شراء للأصناف الناقصة عشان الرقم يبقى دقيق.
+                هامش الربح هنا تقديري: التكلفة ناقصة لـ{uncostedItems} صنف و{uncoveredOrders} طلب، فالتكلفة المسجلة أقل من الحقيقية والهامش المعروض أعلى من الفعلي. الربح نفسه محسوب من المصروفات ومش متأثر بنقص التكلفة. سجّل وصفة أو فاتورة شراء للأصناف الناقصة عشان الرقم يبقى دقيق.
               </p>
             )}
 

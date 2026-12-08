@@ -426,7 +426,7 @@ function estimateProfit(report: ProfitReport | undefined, expenses: number | nul
   const netSales = Number(report.sales?.net_sales ?? 0);
   const fifoCogs = Number(report.costs?.fifo_cogs ?? 0);
   const gross = report.profit?.gross_profit ?? round2(netSales - fifoCogs);
-  const net = report.profit?.net_profit ?? round2(gross - Number(expenses ?? 0));
+  const net = report.profit?.net_profit ?? round2(netSales - Number(expenses ?? 0));
   return {
     gross,
     net,
@@ -460,8 +460,8 @@ function Overview({ data, money, num, isArabic, estimate }: DashboardProps & { e
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Metric title={tr(isArabic, "إجمالي المبيعات", "Total Sales")} value={money(data.current.sales)} hint={`${num(data.current.orders)} ${tr(isArabic, "طلب", "orders")}`} />
         <Metric title={tr(isArabic, "صافي المبيعات", "Net Sales")} value={money(data.current.net_sales)} hint={tr(isArabic, "بعد الضريبة والخصومات", "After tax and discounts")} />
-        <Metric title={tr(isArabic, grossIsEstimated ? "مجمل الربح (تقديري)" : "مجمل الربح", grossIsEstimated ? "Gross Profit (estimated)" : "Gross Profit")} value={money(grossValue)} hint={grossIsEstimated ? estimateHint : tr(isArabic, "بعد تكلفة المنتجات", "After product costs")} />
-        <Metric title={tr(isArabic, netIsEstimated ? "صافي الربح (تقديري)" : "صافي الربح", netIsEstimated ? "Net Profit (estimated)" : "Net Profit")} value={money(netValue)} hint={netIsEstimated ? estimateHint : tr(isArabic, "بعد المصروفات", "After expenses")} />
+        <Metric title={tr(isArabic, grossIsEstimated ? "هامش الربح (تقديري)" : "هامش الربح", grossIsEstimated ? "Gross Margin (estimated)" : "Gross Margin")} value={money(grossValue)} hint={grossIsEstimated ? estimateHint : tr(isArabic, "بعد تكلفة المنتجات، منفصل عن الربح", "After product costs, shown separately from profit")} />
+        <Metric title={tr(isArabic, netIsEstimated ? "صافي الربح (تقديري)" : "صافي الربح", netIsEstimated ? "Net Profit (estimated)" : "Net Profit")} value={money(netValue)} hint={netIsEstimated ? estimateHint : tr(isArabic, "المبيعات − المصروفات", "Sales minus expenses")} />
         <Metric title={tr(isArabic, "المصروفات", "Expenses")} value={money(data.current.expenses)} />
         <Metric title={tr(isArabic, "متوسط الفاتورة", "Average Ticket")} value={money(data.current.avg_ticket)} />
       </div>
