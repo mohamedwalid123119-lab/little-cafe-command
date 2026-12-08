@@ -247,6 +247,15 @@ function Expenses({
     branches[0]?.id ||
     "";
 
+  // A cash expense paid during a shift comes out of that shift's drawer, so the
+  // shift has to know which one it was. Without this the till read high at close
+  // and the cashier looked short for money that was really spent.
+  const openSessionQuery = useQuery({
+    ...(q.openSession(tenantId, branchId) as any),
+    enabled: Boolean(tenantId && branchId),
+  });
+  const openSession = openSessionQuery.data as { id: string } | null | undefined;
+
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -344,7 +353,8 @@ function Expenses({
         throw new Error(t.dateRequired);
       }
 
-      const { error } = await supabase.from("expenses").insert({
+      // The cash-session link is new, so the generated types do not know it yet.
+      const { error } = await (supabase as any).from("expenses").insert({
         tenant_id: tenantId,
         branch_id: branchId,
         category: category.trim(),
@@ -353,6 +363,7 @@ function Expenses({
         payment_method: paymentMethod,
         spent_at: spentAt,
         created_by: userId,
+        cash_session_id: paymentMethod === "cash" ? openSession?.id ?? null : null,
       });
 
       if (error) throw error;
@@ -368,6 +379,9 @@ function Expenses({
 
       await queryClient.invalidateQueries({
         queryKey: ["expenses", tenantId],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ["pos-open-session", tenantId],
       });
     },
 
@@ -523,6 +537,18 @@ function Expenses({
                   <option value="bank_transfer">{t.bankTransfer}</option>
                   <option value="other">{t.other}</option>
                 </select>
+
+                {paymentMethod === "cash" && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {openSession
+                      ? (isArabic
+                        ? "يُخصم من نقدية درج الوردية المفتوحة."
+                        : "Comes out of the open shift's drawer cash.")
+                      : (isArabic
+                        ? "لا توجد وردية مفتوحة الآن، فلن يُخصم من أي درج."
+                        : "No shift is open right now, so no drawer is affected.")}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -696,6 +722,11 @@ function Expenses({
 
                         <td className="p-3">
                           {paymentLabel(item.payment_method)}
+                          {(item as { cash_session_id?: string | null }).cash_session_id && (
+                            <span className="ms-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-normal text-sky-800">
+                              {isArabic ? "من الدرج" : "from drawer"}
+                            </span>
+                          )}
                         </td>
 
                         <td className="p-3 font-semibold text-red-600">
