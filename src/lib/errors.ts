@@ -16,6 +16,7 @@ export function friendlyError(e: unknown): string {
   }
   if (/row-level security/i.test(msg)) return "ليس لديك صلاحية لهذا الإجراء، أو أن اشتراك الكافيه موقوف";
   if (/Invalid login credentials/i.test(msg)) return "البريد الإلكتروني أو كلمة المرور غير صحيحة";
+  if (/user is banned/i.test(msg)) return "حساب هذا الموظف موقوف. كلّم مالك الكافيه لإعادة تفعيله";
   if (/Email not confirmed/i.test(msg)) return "يجب تأكيد البريد الإلكتروني أولاً، راجع صندوق الوارد";
   if (/User already registered/i.test(msg)) return "هذا البريد مسجل بالفعل، سجّل الدخول";
   if (/Password should be/i.test(msg)) return "كلمة المرور ضعيفة، استخدم 8 أحرف على الأقل";

@@ -228,7 +228,7 @@ export const q = {
     queryOptions({
       queryKey: ["members", t],
       queryFn: async () => {
-        const ms = await run(supabase.from("memberships").select("id, user_id, role, modules, branch_id, is_active, created_at").eq("tenant_id", t));
+        const ms = await run(supabase.from("memberships").select("id, user_id, role, modules, branch_id, is_active, created_at, deleted_at").eq("tenant_id", t).is("deleted_at", null));
         const ids = ms.map((m) => m.user_id);
         const profiles = ids.length ? await run(supabase.from("profiles").select("id, full_name, phone").in("id", ids)) : [];
         return ms.map((m) => ({ ...m, profile: profiles.find((p) => p.id === m.user_id) ?? null }));

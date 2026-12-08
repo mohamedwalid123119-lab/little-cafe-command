@@ -1129,6 +1129,7 @@ export type Database = {
         Row: {
           branch_id: string | null
           created_at: string
+          deleted_at: string | null
           id: string
           invited_by: string | null
           is_active: boolean
@@ -1141,6 +1142,7 @@ export type Database = {
         Insert: {
           branch_id?: string | null
           created_at?: string
+          deleted_at?: string | null
           id?: string
           invited_by?: string | null
           is_active?: boolean
@@ -1153,6 +1155,7 @@ export type Database = {
         Update: {
           branch_id?: string | null
           created_at?: string
+          deleted_at?: string | null
           id?: string
           invited_by?: string | null
           is_active?: boolean
