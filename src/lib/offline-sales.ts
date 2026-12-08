@@ -1,0 +1,198 @@
+// Selling with no connection.
+//
+// A sale taken offline is written to the device first and replayed later, in
+// the same order the three server calls happen online: create the draft, send
+// it to the barista, then take the money. Each step is remembered separately so
+// a retry resumes instead of creating a second order.
+
+import { SALES_STORE, deleteRecord, getAllRecords, putRecord } from "./offline-store";
+import type { OrderType, PaymentMethod } from "./pos";
+
+export type OfflineSaleStatus = "waiting" | "drafted" | "sent" | "done" | "refused";
+
+export interface OfflineSaleItem {
+  variantId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  notes?: string | null;
+}
+
+export interface OfflineSale {
+  id: string;
+  createdAt: string;
+  deviceId: string;
+  tenantId: string;
+  branchId: string;
+  sessionId: string | null;
+  orderType: OrderType;
+  tableLabel: string | null;
+  notes: string | null;
+  discount: number;
+  subtotal: number;
+  tax: number;
+  total: number;
+  method: PaymentMethod;
+  items: OfflineSaleItem[];
+  /** The number printed on the paper ticket while the server has not named it yet. */
+  localNumber: string;
+  status: OfflineSaleStatus;
+  serverOrderId: string | null;
+  attempts: number;
+  error: string | null;
+  updatedAt: string;
+}
+
+export type OfflineSaleInput = Omit<
+  OfflineSale,
+  "id" | "createdAt" | "status" | "attempts" | "updatedAt" | "deviceId" | "serverOrderId" | "error"
+>;
+
+const DEVICE_KEY = "cafeos-device-id";
+
+/** A stable name for this till, so a stuck sale can be traced to a device. */
+export function deviceId(): string {
+  try {
+    const existing = window.localStorage.getItem(DEVICE_KEY);
+    if (existing) return existing;
+    const created = newDeviceId();
+    window.localStorage.setItem(DEVICE_KEY, created);
+    return created;
+  } catch {
+    return "unknown-device";
+  }
+}
+
+function newDeviceId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `sale-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** A fetch that never reached the server, as opposed to a rule that refused it. */
+export function isNetworkFailure(error: unknown): boolean {
+  if (!error) return false;
+  const message =
+    error instanceof Error ? error.message : String((error as { message?: string } | null)?.message ?? error);
+  return /failed to fetch|networkerror|load failed|fetch failed|network request failed|err_internet_disconnected|offline/i.test(
+    message,
+  );
+}
+
+export async function queueSale(input: OfflineSaleInput): Promise<OfflineSale> {
+  const now = new Date().toISOString();
+  const sale: OfflineSale = {
+    ...input,
+    id: newId(),
+    createdAt: now,
+    updatedAt: now,
+    deviceId: deviceId(),
+    status: "waiting",
+    serverOrderId: null,
+    attempts: 0,
+    error: null,
+  };
+  await putRecord(SALES_STORE, sale);
+  return sale;
+}
+
+export async function listSales(): Promise<OfflineSale[]> {
+  const rows = await getAllRecords<OfflineSale>(SALES_STORE);
+  return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function pendingSales(): Promise<OfflineSale[]> {
+  return (await listSales()).filter((sale) => sale.status !== "done");
+}
+
+export async function removeSale(id: string): Promise<void> {
+  await deleteRecord(SALES_STORE, id);
+}
+
+async function patchSale(id: string, patch: Partial<OfflineSale>): Promise<void> {
+  const rows = await getAllRecords<OfflineSale>(SALES_STORE);
+  const current = rows.find((row) => row.id === id);
+  if (!current) return;
+  await putRecord(SALES_STORE, { ...current, ...patch, updatedAt: new Date().toISOString() });
+}
+
+type RpcResult = { data: unknown; error: { message: string } | null };
+type RpcClient = { rpc: (name: string, args: Record<string, unknown>) => Promise<RpcResult> };
+
+const ALREADY_SENT = /مرسل|بالفعل|already/i;
+const ALREADY_PAID = /مدفوع أو مغلق|بالفعل|already/i;
+
+export interface DrainResult {
+  sent: number;
+  refused: number;
+  waiting: number;
+}
+
+/**
+ * Replays queued sales oldest first. It stops at the first sale the server
+ * refuses and keeps it, with the reason, instead of pushing past it: a sale the
+ * server will not accept is a fact the cashier has to see, not something to
+ * skip over silently.
+ */
+export async function drainSales(client: RpcClient, onProgress?: () => void): Promise<DrainResult> {
+  const rows = (await listSales()).filter((sale) => sale.status !== "done");
+  let sent = 0;
+  let refused = 0;
+
+  for (const sale of rows) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) break;
+    try {
+      let serverOrderId = sale.serverOrderId;
+
+      if (!serverOrderId) {
+        const { data, error } = await client.rpc("create_draft_order", {
+          _tenant: sale.tenantId,
+          _branch: sale.branchId,
+          _items: sale.items.map((item) => ({
+            variant_id: item.variantId,
+            quantity: item.quantity,
+            ...(item.notes ? { notes: item.notes } : {}),
+          })),
+          _order_type: sale.orderType,
+          _table_label: sale.tableLabel,
+          _discount: sale.discount,
+          _notes: sale.notes,
+        });
+        if (error) throw error;
+        serverOrderId = data as string;
+        await patchSale(sale.id, { serverOrderId, status: "drafted", attempts: sale.attempts + 1 });
+      }
+
+      if (sale.status === "waiting" || sale.status === "drafted") {
+        const { error } = await client.rpc("send_order_to_barista", { _order: serverOrderId });
+        if (error && !ALREADY_SENT.test(error.message)) throw error;
+        await patchSale(sale.id, { status: "sent" });
+      }
+
+      const { error: payError } = await client.rpc("pay_order", {
+        _order: serverOrderId,
+        _payment_method: sale.method,
+      });
+      if (payError && !ALREADY_PAID.test(payError.message)) throw payError;
+
+      await patchSale(sale.id, { status: "done", error: null });
+      sent += 1;
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        await patchSale(sale.id, { error: "لا يوجد اتصال — ستُعاد المحاولة تلقائيًا" });
+        break;
+      }
+      const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
+      await patchSale(sale.id, { status: "refused", error: message });
+      refused += 1;
+    }
+    onProgress?.();
+  }
+
+  const waiting = (await listSales()).filter((sale) => sale.status !== "done").length;
+  return { sent, refused, waiting };
+}
