@@ -348,6 +348,9 @@ function PlatformAdminPage() {
   const [successMessage, setSuccessMessage] = useState("");
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState("20");
+  const [openSupportSession, setOpenSupportSession] = useState<{ id: string; tenantName: string; expiresAt: string } | null>(null);
+  const [endingSupportSession, setEndingSupportSession] = useState(false);
+  const [pendingSupportDestination, setPendingSupportDestination] = useState<"app" | "settings">("app");
   const [archiveReason, setArchiveReason] = useState("");
   const [archiveConfirm, setArchiveConfirm] = useState<boolean | null>(null);
   const [analyticsData, setAnalyticsData] = useState<PlatformAnalytics | null>(null);
@@ -1171,7 +1174,7 @@ function PlatformAdminPage() {
 
   async function startSupportSession(destination: "app" | "settings" = "app") {
     if (!selectedTenant || selectedTenant.is_archived || supportReason.trim().length < 5) return;
-    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    setSaving(true); setErrorMessage(""); setSuccessMessage(""); setPendingSupportDestination(destination);
     const { data, error } = await supabase.rpc("platform_admin_start_support_session", {
       _tenant_id: selectedTenant.id,
       _reason: supportReason.trim(),
@@ -1180,12 +1183,48 @@ function PlatformAdminPage() {
     setSaving(false);
     if (error) {
       setErrorMessage(error.message);
+      // The database refuses a second session while one is still open. Show which cafe
+      // holds it and offer to end it, instead of leaving the admin with a dead end.
+      if (error.message.includes("جلسة الدعم الحالية")) await loadOpenSupportSession();
       return;
     }
+    setOpenSupportSession(null);
     const supportUrl = new URL("/support", IS_CONTROL_APP ? CAFE_APP_ORIGIN : window.location.origin);
     supportUrl.searchParams.set("session", String(data));
     supportUrl.searchParams.set("destination", destination);
     window.location.assign(supportUrl.toString());
+  }
+
+  async function loadOpenSupportSession() {
+    const { data } = await (supabase as unknown as {
+      from: (table: string) => any;
+    })
+      .from("platform_support_sessions")
+      .select("id, expires_at, tenant:tenants(name)")
+      .is("ended_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const row = data as { id: string; expires_at: string; tenant: { name: string } | null } | null;
+    setOpenSupportSession(row ? { id: row.id, tenantName: row.tenant?.name ?? "كافيه", expiresAt: row.expires_at } : null);
+  }
+
+  async function endOpenSupportSessionAndRetry() {
+    if (!openSupportSession) return;
+    setEndingSupportSession(true);
+    const { error } = await supabase.rpc("platform_admin_end_support_session", {
+      _session_id: openSupportSession.id,
+      _reason: "closed_from_control_centre",
+    });
+    setEndingSupportSession(false);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    setOpenSupportSession(null);
+    setErrorMessage("");
+    await startSupportSession(pendingSupportDestination);
   }
 
   async function savePlan() {
@@ -1577,6 +1616,20 @@ function PlatformAdminPage() {
                     <Button onClick={()=>void startSupportSession()} disabled={saving || !!selectedTenant.is_archived || supportReason.trim().length < 5}>{tr("فتح نظام الكافيه", "Open cafe system")}</Button>
                     {isPlatformAdmin && <Button type="button" variant="outline" onClick={()=>void startSupportSession("settings")} disabled={saving || !!selectedTenant.is_archived || supportReason.trim().length < 5}>{tr("إدارة الفروع", "Manage branches")}</Button>}
                   </div>
+                  {openSupportSession && (
+                    <div className="mt-3 rounded-lg border-2 border-destructive/40 bg-destructive/5 p-3 text-sm">
+                      <p className="font-bold">{tr("فيه جلسة دعم مفتوحة على", "An open support session is running on")} {openSupportSession.tenantName}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {tr("باقي", "Left")} {Math.max(1, Math.round((new Date(openSupportSession.expiresAt).getTime() - Date.now()) / 60000))} {tr("دقيقة. اقفلها الأول قبل ما تفتح جلسة جديدة.", "minutes. End it before opening a new one.")}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button size="sm" variant="destructive" disabled={endingSupportSession} onClick={() => void endOpenSupportSessionAndRetry()}>
+                          {endingSupportSession ? tr("جارٍ إنهاء الجلسة...", "Ending the session...") : tr("إنهاء الجلسة وفتح جلسة جديدة", "End it and open the new session")}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setOpenSupportSession(null)}>{tr("إغلاق", "Dismiss")}</Button>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
                 {isPlatformAdmin && (
                 <CardContent className="border-t space-y-4">
