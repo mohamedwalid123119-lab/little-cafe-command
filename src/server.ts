@@ -78,7 +78,7 @@ async function serviceRpc<T = unknown>(env: ReportEnv, fn: string, body: unknown
   const { url, key } = supabaseBase(env);
   const response = await fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: "POST",
-    headers: { "content-type": "application/json", apikey: key, authorization: `Bearer ${key}` },
+    headers: { "content-type": "application/json", apikey: key },
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(`${fn} failed: ${response.status} ${await response.text()}`);
