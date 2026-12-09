@@ -448,6 +448,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     ...q.openSession(tenantId, branchId),
     enabled: Boolean(branchId),
     refetchInterval: 5000,
+    refetchIntervalInBackground: true,
   });
 
   const { data: cashMovements = [] } = useQuery<CashMovementRow[]>({
@@ -473,6 +474,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     // closes. Everything shift-scoped below is filtered through sessionOrders.
     enabled: Boolean(tenantId && branchId),
     refetchInterval: 5000,
+    refetchIntervalInBackground: true,
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("orders")
@@ -514,6 +516,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     queryKey: ["pos-online-orders", tenantId, branchId],
     enabled: Boolean(branchId),
     refetchInterval: 5000,
+    refetchIntervalInBackground: true,
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("orders")
@@ -582,6 +585,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     queryKey: ["pos-unprinted-paid", tenantId, branchId, openSessionId ?? "recent"],
     enabled: Boolean(tenantId && branchId),
     refetchInterval: 20000,
+    refetchIntervalInBackground: true,
     queryFn: async () => {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       let request = (supabase as any)
@@ -664,7 +668,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   async function printSelectedOrder(kind: "receipt" | "barista_ticket" | "customer_bill") {
     if (!selectedOrder) return;
     if (kind === "customer_bill" && (selectedOrder.deleted_at || ["cancelled", "refunded"].includes(selectedOrder.status))) {
-      toast.error("لا يمكن طباعة فاتورة زبون لطلب ملغي أو مرتجع."); return;
+      toast.error("لا يمكن طباعة فاتورة مؤقتة لطلب ملغي أو مرتجع."); return;
     }
     if (kind === "receipt" && selectedOrder.payment_status !== "paid") {
       toast.error("لا يمكن طباعة فاتورة تحصيل قبل إتمام الدفع.");
@@ -1256,6 +1260,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
     onSuccess: async (_data, variables) => {
       setMessage("تم تحصيل الطلب بنجاح.");
+      toast.success("تم تحصيل الطلب بنجاح.");
       setSelectedOrder(null);
       // Never carry the last method into the next collection: a cashier who paid by
       // card once would otherwise collect the next customer's cash as a card.
@@ -1267,7 +1272,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       }
       await refreshData();
     },
-    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إتمام الدفع."),
+    onError: (error) => {
+      const detail = error instanceof Error ? error.message : "تعذر إتمام الدفع.";
+      setMessage(detail);
+      toast.error(detail);
+    },
   });
 
   const payTableMutation = useMutation({
@@ -1282,6 +1291,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
     onSuccess: async ({ count, orderIds, method }) => {
       setMessage("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
+      toast.success("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
       // Do not leave the previous method selected: the next table must be a
       // deliberate choice, not a carry-over.
       setTablePaymentMethod("cash");
@@ -1307,6 +1317,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
   });
 
+  // Closing the invoice also drops the last payment error so a stale error never
+  // greets the next customer, and a payment in flight keeps the invoice open.
+  function closeOrderDetails() {
+    if (payMutation.isPending || splitPayMutation.isPending) return;
+    setSelectedOrder(null);
+    payMutation.reset();
+    splitPayMutation.reset();
+  }
+
   async function saveDeliveryDetails(orderId: string) {
     if (orderType !== "delivery") return;
     const { error } = await (supabase as any).from("order_delivery_details").upsert({
@@ -1329,6 +1348,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       queryClient.invalidateQueries({ queryKey: ["ingredients"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-catalog"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-order-events"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-order-print-counts"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-unprinted-paid"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-order-refunds"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-order-payments"] }),
+      queryClient.invalidateQueries({ queryKey: ["pos-cash-movements"] }),
     ]);
   }
 
@@ -1363,6 +1388,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     setSearch("");
   }
 
+  const activeSessionId: string | null = (session as { id?: string } | null)?.id ?? null;
+
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
     const sourceOrders = tab === "online" ? onlineOrders : orders;
@@ -1391,15 +1418,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         const created = new Date(order.created_at);
         const today = new Date();
         const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-        if (!openUnpaidPending && dateFilter === "today" && created < start) return false;
-        if (!openUnpaidPending && dateFilter === "custom") {
+        // An invoice that belongs to the shift still open stays reachable whatever
+        // the calendar period says: a shift runs past midnight, and hiding its
+        // earlier invoices made collected money look lost.
+        const inOpenShift = Boolean(activeSessionId) && order.cash_session_id === activeSessionId;
+        if (!openUnpaidPending && !inOpenShift && dateFilter === "today" && created < start) return false;
+        if (!openUnpaidPending && dateFilter === "shift" && !inOpenShift) return false;
+        if (!openUnpaidPending && !inOpenShift && dateFilter === "custom") {
           if (filterFrom && created < new Date(`${filterFrom}T00:00:00`)) return false;
           if (filterTo && created > new Date(`${filterTo}T23:59:59`)) return false;
         }
       }
       return true;
     });
-  }, [orders, onlineOrders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo]);
+  }, [orders, onlineOrders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo, activeSessionId]);
 
   const openTableGroups = useMemo(() => {
     if (tab === "online") return [];
@@ -1415,7 +1447,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   );
   const visibleOrders = tab === "online" ? filteredOrders : filteredOrders.filter((order) => !groupedOpenOrderIds.has(order.id));
 
-  const activeSessionId: string | null = (session as { id?: string } | null)?.id ?? null;
   const sessionOrders = useMemo(
     () => (activeSessionId ? orders.filter((order) => order.cash_session_id === activeSessionId) : []),
     [orders, activeSessionId],
@@ -1837,6 +1868,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 الفترة الزمنية
                 <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className="mt-2 h-11 w-full rounded-lg border bg-background px-3">
                   <option value="today">اليوم</option>
+                  <option value="shift">الوردية الحالية</option>
                   <option value="all">كل الفترات</option>
                   <option value="custom">فترة مخصصة</option>
                 </select>
@@ -1952,7 +1984,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
                       </button>
                     </>}
-                    {canPrintCustomerBill && <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
+                    {canPrintCustomerBill && <button type="button" title="فاتورة مؤقتة للطاولة" aria-label="فاتورة مؤقتة للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
                   </div>
                 </section>
               );
@@ -2199,13 +2231,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       )}
 
       {selectedOrder && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" onClick={() => setSelectedOrder(null)}>
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" onClick={closeOrderDetails}>
           <section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-xl font-black">تفاصيل الفاتورة</h3><p className="text-sm text-muted-foreground">رقم #{selectedOrder.order_number ?? selectedOrder.id.slice(0, 8)}</p></div>
               <div className="flex items-center gap-2">
                 {canPrintCustomerBill && !selectedOrder.deleted_at && !["cancelled", "refunded"].includes(selectedOrder.status) && (
-                  <button type="button" title="فاتورة زبون" aria-label="فاتورة زبون" onClick={() => void printSelectedOrder("customer_bill")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
+                  <button type="button" title="فاتورة مؤقتة" aria-label="فاتورة مؤقتة" onClick={() => void printSelectedOrder("customer_bill")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
                     <Receipt className="size-5" />{printCounts.customer_bill > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.customer_bill}</span>}
                   </button>
                 )}
@@ -2214,7 +2246,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     <ChefHat className="size-5" />{printCounts.barista_ticket > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.barista_ticket}</span>}
                   </button>
                 )}
-                <button onClick={() => setSelectedOrder(null)} className="rounded-lg border px-3 py-2">إغلاق</button>
+                <button onClick={closeOrderDetails} disabled={payMutation.isPending || splitPayMutation.isPending} className="rounded-lg border px-3 py-2 disabled:opacity-40">إغلاق</button>
               </div>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
@@ -2340,7 +2372,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         <time className="text-xs text-muted-foreground">{dateLabel(event.created_at)} · {time(event.created_at)}</time>
                       </div>
                       {event.event_type === "order_print_requested" && (
-                        <p className="mt-1 text-xs text-muted-foreground">نوع المستند: {event.details.print_kind === "receipt" ? "فاتورة مبيعات" : event.details.print_kind === "customer_bill" ? "فاتورة زبون" : "تذكرة تحضير"}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">نوع المستند: {event.details.print_kind === "receipt" ? "فاتورة مبيعات" : event.details.print_kind === "customer_bill" ? "فاتورة مؤقتة" : "تذكرة تحضير"}</p>
                       )}
                       {event.event_type === "barista_preparation_status_changed" && (
                         <p className="mt-1 text-xs text-muted-foreground">الحالة: {event.details.to === "ready" ? "جاهز للتحصيل" : "قيد التحضير"}</p>
@@ -2420,6 +2452,16 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     {splitPayMutation.isPending ? "جارٍ التحصيل..." : "تحصيل بالتقسيم"}
                   </button>
                 </div>
+                {payMutation.isError && (
+                  <p
+                    role="alert"
+                    className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-800 dark:bg-red-950 dark:text-red-200"
+                  >
+                    {payMutation.error instanceof Error
+                      ? payMutation.error.message
+                      : "تعذر إتمام الدفع."}
+                  </p>
+                )}
                 <button disabled={payMutation.isPending} onClick={() => payMutation.mutate({ orderId: selectedOrder.id, method: paymentMethod })} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">{payMutation.isPending ? "جارٍ التحصيل..." : selectedOrder.order_type === "delivery" ? "تحصيل طلب التوصيل" : selectedOrder.order_type === "takeaway" ? "تحصيل طلب التيك أواي" : "تحصيل الطلب"}</button>
               </div>
             )}
