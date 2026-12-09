@@ -1889,23 +1889,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   </div>
                   <div className="mt-3 space-y-2 border-t pt-3">
                     {groupOrders.map((order) => (
-                      <div key={order.id} className="flex items-stretch gap-2">
-                        <button onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
-                          <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
-                          <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
-                          <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
-                        </button>
-                        {order.payment_status === "paid" && (
-                          <button
-                            type="button"
-                            disabled={completePaidMutation.isPending}
-                            onClick={() => completePaidMutation.mutate(order.id)}
-                            className="shrink-0 self-center rounded-lg border border-sky-600 px-3 py-2 text-xs font-bold text-sky-700 disabled:opacity-50 dark:text-sky-300"
-                          >
-                            تم التسليم
-                          </button>
-                        )}
-                      </div>
+                      <button key={order.id} onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
+                        <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
+                        <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
+                        <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
+                      </button>
                     ))}
                   </div>
                   <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
@@ -1993,7 +1981,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 )}
               </article>
             ) : (
-              <button key={order.id} onClick={() => setSelectedOrder(order)} className="block w-full rounded-2xl border bg-card p-4 text-right transition hover:border-primary hover:shadow-sm">
+              <div key={order.id} className="flex items-stretch gap-2">
+              <button onClick={() => setSelectedOrder(order)} className="block w-full rounded-2xl border bg-card p-4 text-right transition hover:border-primary hover:shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h4 className="font-black">فاتورة #{order.order_number ?? order.id.slice(0, 8)}</h4>
@@ -2020,6 +2009,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </div>
                 <p className="mt-2 text-xs font-semibold text-primary">عرض تفاصيل الفاتورة ←</p>
               </button>
+              {order.payment_status === "paid" && order.status === "pending" && (
+                <button
+                  type="button"
+                  disabled={completePaidMutation.isPending}
+                  onClick={() => completePaidMutation.mutate(order.id)}
+                  className="shrink-0 self-center rounded-xl border border-sky-600 px-3 py-2 text-xs font-bold text-sky-700 disabled:opacity-50 dark:text-sky-300"
+                >
+                  تم التسليم
+                </button>
+              )}
+              </div>
             ))}
           </div>
 
