@@ -286,12 +286,12 @@ function prepDocumentHtml(params: {
   .info .c span { font-size: ${px(8)}; color: #333; white-space: nowrap; }
   .info .c b { font-size: ${px(10)}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   table.items { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  table.items th, table.items td { border-inline-start: 0.35mm solid #111; padding: 0.6mm 1.2mm; vertical-align: middle; }
+  table.items th, table.items td { border-inline-start: 0.35mm solid #111; padding: 0.4mm 1.2mm; vertical-align: middle; }
   table.items th:first-child, table.items td:first-child { border-inline-start: 0; }
-  table.items th { font-size: ${px(8)}; font-weight: 700; height: 4.6mm; text-align: center; border-bottom: 0.35mm solid #111; }
+  table.items th { font-size: ${px(8)}; font-weight: 700; height: 4.6mm; text-align: center; border-bottom: 0.55mm solid #111; }
   table.items th.iname, table.items td.iname { text-align: start; }
   table.items tr { height: 4.6mm; }
-  table.items tr + tr td { border-top: 0.35mm solid #111; }
+  table.items tr + tr td { border-top: 0.55mm solid #111; }
   table.items td.iname { overflow: hidden; }
   table.items td.iname b { font-size: ${px(13)}; font-weight: 800; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   table.items td.iname .note { display: block; font-size: ${px(8)}; color: #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -565,8 +565,9 @@ function moneyDocumentHtml(params: {
   table.items { width: 100%; border-collapse: collapse; table-layout: fixed; border-bottom: 0.35mm solid #111; }
   table.items th, table.items td { border-inline-start: 0.35mm solid #111; padding: 0 1.2mm; vertical-align: middle; }
   table.items th:first-child, table.items td:first-child { border-inline-start: 0; }
-  table.items th { font-size: ${px(8)}; font-weight: 700; height: 4.6mm; text-align: center; }
+  table.items th { font-size: ${px(8)}; font-weight: 700; height: 4.6mm; text-align: center; border-bottom: 0.55mm solid #111; }
   table.items tr { height: 4.6mm; }
+  table.items tbody tr + tr td { border-top: 0.55mm solid #111; }
   table.items td { font-size: ${px(10)}; }
   table.items td.num { text-align: center; white-space: nowrap; }
   table.items th.iname, table.items td.iname { text-align: start; }
