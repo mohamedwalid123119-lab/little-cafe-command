@@ -515,8 +515,8 @@ export function TicketPrintSettings({
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           {tr(
-            "المعاينة على الشاشة فقط؛ تذكرة التحضير تطبع بعرض 80 مم والفاتورة بعرض 120 مم.",
-            "The preview is on screen only; the prep ticket prints at 80mm and the receipt at 120mm.",
+            "المعاينة على الشاشة فقط؛ الورق بيطبع بعرض 80 مم.",
+            "The preview is on screen only; both slips print at 80mm.",
           )}
         </p>
       </div>

@@ -173,62 +173,160 @@ export function buildCafePrintHtml({
     });
   }
 
+  const metaLine = headerLines
+    .map((line) => escapePrintHtml(line))
+    .join(`<span class="dot"> · </span>`);
+  return prepDocumentHtml({
+    isArabic,
+    px,
+    heading: tr(
+      isShishaTicket ? "تذكرة تحضير الشيشة" : "تذكرة تحضير للباريستا",
+      isShishaTicket ? "Shisha preparation ticket" : "Barista preparation ticket",
+    ),
+    documentTitle: tr(
+      isShishaTicket ? "تذكرة شيشة" : "تذكرة تحضير",
+      isShishaTicket ? "Shisha ticket" : "Preparation ticket",
+    ),
+    headerName,
+    metaLine,
+    logo: (settings?.logo_data_url ?? "").trim(),
+    order,
+    orderType,
+    currency,
+    showPrices: showPrices === true,
+    showNotes: showNotes !== false,
+    footerText,
+    tr,
+  });
+}
+
+
+/**
+ * The preparation ticket: the same boxed family as the customer document, but
+ * built to be read across a counter. One line per item, its comment underneath,
+ * and a quantity column big enough to read at a glance.
+ */
+function prepDocumentHtml(params: {
+  isArabic: boolean;
+  px: (base: number) => string;
+  heading: string;
+  documentTitle: string;
+  headerName: string;
+  metaLine: string;
+  logo: string;
+  order: CafePrintOrder;
+  orderType: string;
+  currency: string;
+  showPrices: boolean;
+  showNotes: boolean;
+  footerText: string;
+  tr: (ar: string, en: string) => string;
+}): string {
+  const { isArabic, px, order, tr } = params;
+  const amount = (value: number) => Number(value || 0).toFixed(2);
+  const pad2 = (value: number) => String(value).padStart(2, "0");
+  const created = new Date(order.createdAt);
+  const valid = !Number.isNaN(created.getTime());
+  const dateText = valid
+    ? `${pad2(created.getDate())}/${pad2(created.getMonth() + 1)}/${created.getFullYear()}`
+    : "";
+  const hour24 = created.getHours();
+  const timeText = valid
+    ? `${hour24 % 12 === 0 ? 12 : hour24 % 12}:${pad2(created.getMinutes())} ${hour24 < 12 ? tr("ص", "AM") : tr("م", "PM")}`
+    : "";
+
+  const rows = order.items
+    .map((item) => {
+      const comment = params.showNotes && item.notes ? item.notes.trim() : "";
+      return `
+    <tr>
+      <td class="iname"><b>${escapePrintHtml(item.name)}</b>${comment ? `<span class="note">${escapePrintHtml(comment)}</span>` : ""}</td>
+      <td class="qty">${escapePrintHtml(item.quantity)}</td>${params.showPrices ? `<td class="num">${amount(item.lineTotal)}</td>` : ""}
+    </tr>`;
+    })
+    .join("");
+
+  const infoCells = [`<div class="c"><span>${tr("النوع", "Type")}</span><b>${escapePrintHtml(params.orderType)}</b></div>`];
+  if (order.tableLabel) {
+    infoCells.push(`<div class="c"><span>${tr("طاولة", "Table")}</span><b>${escapePrintHtml(order.tableLabel)}</b></div>`);
+  }
+  // The date gets its own row: three cells of Arabic labels plus a full date and
+  // time do not fit across 74mm without squeezing something unreadable.
+  const dateRow = `<div class="info"><div class="c"><span>${tr("التاريخ والوقت", "Date and time")}</span><b dir="ltr">${escapePrintHtml(`${dateText} · ${timeText}`)}</b></div></div>`;
+
+  const notes = params.showNotes && order.notes && order.notes.trim()
+    ? `<div class="notes"><b>${tr("ملاحظات الطلب:", "Order notes:")}</b> ${escapePrintHtml(order.notes)}</div>`
+    : "";
+
   return `<!doctype html>
 <html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${tr(isReceipt ? "فاتورة" : isCustomerBill ? "فاتورة مؤقتة" : isShishaTicket ? "تذكرة شيشة" : "تذكرة تحضير", isReceipt ? "Receipt" : isCustomerBill ? "Temporary bill" : isShishaTicket ? "Shisha ticket" : "Preparation ticket")} #${escapePrintHtml(order.orderNumber)}</title>
+<title>${escapePrintHtml(params.documentTitle)} #${escapePrintHtml(order.orderNumber)}</title>
 <style>
   @page { size: 80mm auto; margin: 3mm; }
   * { box-sizing: border-box; }
-  body { width: 74mm; margin: 0 auto; color: #111; background: #fff; font: ${px(12)}/1.55 Arial, sans-serif; }
-  .brand-lockup { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 8px; direction: ltr; color: #111; }
-  .brand-symbol { display: inline-flex; width: 25px; height: 25px; align-items: center; justify-content: center; border: 1.5px solid #a7833e; border-radius: 7px; color: #a7833e; font: 700 16px/1 Arial, sans-serif; }
-  .brand-name { font: 800 13px/1 Arial, sans-serif; letter-spacing: 1.8px; }
-  header { text-align: center; border-bottom: 1px dashed #333; padding: 0 0 10px; margin-bottom: 10px; }
-  h1 { font-size: ${px(19)}; margin: 0 0 4px; }
-  h2 { font-size: ${px(15)}; margin: 8px 0; }
-  p { margin: 3px 0; }
-  .header-line { margin: 1px 0; font-size: ${px(11)}; }
-  .meta { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed #aaa; padding: 5px 0; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th, td { padding: 6px 2px; border-bottom: 1px dashed #bbb; text-align: ${isArabic ? "right" : "left"}; vertical-align: top; }
-  th { font-size: ${px(10)}; }
-  .qty, .amount { white-space: nowrap; text-align: ${isArabic ? "left" : "right"}; }
-  .note { display: block; color: #444; font-size: ${px(10)}; white-space: pre-wrap; }
-  .totals { border-top: 1px dashed #333; margin-top: 10px; padding-top: 8px; }
-  .totals div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
-  .grand { border-top: 1px solid #111; margin-top: 5px; padding-top: 8px !important; font-size: ${px(16)}; }
-  .order-notes { border: 1px dashed #777; padding: 7px; margin-top: 10px; white-space: pre-wrap; }
-  .prep td { font-size: ${px(15)}; padding: 8px 2px; }
-  .prep td strong { font-size: ${px(17)}; }
-  footer { border-top: 1px dashed #333; margin-top: 12px; padding-top: 8px; text-align: center; font-size: ${px(10)}; white-space: pre-wrap; }
-  @media screen { body { margin: 12px auto; padding: 8px; box-shadow: 0 0 12px #999; } }
+  html, body { margin: 0; padding: 0; }
+  body { width: 74mm; margin: 0 auto; color: #111; background: #fff; font: ${px(10)}/1.22 Arial, "Segoe UI", sans-serif; }
+  .doc { border: 0.4mm solid #111; }
+  .topbar { height: 1.2mm; background: #111; }
+  .hero { display: flex; align-items: center; justify-content: center; gap: 2mm; padding: 2.2mm 1.6mm 0.8mm; }
+  .hero .name { font-size: ${px(18)}; font-weight: 800; line-height: 1.1; text-align: center; }
+  .hero .logo { width: 10mm; height: 10mm; object-fit: contain; border: 0.35mm solid #111; background: #fff; padding: 0.4mm; flex: 0 0 auto; }
+  .meta { text-align: center; font-size: ${px(8)}; padding: 0.4mm 1.6mm 1.8mm; border-bottom: 0.7mm solid #111; }
+  .meta .dot { color: #666; }
+  .banner { display: flex; align-items: stretch; border-bottom: 0.35mm solid #111; }
+  .banner .title { flex: 1 1 auto; text-align: center; font-size: ${px(11)}; font-weight: 800; padding: 1.3mm 1.4mm; }
+  .banner .num { flex: 0 0 24mm; display: flex; align-items: baseline; justify-content: space-between; gap: 1mm; padding: 1.3mm 1.4mm; border-inline-start: 0.35mm solid #111; font-size: ${px(9)}; }
+  .banner .num b { font-size: ${px(11)}; }
+  .info { display: flex; border-bottom: 0.35mm solid #111; }
+  .info .c { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 1.2mm; padding: 1.1mm 1.4mm; border-inline-start: 0.35mm solid #111; }
+  .info .c:first-child { border-inline-start: 0; }
+  .info .c span { font-size: ${px(8)}; color: #333; white-space: nowrap; }
+  .info .c b { font-size: ${px(10)}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.items { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.items th, table.items td { border-inline-start: 0.35mm solid #111; padding: 0.6mm 1.2mm; vertical-align: middle; }
+  table.items th:first-child, table.items td:first-child { border-inline-start: 0; }
+  table.items th { font-size: ${px(8)}; font-weight: 700; height: 4.6mm; text-align: center; border-bottom: 0.35mm solid #111; }
+  table.items th.iname, table.items td.iname { text-align: start; }
+  table.items tr { height: 4.6mm; }
+  table.items tr + tr td { border-top: 0.35mm solid #111; }
+  table.items td.iname { overflow: hidden; }
+  table.items td.iname b { font-size: ${px(13)}; font-weight: 800; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.items td.iname .note { display: block; font-size: ${px(8)}; color: #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.items td.qty { width: 20%; text-align: center; font-size: ${px(15)}; font-weight: 800; white-space: nowrap; }
+  table.items td.num { width: 20%; text-align: center; font-size: ${px(10)}; white-space: nowrap; }
+  .notes { border-top: 0.35mm solid #111; padding: 1.1mm 1.4mm; font-size: ${px(9)}; }
+  .footer { border-top: 0.35mm solid #111; margin-top: 1mm; text-align: center; font-size: ${px(10)}; font-weight: 700; padding: 1.5mm 1.4mm; }
+  @media screen { body { margin: 10px auto; padding: 4px; box-shadow: 0 0 10px #999; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>${escapePrintHtml(headerName)}</h1>
-  ${headerLines.map((line) => `<p class="header-line">${escapePrintHtml(line)}</p>`).join("\n  ")}
-  <h2>${tr(isReceipt ? "فاتورة مبيعات" : isCustomerBill ? "فاتورة مؤقتة" : isShishaTicket ? "تذكرة تحضير الشيشة" : "تذكرة تحضير للباريستا", isReceipt ? "Sales receipt" : isCustomerBill ? "Temporary bill" : isShishaTicket ? "Shisha preparation ticket" : "Barista preparation ticket")}</h2>
-  <p>${tr("رقم الطلب", "Order number")}: #${escapePrintHtml(order.orderNumber)}</p>
-</header>
-<div class="meta"><span>${tr("نوع الطلب", "Order type")}</span><b>${escapePrintHtml(orderType)}</b></div>
-${order.tableLabel ? `<div class="meta"><span>${tr("ترابيزة", "Table")}</span><b>${escapePrintHtml(order.tableLabel)}</b></div>` : ""}
-<div class="meta"><span>${tr("التاريخ", "Date")}</span><b>${escapePrintHtml(createdAt)}</b></div>
-<table class="${isReceipt || isCustomerBill ? "" : "prep"}">
-  <thead><tr><th>${tr("الصنف", "Item")}</th><th class="qty">${tr("الكمية", "Qty")}</th>${showPrices ? `<th class="amount">${tr("الإجمالي", "Total")}</th>` : ""}</tr></thead>
-  <tbody>${items}</tbody>
-</table>
-${showNotes && order.notes ? `<div class="order-notes"><b>${tr("ملاحظات الطلب:", "Order notes:")}</b><br>${escapePrintHtml(order.notes)}</div>` : ""}
-${totals}
-${footerText ? `<footer>${escapePrintHtml(footerText)}</footer>` : ""}
-<script>window.addEventListener("load", () => { document.documentElement.dataset.ready = "true"; });</script>
+<div class="doc">
+  <div class="topbar"></div>
+  <div class="hero">
+    ${params.logo ? `<img class="logo" src="${escapePrintHtml(params.logo)}" alt="">` : ""}
+    <div class="name">${escapePrintHtml(params.headerName)}</div>
+  </div>
+  ${params.metaLine ? `<div class="meta">${params.metaLine}</div>` : `<div class="meta" style="border-bottom:0.7mm solid #111">&nbsp;</div>`}
+  <div class="banner">
+    <div class="title">${escapePrintHtml(params.heading)}</div>
+    <div class="num"><span>${tr("رقم الطلب", "Order")}</span><b>#${escapePrintHtml(order.orderNumber)}</b></div>
+  </div>
+  <div class="info">${infoCells.join("")}</div>
+  ${dateRow}
+  <table class="items">
+    <colgroup><col style="width:${params.showPrices ? 60 : 80}%"><col style="width:20%">${params.showPrices ? `<col style="width:20%">` : ""}</colgroup>
+    <thead><tr><th class="iname">${tr("الصنف", "Item")}</th><th>${tr("الكمية", "Qty")}</th>${params.showPrices ? `<th>${tr("السعر", "Price")}</th>` : ""}</tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  ${notes}
+  ${params.footerText ? `<div class="footer">${escapePrintHtml(params.footerText)}</div>` : ""}
+</div>
 </body>
 </html>`;
 }
-
 
 export function buildTableCustomerBillHtml({ cafeName, currency, language, settings, tableLabel, tickets }: {
   cafeName: string; currency: string; language?: "ar" | "en"; settings?: CafePrintSettings | null;
