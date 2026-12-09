@@ -9,7 +9,7 @@ do $test$
 declare
   v_tenant uuid := gen_random_uuid(); v_branch uuid := gen_random_uuid();
   v_cashier uuid := gen_random_uuid(); v_captain uuid := gen_random_uuid();
-  v_unpaid uuid := gen_random_uuid(); v_cancelled uuid := gen_random_uuid();
+  v_unpaid uuid := gen_random_uuid(); v_paid_sent uuid := gen_random_uuid(); v_cancelled uuid := gen_random_uuid();
   v_count integer; v_error text; v_kind text;
 begin
   insert into auth.users(id,email) values(v_cashier,'cashier-bill@example.test'),(v_captain,'captain-bill@example.test');
@@ -19,10 +19,16 @@ begin
     (v_tenant,v_cashier,'cashier',v_branch,true),(v_tenant,v_captain,'captain',v_branch,true);
   insert into public.orders(id,tenant_id,branch_id,order_type,status,payment_status,total,order_number) values
     (v_unpaid,v_tenant,v_branch,'dine_in','pending','unpaid',50,9701),
+    (v_paid_sent,v_tenant,v_branch,'dine_in','pending','paid',50,9703),
     (v_cancelled,v_tenant,v_branch,'dine_in','cancelled','unpaid',50,9702);
+  update public.orders set barista_status='sent' where id=v_paid_sent;
   perform set_config('request.jwt.claim.sub',v_cashier::text,true);
   v_count:=public.record_order_print(v_unpaid,'customer_bill');
   if v_count<>1 then raise exception 'Expected customer_bill count 1, got %',v_count; end if;
+  v_count:=public.record_order_print(v_paid_sent,'receipt');
+  if v_count<>1 then raise exception 'Expected paid pending receipt count 1, got %',v_count; end if;
+  v_count:=public.record_order_print(v_paid_sent,'barista_ticket');
+  if v_count<>1 then raise exception 'Expected paid sent barista_ticket count 1, got %',v_count; end if;
   begin
     perform public.record_order_print(v_unpaid,'receipt');
     raise exception 'TEST_EXPECTED_UNPAID_RECEIPT_REJECTION';
