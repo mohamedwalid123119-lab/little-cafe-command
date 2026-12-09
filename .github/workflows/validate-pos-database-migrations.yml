@@ -249,3 +249,17 @@ jobs:
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/tests/pos_payment_independent_assertions.sql
+
+      - name: Apply customer bill print authorization migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261209220000_customer_bill_print.sql
+
+      - name: Assert customer bill print authorization
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/customer_bill_print_assertions.sql
