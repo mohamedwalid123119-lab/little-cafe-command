@@ -8,6 +8,7 @@ on:
       - work/finish-production-readiness
       - work/security-hardening-complete
       - work/final-rls-performance-cleanup
+      - feat/customer-bill-captain-pos
   pull_request:
     branches:
       - main
