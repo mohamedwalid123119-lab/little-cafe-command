@@ -32,13 +32,13 @@ begin
          and public.has_module(v_tenant,'pos')
          and (m.role::text='owner' or m.branch_id is null or m.branch_id=v_branch)
      ) then raise exception 'ليس لديك صلاحية طباعة مستندات هذا الطلب'; end if;
-  if _print_kind='receipt' and (v_status<>'completed' or v_payment_status<>'paid') then
+  if _print_kind='receipt' and (v_payment_status<>'paid' or v_status in ('cancelled','refunded')) then
     raise exception 'لا يمكن طباعة فاتورة تحصيل قبل إتمام الدفع';
   end if;
   if _print_kind='customer_bill' and v_status in ('cancelled','refunded') then
     raise exception 'لا يمكن طباعة فاتورة زبون لطلب ملغي أو مرتجع';
   end if;
-  if _print_kind='barista_ticket' and (v_status<>'pending' or v_payment_status<>'unpaid' or v_barista_status not in ('sent','accepted')) then
+  if _print_kind='barista_ticket' and (v_status<>'pending' or v_barista_status not in ('sent','accepted')) then
     raise exception 'تذكرة التحضير متاحة للطلبات المرسلة للباريستا فقط';
   end if;
   insert into public.order_events(tenant_id,branch_id,order_id,actor_id,event_type,details)
