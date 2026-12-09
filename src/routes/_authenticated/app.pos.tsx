@@ -1512,7 +1512,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </div>
       </header>
 
-      {(!online || pendingSales.length > 0) && (
+      {canCollect && (!online || pendingSales.length > 0) && (
         <section
           className={`rounded-xl border-2 p-3 ${pendingSales.length > 0 ? "border-amber-600 bg-amber-50 dark:bg-amber-950/40" : "border-slate-400 bg-slate-50 dark:bg-slate-900/40"}`}
         >
