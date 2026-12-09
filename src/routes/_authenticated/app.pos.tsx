@@ -1952,7 +1952,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                       className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
                       {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
                     </button>
-                    {canCollect ? null : <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
+                    {canCollect && <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
                   </div>
                 </section>
               );
@@ -2135,7 +2135,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
               </div>
 
-              {!online && !editingOrderId ? (
+              {canCollect && !online && !editingOrderId ? (
                 <button type="button" disabled={!session?.id || !cart.length} onClick={() => void checkoutOffline()} className="w-full rounded-xl bg-amber-700 py-3 font-bold text-white disabled:opacity-40">
                   تحصيل أوفلاين وحفظ على الجهاز
                 </button>
@@ -2209,11 +2209,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     <Receipt className="size-5" />{printCounts.customer_bill > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.customer_bill}</span>}
                   </button>
                 )}
-                {canCollect && selectedOrder.payment_status === "paid" && (
-                  <button type="button" title="فاتورة مبيعات" aria-label="فاتورة مبيعات" onClick={() => void printSelectedOrder("receipt")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
-                    <Printer className="size-5" />{printCounts.receipt > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.receipt}</span>}
-                  </button>
-                )}
                 {canCollect && !selectedOrder.deleted_at && selectedOrder.status === "pending" && ["sent", "accepted"].includes(selectedOrder.barista_status ?? "") && (
                   <button type="button" title="تذكرة تحضير" aria-label="تذكرة تحضير" onClick={() => void printSelectedOrder("barista_ticket")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
                     <ChefHat className="size-5" />{printCounts.barista_ticket > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.barista_ticket}</span>}
@@ -2280,7 +2275,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </div>
               </div>
             )}
-            {(selectedOrder.payment_status === "paid" || orderRefundedTotal > 0) && (
+            {canCollect && (selectedOrder.payment_status === "paid" || orderRefundedTotal > 0) && (
               <div className="mt-4 rounded-xl border border-rose-500/30 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-rose-700 dark:text-rose-300">مرتجع</h4>
@@ -2370,7 +2365,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               )}
             </div>
 
-            {selectedOrder.deleted_at ? (
+            {canCollect && (selectedOrder.deleted_at ? (
               <div className="mt-4 space-y-2 border-t pt-4">
                 {selectedOrder.status === "cancelled" && selectedOrder.payment_status === "paid" && (
                   <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
@@ -2395,6 +2390,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   {deleteOrderMutation.isPending ? "جارٍ نقل الطلب..." : "نقل إلى المحذوفات"}
                 </button>
               </div>
+            )}
             )}
 
             {!selectedOrder.deleted_at
