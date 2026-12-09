@@ -25,6 +25,12 @@ export type TicketSettingsRow = {
   header_phone: string;
   header_address: string;
   footer_text: string;
+  /** Inline image (data URL) of the cafe logo; empty prints no logo. */
+  logo_data_url: string;
+  /** URL encoded in the receipt QR code; empty prints no QR block. */
+  qr_target_url: string;
+  /** Instagram handle printed under the name; empty prints nothing. */
+  instagram_handle: string;
 };
 
 export type TicketSettingsValues = Omit<
@@ -50,10 +56,16 @@ export const DEFAULT_TICKET_SETTINGS: TicketSettingsValues = {
   header_phone: "",
   header_address: "",
   footer_text: DEFAULT_TICKET_FOOTER,
+  logo_data_url: "",
+  qr_target_url: "",
+  instagram_handle: "",
 };
 
-const SETTINGS_COLUMNS =
+const SETTINGS_COLUMNS_BASE =
   "id, tenant_id, branch_id, show_notes, show_prices, font_size, header_name, header_branch, header_phone, header_address, footer_text";
+// Receipt identity lives in its own columns so a database that has not received
+// the receipt-identity migration yet still reads the rest of the settings.
+const SETTINGS_COLUMNS = SETTINGS_COLUMNS_BASE + ", logo_data_url, qr_target_url, instagram_handle";
 
 export function resolveTicketSettings(
   rows: TicketSettingsRow[],
@@ -76,6 +88,9 @@ export function resolveTicketSettings(
     header_phone: row.header_phone ?? "",
     header_address: row.header_address ?? "",
     footer_text: row.footer_text ?? DEFAULT_TICKET_SETTINGS.footer_text,
+    logo_data_url: row.logo_data_url ?? "",
+    qr_target_url: row.qr_target_url ?? "",
+    instagram_handle: row.instagram_handle ?? "",
     id: row.id,
     branch_id: row.branch_id,
     inherited: !branchRow,
@@ -98,8 +113,17 @@ export function ticketSettingsQuery(tenantId: string) {
           .select(SETTINGS_COLUMNS)
           .eq("tenant_id", tenantId);
         if (error) {
-          console.warn("ticket settings: read failed, using defaults", error.message);
-          return [] as TicketSettingsRow[];
+          // A database without the receipt-identity columns still has to print:
+          // read the original columns and let identity fall back to empty.
+          const fallback = await (supabase as any)
+            .from("ticket_settings")
+            .select(SETTINGS_COLUMNS_BASE)
+            .eq("tenant_id", tenantId);
+          if (fallback.error) {
+            console.warn("ticket settings: read failed, using defaults", error.message);
+            return [] as TicketSettingsRow[];
+          }
+          return (fallback.data ?? []) as TicketSettingsRow[];
         }
         return (data ?? []) as TicketSettingsRow[];
       } catch (error) {
@@ -122,6 +146,25 @@ export function useTicketSettings(
   return resolveTicketSettings(useTicketSettingsRows(tenantId), branchId);
 }
 
+const IDENTITY_COLUMNS = ["logo_data_url", "qr_target_url", "instagram_handle"] as const;
+
+/**
+ * The receipt-identity columns arrive with a migration the owner approves. Until
+ * it is applied the rest of the settings still save, and the identity fields say
+ * plainly that they are waiting on that database change.
+ */
+export class ReceiptIdentityNeedsMigrationError extends Error {
+  constructor() {
+    super("receipt identity columns are not in the database yet");
+    this.name = "ReceiptIdentityNeedsMigrationError";
+  }
+}
+
+function missingIdentityColumn(error: { message?: string; details?: string } | null): boolean {
+  const text = `${error?.message ?? ""} ${error?.details ?? ""}`;
+  return IDENTITY_COLUMNS.some((column) => text.includes(column));
+}
+
 export async function saveTicketSettings({
   tenantId,
   branchId,
@@ -133,7 +176,7 @@ export async function saveTicketSettings({
   existingId: string | null;
   values: TicketSettingsValues;
 }): Promise<void> {
-  const payload = {
+  const base = {
     show_notes: values.show_notes,
     show_prices: values.show_prices,
     font_size: values.font_size,
@@ -143,18 +186,35 @@ export async function saveTicketSettings({
     header_address: values.header_address.trim(),
     footer_text: values.footer_text,
   };
-  if (existingId) {
-    const { error } = await (supabase as any)
+  const identity = {
+    logo_data_url: values.logo_data_url.trim(),
+    qr_target_url: values.qr_target_url.trim(),
+    instagram_handle: values.instagram_handle.trim(),
+  };
+
+  const write = async (withIdentity: boolean) => {
+    const body = withIdentity ? { ...base, ...identity } : base;
+    if (existingId) {
+      return await (supabase as any)
+        .from("ticket_settings")
+        .update({ ...body, updated_at: new Date().toISOString() })
+        .eq("id", existingId);
+    }
+    return await (supabase as any)
       .from("ticket_settings")
-      .update({ ...payload, updated_at: new Date().toISOString() })
-      .eq("id", existingId);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await (supabase as any)
-    .from("ticket_settings")
-    .insert({ ...payload, tenant_id: tenantId, branch_id: branchId });
-  if (error) throw error;
+      .insert({ ...body, tenant_id: tenantId, branch_id: branchId });
+  };
+
+  // A cafe that filled none of the identity fields saves the settings it always
+  // had, so a database that has not received the receipt-identity migration yet
+  // keeps working for everything except those fields.
+  const wantsIdentity = IDENTITY_COLUMNS.some((column) => identity[column]);
+  const first = await write(wantsIdentity);
+  if (!first.error) return;
+  if (!wantsIdentity || !missingIdentityColumn(first.error)) throw first.error;
+  const retry = await write(false);
+  if (retry.error) throw retry.error;
+  throw new ReceiptIdentityNeedsMigrationError();
 }
 
 export async function deleteTicketSettingsRow(id: string): Promise<void> {

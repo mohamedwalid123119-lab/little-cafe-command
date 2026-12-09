@@ -24,7 +24,7 @@ describe("cafe print templates", () => {
     );
   });
 
-  it("builds a customer receipt with totals and payment method", () => {
+  it("builds a customer receipt with the boxed grid, the net frame and the payment state", () => {
     const html = buildCafePrintHtml({
       kind: "receipt",
       cafeName: "CAFE OS",
@@ -33,11 +33,48 @@ describe("cafe print templates", () => {
     });
 
     expect(html).toContain("فاتورة مبيعات");
-    expect(html).toContain("قبل الخصم");
-    expect(html).toContain("طريقة الدفع");
-    expect(html).toContain("125.4");
-    expect(html).toContain("كاش");
+    expect(html).toContain("الصافي");
+    expect(html).toContain("125.40");
+    expect(html).toContain("مدفوعة — كاش");
     expect(html).toContain("لاتيه");
+    // One line per item: fixed column widths let a long name truncate instead of wrapping.
+    expect(html).toContain("<colgroup>");
+    expect(html).toContain("table-layout: fixed");
+  });
+
+  it("prints no identity block when the owner filled none of it", () => {
+    const html = buildCafePrintHtml({
+      kind: "customer_bill",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order,
+    });
+
+    expect(html).not.toContain('class="logo"');
+    expect(html).not.toContain("<svg");
+    expect(html).not.toContain('class="contacts"');
+    expect(html).toContain("غير مدفوعة — التحصيل في الكاشير");
+  });
+
+  it("prints the logo, the QR, the phone and the Instagram handle when they are set", () => {
+    const html = buildCafePrintHtml({
+      kind: "customer_bill",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order,
+      settings: {
+        header_phone: "0100 123 4567",
+        logo_data_url: "data:image/png;base64,AAAA",
+        qr_target_url: "https://instagram.com/littlecafe",
+        instagram_handle: "littlecafe",
+      },
+    });
+
+    expect(html).toContain('class="logo"');
+    expect(html).toContain("<svg");
+    expect(html).toContain("امسح القائمة");
+    expect(html).toContain("@littlecafe");
+    expect(html).toContain("0100 123 4567");
   });
 
   it("builds a preparation ticket without customer payment details or prices", () => {
@@ -53,6 +90,7 @@ describe("cafe print templates", () => {
     expect(html).toContain("حليب خالي اللاكتوز");
     expect(html).not.toContain("طريقة الدفع");
     expect(html).not.toContain("قبل الخصم");
+    expect(html).not.toContain("الصافي");
     expect(html).not.toContain("125.4");
     expect(html).not.toContain("EGP");
   });
@@ -69,9 +107,9 @@ describe("cafe print templates", () => {
     expect(html).toContain('<html lang="en" dir="ltr">');
     expect(html).toContain("Sales receipt");
     expect(html).toContain("Subtotal");
-    expect(html).toContain("Payment method");
-    expect(html).toContain("Cash");
-    expect(html).toContain("Order number");
+    expect(html).toContain("Net");
+    expect(html).toContain("Paid — Cash");
+    expect(html).toContain("Order");
   });
 
   it("escapes cafe, item, and note content in both document types", () => {

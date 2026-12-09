@@ -641,6 +641,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         tax: Number(order.tax ?? 0),
         total: Number(order.total ?? 0),
         paymentMethod: order.payment_method ?? null,
+        cashierName: actorName(order.created_by),
         items: (order.order_items ?? []).map((item) => ({
           name: item.product_name,
           quantity: Number(item.quantity),
@@ -701,6 +702,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         tax: Number(selectedOrder.tax ?? 0),
         total: Number(selectedOrder.total ?? 0),
         paymentMethod: selectedOrder.payment_method ?? null,
+        cashierName: actorName(selectedOrder.created_by),
         items: (selectedOrder.order_items ?? []).map((item) => ({
           name: item.product_name,
           quantity: Number(item.quantity),

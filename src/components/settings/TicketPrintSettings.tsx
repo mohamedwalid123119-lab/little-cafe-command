@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { buildCafePrintHtml } from "@/lib/printing";
 import {
   DEFAULT_TICKET_FOOTER,
+  ReceiptIdentityNeedsMigrationError,
   deleteTicketSettingsRow,
   saveAutoPrintReceipt,
   useAutoPrintReceipt,
@@ -32,7 +33,42 @@ function valuesFrom(source: TicketSettingsValues): TicketSettingsValues {
     header_phone: source.header_phone ?? "",
     header_address: source.header_address ?? "",
     footer_text: source.footer_text ?? "",
+    logo_data_url: source.logo_data_url ?? "",
+    qr_target_url: source.qr_target_url ?? "",
+    instagram_handle: source.instagram_handle ?? "",
   };
+}
+
+/**
+ * Shrinks a chosen logo before it is stored: at most 400px on the long side and
+ * well under 300KB, so the row stays small and the paper still prints sharp.
+ */
+async function logoDataUrlFromFile(file: File): Promise<string> {
+  const raw = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image failed"));
+    img.src = raw;
+  });
+  const scale = Math.min(1, 400 / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas unavailable");
+  context.drawImage(image, 0, 0, width, height);
+  // PNG keeps a cut-out logo clean; JPEG keeps a photo small.
+  const png = file.type === "image/png";
+  const first = canvas.toDataURL(png ? "image/png" : "image/jpeg", 0.85);
+  return first.length > 300_000 ? canvas.toDataURL("image/jpeg", 0.7) : first;
 }
 
 export function TicketPrintSettings({
@@ -60,6 +96,8 @@ export function TicketPrintSettings({
   );
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [previewKind, setPreviewKind] = useState<"receipt" | "barista_ticket">("receipt");
+  const [logoBusy, setLogoBusy] = useState(false);
   const autoReceipt = useAutoPrintReceipt(tenantId, branchId || null);
   const [autoReceiptDraft, setAutoReceiptDraft] = useState<boolean | null>(null);
   const autoReceiptValue = autoReceiptDraft ?? autoReceipt;
@@ -119,14 +157,14 @@ export function TicketPrintSettings({
   const previewHtml = useMemo(
     () =>
       buildCafePrintHtml({
-        kind: "barista_ticket",
+        kind: previewKind,
         cafeName: tenantName,
         currency,
         language,
         order: previewOrder,
         settings: values,
       }),
-    [tenantName, currency, language, previewOrder, values],
+    [tenantName, currency, language, previewOrder, previewKind, values],
   );
 
   const branchRow = branchId ? rows.find((row) => row.branch_id === branchId) : undefined;
@@ -144,6 +182,15 @@ export function TicketPrintSettings({
       setMessage(tr("تم حفظ إعدادات التذكرة.", "Ticket settings saved."));
       toast.success(tr("تم حفظ إعدادات التذكرة.", "Ticket settings saved."));
     } catch (error) {
+      if (error instanceof ReceiptIdentityNeedsMigrationError) {
+        const pending = tr(
+          "اتحفظ باقي الإعدادات. هوية الفاتورة (اللوجو والكود وإنستجرام) مستنية تحديث قاعدة البيانات، ومحتاجة موافقة المالك الأول.",
+          "The rest of the settings saved. Receipt identity (logo, QR, Instagram) is waiting on a database update that needs the owner's approval first.",
+        );
+        setMessage(pending);
+        toast.error(pending);
+        return;
+      }
       const text = error instanceof Error ? error.message : String(error);
       setMessage(tr("تعذر حفظ الإعدادات: ", "Could not save settings: ") + text);
       toast.error(text);
@@ -163,6 +210,22 @@ export function TicketPrintSettings({
       setMessage(tr("تعذر الحذف: ", "Could not delete: ") + text);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleLogoPick(file: File | null | undefined) {
+    if (!file) return;
+    setLogoBusy(true);
+    try {
+      const dataUrl = await logoDataUrlFromFile(file);
+      setValues((current) => ({ ...current, logo_data_url: dataUrl }));
+    } catch (error) {
+      toast.error(
+        tr("الصورة دي مش مقروءة. جرّب صورة PNG أو JPG.", "That image could not be read. Try a PNG or JPG.") +
+          (error instanceof Error ? " " + error.message : ""),
+      );
+    } finally {
+      setLogoBusy(false);
     }
   }
 
@@ -227,7 +290,7 @@ export function TicketPrintSettings({
           />
         </label>
         <label className="block text-sm">
-          <span className="text-muted-foreground">{tr("الهاتف", "Phone")}</span>
+          <span className="text-muted-foreground">{tr("رقم واتساب / تليفون", "WhatsApp / phone")}</span>
           <input
             className={inputClass}
             value={values.header_phone}
@@ -244,6 +307,83 @@ export function TicketPrintSettings({
             onChange={(event) => setValues({ ...values, header_address: event.target.value })}
           />
         </label>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-dashed p-3">
+        <h4 className="text-sm font-bold">{tr("هوية الفاتورة (كلها اختيارية)", "Receipt identity (all optional)")}</h4>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {tr(
+            "اللي تسيبه فاضي مش هيطبع خالص: لا إطار فاضي، لا صورة ناقصة، ولا رقم وهمي.",
+            "Anything left empty prints nothing at all: no empty frame, no missing image, no made-up number.",
+          )}
+        </p>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="block text-sm sm:col-span-2">
+            <span className="text-muted-foreground">{tr("لوجو الكافيه", "Cafe logo")}</span>
+            <div className="mt-1 flex flex-wrap items-center gap-3">
+              {values.logo_data_url ? (
+                <img
+                  src={values.logo_data_url}
+                  alt=""
+                  className="h-16 w-16 rounded border bg-white object-contain p-1"
+                />
+              ) : (
+                <span className="flex h-16 w-16 items-center justify-center rounded border bg-muted/40 text-xs text-muted-foreground">
+                  {tr("بدون", "None")}
+                </span>
+              )}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={logoBusy}
+                className="text-xs"
+                onChange={(event) => {
+                  void handleLogoPick(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+              {values.logo_data_url && (
+                <button
+                  type="button"
+                  onClick={() => setValues({ ...values, logo_data_url: "" })}
+                  className="rounded-lg border px-3 py-1.5 text-xs"
+                >
+                  {tr("إزالة اللوجو", "Remove logo")}
+                </button>
+              )}
+            </div>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              {tr(
+                "من غير لوجو، اسم الكافيه يطبع لوحده في وسط الفاتورة.",
+                "With no logo, the cafe name prints alone, centered.",
+              )}
+            </span>
+          </div>
+          <label className="block text-sm">
+            <span className="text-muted-foreground">{tr("إنستجرام", "Instagram")}</span>
+            <input
+              className={inputClass}
+              value={values.instagram_handle}
+              placeholder={tr("مثال: @littlecafe أو رابط الحساب", "e.g. @littlecafe or the profile link")}
+              onChange={(event) => setValues({ ...values, instagram_handle: event.target.value })}
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="text-muted-foreground">{tr("رابط الكود (QR)", "QR code link")}</span>
+            <input
+              className={inputClass}
+              value={values.qr_target_url}
+              placeholder={tr("مثال: https://instagram.com/littlecafe", "e.g. https://instagram.com/littlecafe")}
+              onChange={(event) => setValues({ ...values, qr_target_url: event.target.value })}
+            />
+            <span className="mt-1 block text-xs text-muted-foreground">
+              {tr(
+                "المكان اللي الكود هيوصّله: منيو أو صفحة تقييم. سيبه فاضي ومفيش كود هيطبع.",
+                "Where the code takes the customer: a menu or review page. Leave it empty and no code prints.",
+              )}
+            </span>
+          </label>
+        </div>
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -340,21 +480,43 @@ export function TicketPrintSettings({
       </div>
 
       <div className="mt-4">
-        <span className="text-sm text-muted-foreground">
-          {tr("معاينة التذكرة", "Ticket preview")}
-        </span>
-        <div className="mt-1 max-h-[600px] overflow-auto rounded-lg border bg-muted/30 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">
+            {tr("معاينة", "Preview")}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreviewKind("receipt")}
+            className={`rounded-lg border px-3 py-1.5 text-xs ${
+              previewKind === "receipt" ? "border-primary bg-primary/10 font-semibold" : ""
+            }`}
+          >
+            {tr("فاتورة مبيعات", "Sales receipt")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPreviewKind("barista_ticket")}
+            className={`rounded-lg border px-3 py-1.5 text-xs ${
+              previewKind === "barista_ticket" ? "border-primary bg-primary/10 font-semibold" : ""
+            }`}
+          >
+            {tr("تذكرة التحضير", "Prep ticket")}
+          </button>
+        </div>
+        <div className="mt-2 max-h-[680px] overflow-auto rounded-lg border bg-muted/30 p-3">
           <iframe
-            title={tr("معاينة تذكرة التحضير", "Preparation ticket preview")}
+            title={tr("معاينة الورق", "Paper preview")}
             srcDoc={previewHtml}
-            className="mx-auto block w-[320px] rounded bg-white shadow-sm"
-            style={{ height: 560 }}
+            className={`mx-auto block rounded bg-white shadow-sm ${
+              previewKind === "receipt" ? "w-[460px]" : "w-[320px]"
+            }`}
+            style={{ height: 640 }}
           />
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           {tr(
-            "المعاينة على الشاشة فقط؛ الورق يطبع بعرض 80 مم.",
-            "The preview is on screen only; paper prints at 80mm.",
+            "المعاينة على الشاشة فقط؛ تذكرة التحضير تطبع بعرض 80 مم والفاتورة بعرض 120 مم.",
+            "The preview is on screen only; the prep ticket prints at 80mm and the receipt at 120mm.",
           )}
         </p>
       </div>

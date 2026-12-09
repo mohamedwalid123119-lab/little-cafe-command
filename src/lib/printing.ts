@@ -1,3 +1,5 @@
+import QRCode from "qrcode";
+
 export type CafePrintKind = "receipt" | "customer_bill" | "barista_ticket" | "shisha_ticket";
 
 export type CafePrintOrder = {
@@ -11,6 +13,8 @@ export type CafePrintOrder = {
   tax: number;
   total: number;
   paymentMethod: string | null;
+  /** Who rang it up; empty prints no cashier cell at all. */
+  cashierName?: string | null;
   items: Array<{
     name: string;
     quantity: number;
@@ -59,6 +63,12 @@ export type CafePrintSettings = {
   header_address?: string | null;
   /** Undefined keeps the built-in footer; an empty string removes it. */
   footer_text?: string | null;
+  /** Inline logo image (data URL). Empty prints no logo and no frame. */
+  logo_data_url?: string | null;
+  /** URL encoded in the receipt QR block. Empty prints no QR block. */
+  qr_target_url?: string | null;
+  /** Instagram handle under the name. Empty prints no line. */
+  instagram_handle?: string | null;
 };
 
 export function buildCafePrintHtml({
@@ -136,6 +146,33 @@ export function buildCafePrintHtml({
       <div class="grand"><span>${tr("الإجمالي", "Total")}</span><b>${money(order.total, currency)}</b></div>
       <div>${isCustomerBill ? "<b>غير مدفوعة — التحصيل في الكاشير</b>" : `<span>${tr("طريقة الدفع", "Payment method")}</span><b>${escapePrintHtml(paymentLabel)}</b>`}</div>
     </section>` : "";
+  if (isReceipt || isCustomerBill) {
+    return moneyDocumentHtml({
+      isArabic,
+      px,
+      heading: isReceipt
+        ? tr("فاتورة مبيعات", "Sales receipt")
+        : tr("فاتورة مؤقتة", "Temporary bill"),
+      documentTitle: isReceipt ? tr("فاتورة", "Receipt") : tr("فاتورة مؤقتة", "Temporary bill"),
+      headerName,
+      branchLine: (settings?.header_branch ?? "").trim(),
+      phoneLine: (settings?.header_phone ?? "").trim(),
+      addressLine: (settings?.header_address ?? "").trim(),
+      instagram: normaliseInstagram(settings?.instagram_handle),
+      logo: (settings?.logo_data_url ?? "").trim(),
+      qrTarget: (settings?.qr_target_url ?? "").trim(),
+      cashierName: (order.cashierName ?? "").trim(),
+      order,
+      orderType,
+      currency,
+      paymentLine: isCustomerBill
+        ? tr("غير مدفوعة — التحصيل في الكاشير", "Unpaid — collect at the cashier")
+        : `${tr("مدفوعة", "Paid")} — ${escapePrintHtml(paymentLabel)}`,
+      thankSub: (settings?.footer_text ?? "").trim() || tr("نراكم المرة القادمة", "See you next time"),
+      tr,
+    });
+  }
+
   return `<!doctype html>
 <html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
 <head>
@@ -268,4 +305,238 @@ export function printCafeHtml(html: string, orderId?: string): HTMLIFrameElement
   if (frameDocument.readyState === "complete") window.setTimeout(run, 150);
   else frame.addEventListener("load", () => window.setTimeout(run, 150), { once: true });
   return frame;
+}
+
+/** `@name` from anything the owner typed: a handle, an @handle or a profile URL. */
+export function normaliseInstagram(raw?: string | null): string {
+  const value = (raw ?? "").trim();
+  if (!value) return "";
+  const fromUrl = value.match(/instagram\.com\/([A-Za-z0-9._]+)/i);
+  const typed = (fromUrl?.[1] ?? value).replace(/^@+/, "").replace(/\/+$/, "");
+  return typed ? `@${typed}` : "";
+}
+
+/**
+ * A QR code as inline SVG. Returns an empty string when the target cannot be
+ * encoded, so a bad URL never prints a broken image or an empty frame.
+ */
+export function qrSvgFor(text: string): string {
+  const target = (text ?? "").trim();
+  if (!target) return "";
+  try {
+    const qr = QRCode.create(target, { errorCorrectionLevel: "M" });
+    const size = qr.modules.size;
+    const cells: string[] = [];
+    for (let row = 0; row < size; row += 1) {
+      for (let column = 0; column < size; column += 1) {
+        if (qr.modules.get(row, column)) cells.push(`M${column} ${row}h1v1h-1z`);
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="QR"><rect width="${size}" height="${size}" fill="#fff"/><path d="${cells.join("")}" fill="#111"/></svg>`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The money document: the customer-facing receipt and the temporary bill.
+ * One line per item, a boxed grid and a heavy net frame, as approved.
+ * Every identity element (logo, phone, Instagram, QR, address) prints only when
+ * the owner filled it, so an empty setting leaves no frame, no placeholder and
+ * no invented contact detail on the paper.
+ */
+function moneyDocumentHtml(params: {
+  isArabic: boolean;
+  px: (base: number) => string;
+  heading: string;
+  documentTitle: string;
+  headerName: string;
+  branchLine: string;
+  phoneLine: string;
+  addressLine: string;
+  instagram: string;
+  logo: string;
+  qrTarget: string;
+  cashierName: string;
+  order: CafePrintOrder;
+  orderType: string;
+  currency: string;
+  paymentLine: string;
+  thankSub: string;
+  tr: (ar: string, en: string) => string;
+}): string {
+  const { isArabic, px, order, tr } = params;
+  const amount = (value: number) => Number(value || 0).toFixed(2);
+  const currencyLabel = isArabic
+    ? params.currency === "EGP" ? "ج.م" : params.currency
+    : params.currency;
+  const pad2 = (value: number) => String(value).padStart(2, "0");
+  const created = new Date(order.createdAt);
+  const dateText = Number.isNaN(created.getTime())
+    ? ""
+    : `${pad2(created.getDate())}/${pad2(created.getMonth() + 1)}/${created.getFullYear()}`;
+  const hour24 = created.getHours();
+  const timeText = Number.isNaN(created.getTime())
+    ? ""
+    : `${pad2(hour24 % 12 === 0 ? 12 : hour24 % 12)}:${pad2(created.getMinutes())} ${hour24 < 12 ? tr("ص", "AM") : tr("م", "PM")}`;
+  // A service charge the order carries without a column of its own still has to
+  // reach the paper, so it is read as the part of the net the rows do not explain.
+  const service = Math.max(
+    0,
+    Math.round(
+      (Number(order.total || 0) -
+        (Number(order.subtotal || 0) - Number(order.discount || 0) + Number(order.tax || 0))) * 100,
+    ) / 100,
+  );
+
+  const infoCells = [
+    `<div class="c"><span>${tr("طلب", "Order")}</span><b>${escapePrintHtml(order.orderNumber)}</b></div>`,
+  ];
+  if (order.tableLabel) {
+    infoCells.push(`<div class="c"><span>${tr("طاولة", "Table")}</span><b>${escapePrintHtml(order.tableLabel)}</b></div>`);
+  }
+  if (params.cashierName) {
+    infoCells.push(`<div class="c"><span>${tr("كاشير", "Cashier")}</span><b>${escapePrintHtml(params.cashierName)}</b></div>`);
+  }
+
+  const itemRows = order.items
+    .map(
+      (item) => `
+    <tr>
+      <td class="iname">${escapePrintHtml(item.name)}</td>
+      <td class="num">${escapePrintHtml(item.quantity)}</td>
+      <td class="num">${amount(item.unitPrice)}</td>
+      <td class="num">${amount(item.lineTotal)}</td>
+    </tr>`,
+    )
+    .join("");
+
+  const qr = qrSvgFor(params.qrTarget);
+  const qrCell = qr
+    ? `<div class="qrcell">${qr}<span>${tr("امسح القائمة", "Scan the menu")}</span></div>`
+    : "";
+
+  const contactBits: string[] = [];
+  if (params.phoneLine) {
+    contactBits.push(
+      `${tr("واتساب", "WhatsApp")} <span dir="ltr">${escapePrintHtml(params.phoneLine)}</span>`,
+    );
+  }
+  if (params.instagram) {
+    contactBits.push(
+      `${tr("إنستجرام", "Instagram")} <span dir="ltr">${escapePrintHtml(params.instagram)}</span>`,
+    );
+  }
+  const contactLine = contactBits.join(`<span class="dot"> · </span>`);
+  const addressLine = [params.branchLine, params.addressLine]
+    .filter(Boolean)
+    .map((line) => escapePrintHtml(line))
+    .join(" — ");
+  const contactRows = [contactLine, addressLine]
+    .filter(Boolean)
+    .map((line) => `<div>${line}</div>`)
+    .join("");
+  const notesRow =
+    order.notes && order.notes.trim()
+      ? `<div class="notes"><b>${tr("ملاحظات", "Notes")}:</b> ${escapePrintHtml(order.notes)}</div>`
+      : "";
+
+  return `<!doctype html>
+<html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapePrintHtml(params.documentTitle)} #${escapePrintHtml(order.orderNumber)}</title>
+<style>
+  @page { size: 80mm auto; margin: 3mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { width: 74mm; margin: 0 auto; color: #111; background: #fff; font: ${px(10)}/1.22 Arial, "Segoe UI", sans-serif; }
+  .doc { border: 0.4mm solid #111; }
+  .topbar { height: 1.2mm; background: #111; }
+  .hero { display: flex; align-items: center; justify-content: center; gap: 2mm; padding: 1.5mm 1.6mm; border-bottom: 0.7mm solid #111; }
+  .hero .name { font-size: ${px(18)}; font-weight: 800; line-height: 1.1; text-align: center; }
+  .hero .logo { width: 10mm; height: 10mm; object-fit: contain; border: 0.35mm solid #111; background: #fff; padding: 0.4mm; flex: 0 0 auto; }
+  .banner { text-align: center; font-size: ${px(11)}; font-weight: 800; padding: 0.8mm 1.6mm; border-bottom: 0.35mm solid #111; }
+  .info { display: flex; border-bottom: 0.35mm solid #111; }
+  .info .c { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 1.2mm; padding: 0.85mm 1.4mm; border-inline-start: 0.35mm solid #111; }
+  .info .c:first-child { border-inline-start: 0; }
+  .info .c span { font-size: ${px(8)}; color: #333; white-space: nowrap; }
+  .info .c b { font-size: ${px(10)}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info .c.wide { flex: 1.7 1 0; }
+  table.items { width: 100%; border-collapse: collapse; table-layout: fixed; border-bottom: 0.35mm solid #111; }
+  table.items th, table.items td { border-inline-start: 0.35mm solid #111; padding: 0 1.2mm; vertical-align: middle; }
+  table.items th:first-child, table.items td:first-child { border-inline-start: 0; }
+  table.items th { font-size: ${px(8)}; font-weight: 700; height: 4.6mm; text-align: center; }
+  table.items tr { height: 4.6mm; }
+  table.items td { font-size: ${px(10)}; }
+  table.items td.num { text-align: center; white-space: nowrap; }
+  table.items th.iname, table.items td.iname { text-align: start; }
+  table.items td.iname { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .totals { display: flex; flex-wrap: wrap; border: 0.35mm solid #111; margin-top: 0.9mm; }
+  .totals .t { flex: 1 1 50%; display: flex; align-items: baseline; justify-content: space-between; gap: 1.2mm; padding: 0.8mm 1.4mm; border-inline-start: 0.35mm solid #111; border-bottom: 0.35mm solid #111; }
+  .totals .t:nth-child(2n+1) { border-inline-start: 0; }
+  .totals .t:nth-child(n+3) { border-bottom: 0; }
+  .totals .t span { font-size: ${px(9)}; color: #333; white-space: nowrap; }
+  .totals .t b { font-size: ${px(10)}; white-space: nowrap; }
+  .net { border: 0.8mm solid #111; margin-top: 1mm; }
+  .netrow { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; padding: 1mm 1.6mm; border-bottom: 0.35mm solid #111; }
+  .netrow span { font-size: ${px(11)}; font-weight: 800; }
+  .netrow b { font-size: ${px(19)}; font-weight: 800; line-height: 1; white-space: nowrap; }
+  .netrow b small { font-size: ${px(9)}; font-weight: 700; }
+  .netpay { text-align: center; font-size: ${px(10)}; font-weight: 700; padding: 1mm 1.6mm; }
+  .thanks { display: flex; align-items: stretch; border: 0.35mm solid #111; margin-top: 1mm; }
+  .thanks .qrcell { flex: 0 0 21mm; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6mm; padding: 1mm 0.8mm; border-inline-start: 0.35mm solid #111; }
+  .thanks .qrcell svg { width: 13mm; height: 13mm; }
+  .thanks .qrcell span { font-size: ${px(7)}; }
+  .thanks .txt { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6mm; padding: 1.2mm; text-align: center; }
+  .thanks .txt b { font-size: ${px(11)}; }
+  .thanks .txt span { font-size: ${px(8)}; }
+  .notes { border: 0.35mm solid #111; border-top: 0; padding: 0.8mm 1.4mm; font-size: ${px(8)}; }
+  .contacts { border: 0.35mm solid #111; margin-top: 0.9mm; text-align: center; font-size: ${px(8)}; }
+  .contacts > div { padding: 0.8mm 1.4mm; }
+  .contacts > div + div { border-top: 0.35mm solid #111; }
+  .dot { color: #666; }
+  .brand { text-align: right; font-size: ${px(7)}; color: #666; letter-spacing: 0.4px; margin-top: 0.8mm; }
+  @media screen { body { margin: 10px auto; padding: 4px; box-shadow: 0 0 10px #999; } }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="topbar"></div>
+  <div class="hero">
+    ${params.logo ? `<img class="logo" src="${escapePrintHtml(params.logo)}" alt="">` : ""}
+    <div class="name">${escapePrintHtml(params.headerName)}</div>
+  </div>
+  <div class="banner">${escapePrintHtml(params.heading)}</div>
+  <div class="info">${infoCells.join("")}</div>
+  <div class="info">
+    <div class="c wide"><span>${tr("التاريخ والوقت", "Date and time")}</span><b dir="ltr">${escapePrintHtml(`${dateText} · ${timeText}`)}</b></div>
+    <div class="c"><span>${tr("نوع", "Type")}</span><b>${escapePrintHtml(params.orderType)}</b></div>
+  </div>
+  <table class="items">
+    <colgroup><col style="width:44%"><col style="width:16%"><col style="width:20%"><col style="width:20%"></colgroup>
+    <thead><tr><th class="iname">${tr("الصنف", "Item")}</th><th>${tr("الكمية", "Qty")}</th><th>${tr("السعر", "Price")}</th><th>${tr("الإجمالي", "Total")}</th></tr></thead>
+    <tbody>${itemRows}</tbody>
+  </table>
+  <div class="totals">
+    <div class="t"><span>${tr("الإجمالي", "Subtotal")}</span><b>${amount(order.subtotal)}</b></div>
+    <div class="t"><span>${tr("خدمة", "Service")}</span><b>${amount(service)}</b></div>
+    <div class="t"><span>${tr("الضريبة", "Tax")}</span><b>${amount(order.tax)}</b></div>
+    <div class="t"><span>${tr("خصم", "Discount")}</span><b>${amount(order.discount)}</b></div>
+  </div>
+  <div class="net">
+    <div class="netrow"><span>${tr("الصافي", "Net")}</span><b>${amount(order.total)} <small>${escapePrintHtml(currencyLabel)}</small></b></div>
+    <div class="netpay">${params.paymentLine}</div>
+  </div>
+  <div class="thanks">
+    <div class="txt"><b>${tr("شكرًا لزيارتكم", "Thank you for visiting")}</b><span>${escapePrintHtml(params.thankSub)}</span></div>
+    ${qrCell}
+  </div>
+  ${notesRow}
+  ${contactRows ? `<div class="contacts">${contactRows}</div>` : ""}
+</div>
+<div class="brand">CAFE OS</div>
+</body>
+</html>`;
 }
