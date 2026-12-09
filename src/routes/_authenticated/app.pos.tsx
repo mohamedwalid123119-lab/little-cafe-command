@@ -175,6 +175,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   // Correcting a balance writes an `adjustment` movement, which the database
   // allows only for the owner and the manager.
   const canFixStock = canAdjustStock(role);
+  const canPrintCustomerBill = role === "owner" || role === "manager" || role === "cashier";
   const { language } = useAppPreferences();
   const queryClient = useQueryClient();
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
@@ -1951,7 +1952,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
                       </button>
                     </>}
-                    {canCollect && <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
+                    {canPrintCustomerBill && <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
                   </div>
                 </section>
               );
@@ -2203,7 +2204,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-xl font-black">تفاصيل الفاتورة</h3><p className="text-sm text-muted-foreground">رقم #{selectedOrder.order_number ?? selectedOrder.id.slice(0, 8)}</p></div>
               <div className="flex items-center gap-2">
-                {canCollect && !selectedOrder.deleted_at && !["cancelled", "refunded"].includes(selectedOrder.status) && (
+                {canPrintCustomerBill && !selectedOrder.deleted_at && !["cancelled", "refunded"].includes(selectedOrder.status) && (
                   <button type="button" title="فاتورة زبون" aria-label="فاتورة زبون" onClick={() => void printSelectedOrder("customer_bill")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
                     <Receipt className="size-5" />{printCounts.customer_bill > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.customer_bill}</span>}
                   </button>
