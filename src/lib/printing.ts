@@ -95,7 +95,7 @@ export function buildCafePrintHtml({
     : isCustomerBill
       ? settings?.footer_text === undefined || settings?.footer_text === null
         ? "فاتورة للعرض — بعد التحصيل تتطبع فاتورة المبيعات"
-        : String(settings.footer_text).trim()
+        : String(settings.footer_text)
     : settings?.footer_text === undefined || settings?.footer_text === null
       ? tr("يرجى مراجعة الأصناف والملاحظات قبل التجهيز", "Check items and notes before preparation")
       : String(settings.footer_text).trim();
@@ -134,7 +134,7 @@ export function buildCafePrintHtml({
       <div><span>${tr("الخصم", "Discount")}</span><b>${money(order.discount, currency)}</b></div>
       <div><span>${tr("الضريبة", "Tax")}</span><b>${money(order.tax, currency)}</b></div>
       <div class="grand"><span>${tr("الإجمالي", "Total")}</span><b>${money(order.total, currency)}</b></div>
-      <div><span>${isCustomerBill ? "حالة التحصيل" : tr("طريقة الدفع", "Payment method")}</span><b>${isCustomerBill ? "غير مدفوعة — التحصيل في الكاشير" : escapePrintHtml(paymentLabel)}</b></div>
+      <div>${isCustomerBill ? "<b>غير مدفوعة — التحصيل في الكاشير</b>" : `<span>${tr("طريقة الدفع", "Payment method")}</span><b>${escapePrintHtml(paymentLabel)}</b>`}</div>
     </section>` : "";
   return `<!doctype html>
 <html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
@@ -204,7 +204,7 @@ export function buildTableCustomerBillHtml({ cafeName, currency, language, setti
   const rows = tickets.flatMap(t => t.items.map(i => ({ name: i.name, quantity: i.quantity, total: i.lineTotal })));
   const total = tickets.reduce((sum, t) => sum + Number(t.total || 0), 0);
   const nums = tickets.map(t => `#${t.orderNumber}`).join("، ");
-  const footer = settings?.footer_text == null ? "فاتورة للعرض — بعد التحصيل تتطبع فاتورة المبيعات" : String(settings.footer_text).trim();
+  const footer = settings?.footer_text == null ? "فاتورة للعرض — بعد التحصيل تتطبع فاتورة المبيعات" : String(settings.footer_text);
   return `<!doctype html><html lang="${ar ? "ar" : "en"}" dir="${ar ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>فاتورة زبون</title>
 <style>@page{size:80mm auto;margin:3mm}*{box-sizing:border-box}body{width:74mm;margin:0 auto;color:#111;background:#fff;font:12px/1.55 Arial,sans-serif}header{text-align:center;border-bottom:1px dashed #333;padding-bottom:10px;margin-bottom:10px}h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:8px 0}.header-line{margin:1px 0;font-size:11px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{padding:6px 2px;border-bottom:1px dashed #bbb;text-align:${ar ? "right" : "left"}}.qty,.amount{text-align:${ar ? "left" : "right"};white-space:nowrap}.totals{border-top:1px dashed #333;margin-top:10px;padding-top:8px}.grand{display:flex;justify-content:space-between;border-top:1px solid #111;padding-top:8px;font-size:16px}.small{font-size:10px;margin-top:8px}footer{border-top:1px dashed #333;margin-top:12px;padding-top:8px;text-align:center;font-size:10px;white-space:pre-wrap}@media screen{body{margin:12px auto;padding:8px;box-shadow:0 0 12px #999}}</style></head><body>
 <header><h1>${escapePrintHtml(name)}</h1>${header.map(v=>`<p class="header-line">${escapePrintHtml(v)}</p>`).join("")}<h2>${tr("فاتورة زبون","Customer bill")}</h2><p>${tr("طاولة","Table")} ${escapePrintHtml(tableLabel)}</p></header>
