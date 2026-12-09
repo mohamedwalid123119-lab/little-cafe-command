@@ -1,4 +1,10 @@
 -- Customer bill printing permissions and payment-state assertions.
+-- The shared fixture stubs operational-support access as true; disable that bypass
+-- in this isolated test database so membership-role authorization is exercised.
+create or replace function public.platform_admin_has_operational_support_session(_tenant uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $function$ select false $function$;
+
 do $test$
 declare
   v_tenant uuid := gen_random_uuid(); v_branch uuid := gen_random_uuid();
