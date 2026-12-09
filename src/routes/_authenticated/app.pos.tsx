@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Printer, Globe, Check, X } from "lucide-react";
+import { Printer, Receipt, ChefHat, Globe, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { createFileRoute, redirect, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/pos";
 import { groupOpenTableOrders } from "@/lib/table-orders";
 import { Money } from "@/components/money";
-import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
+import { buildCafePrintHtml, buildTableCustomerBillHtml, printCafeHtml, type CafePrintOrder } from "@/lib/printing";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 import { canAdjustStock, type TenantRole } from "@/lib/permissions";
@@ -553,20 +553,22 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
   });
 
-  const { data: printCounts = { receipt: 0, barista_ticket: 0 } } = useQuery({
+  const { data: printCounts = { receipt: 0, barista_ticket: 0, customer_bill: 0 } } = useQuery({
     queryKey: ["pos-order-print-counts", tenantId, branchId, selectedOrder?.id],
     enabled: Boolean(selectedOrder?.id),
     queryFn: async () => {
       const base = () => supabase.from("order_events").select("id", { count: "exact", head: true })
         .eq("tenant_id", tenantId).eq("branch_id", branchId).eq("order_id", selectedOrder!.id)
         .eq("event_type", "order_print_requested");
-      const [receipt, ticket] = await Promise.all([
+      const [receipt, ticket, customerBill] = await Promise.all([
         base().contains("details", { print_kind: "receipt" }),
         base().contains("details", { print_kind: "barista_ticket" }),
+        base().contains("details", { print_kind: "customer_bill" }),
       ]);
       if (receipt.error) throw receipt.error;
       if (ticket.error) throw ticket.error;
-      return { receipt: receipt.count ?? 0, barista_ticket: ticket.count ?? 0 };
+      if (customerBill.error) throw customerBill.error;
+      return { receipt: receipt.count ?? 0, barista_ticket: ticket.count ?? 0, customer_bill: customerBill.count ?? 0 };
     },
   });
 
@@ -658,8 +660,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     return true;
   }
 
-  async function printSelectedOrder(kind: "receipt" | "barista_ticket") {
+  async function printSelectedOrder(kind: "receipt" | "barista_ticket" | "customer_bill") {
     if (!selectedOrder) return;
+    if (kind === "customer_bill" && (selectedOrder.deleted_at || ["cancelled", "refunded"].includes(selectedOrder.status))) {
+      toast.error("لا يمكن طباعة فاتورة زبون لطلب ملغي أو مرتجع."); return;
+    }
     if (kind === "receipt" && selectedOrder.payment_status !== "paid") {
       toast.error("لا يمكن طباعة فاتورة تحصيل قبل إتمام الدفع.");
       return;
@@ -714,6 +719,26 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     toast.success(`تم إرسال المستند للطباعة. عدد مرات الإرسال: ${printed}`);
     await queryClient.invalidateQueries({ queryKey: ["pos-order-print-counts", tenantId, branchId, selectedOrder.id] });
     await queryClient.invalidateQueries({ queryKey: ["pos-order-events", tenantId, branchId, selectedOrder.id] });
+  }
+
+  function printTableCustomerBill(tableLabel: string, tableOrders: OrderRow[]) {
+    const tickets: CafePrintOrder[] = tableOrders.map(order => ({
+      orderNumber: order.order_number ?? "—", orderType: order.order_type, tableLabel: order.table_label ?? tableLabel,
+      createdAt: order.created_at, notes: order.notes ?? null, subtotal: Number(order.subtotal ?? 0),
+      discount: Number(order.discount ?? 0), tax: Number(order.tax ?? 0), total: Number(order.total ?? 0),
+      paymentMethod: order.payment_method ?? null,
+      items: (order.order_items ?? []).map(item => ({ name: item.product_name, quantity: Number(item.quantity),
+        unitPrice: Number(item.unit_price ?? 0), lineTotal: Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), notes: item.notes ?? null })),
+    }));
+    const popup = window.open("", "_blank", "width=420,height=720");
+    if (!popup) { toast.error("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة."); return; }
+    popup.document.open();
+    popup.document.write(buildTableCustomerBillHtml({ cafeName: tenant.name, currency: tenant.currency, language, settings: ticketSettings, tableLabel, tickets }));
+    popup.document.close(); popup.focus(); window.setTimeout(() => popup.print(), 250);
+    void Promise.all(tableOrders.map(order => recordOrderPrint(order.id, "customer_bill"))).then(async () => {
+      await Promise.all(tableOrders.map(order => queryClient.invalidateQueries({ queryKey: ["pos-order-print-counts", tenantId, branchId, order.id] })));
+      await queryClient.invalidateQueries({ queryKey: ["pos-order-events", tenantId, branchId] });
+    });
   }
 
   const eventLabel: Record<string, string> = {
@@ -1358,15 +1383,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       if (term && !searchable.includes(term)) return false;
 
       if (tab !== "online") {
-        if (paymentFilter !== "all" && order.payment_method !== paymentFilter) return false;
-        if (discountFilter === "yes" && Number(order.discount ?? 0) <= 0) return false;
-        if (discountFilter === "no" && Number(order.discount ?? 0) > 0) return false;
-
+        const openUnpaidPending = order.payment_status !== "paid" && order.status === "pending" && !order.deleted_at;
+        if (!openUnpaidPending && paymentFilter !== "all" && order.payment_method !== paymentFilter) return false;
+        if (!openUnpaidPending && discountFilter === "yes" && Number(order.discount ?? 0) <= 0) return false;
+        if (!openUnpaidPending && discountFilter === "no" && Number(order.discount ?? 0) > 0) return false;
         const created = new Date(order.created_at);
         const today = new Date();
         const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-        if (dateFilter === "today" && created < start) return false;
-        if (dateFilter === "custom") {
+        if (!openUnpaidPending && dateFilter === "today" && created < start) return false;
+        if (!openUnpaidPending && dateFilter === "custom") {
           if (filterFrom && created < new Date(`${filterFrom}T00:00:00`)) return false;
           if (filterTo && created > new Date(`${filterTo}T23:59:59`)) return false;
         }
@@ -1615,7 +1640,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {unprintedOrders.length > 0 && (
+      {canCollect && unprintedOrders.length > 0 && (
         <section className="rounded-xl border-2 border-red-600 bg-red-50 p-4 dark:bg-red-950/40">
           <h3 className="font-black text-red-800 dark:text-red-200">فواتير مدفوعة بلا سجل طباعة ({unprintedOrders.length})</h3>
           <p className="mt-1 text-sm text-red-800 dark:text-red-200">التحصيل تم، لكن لا يوجد سجل أن الفاتورة خرجت للطابعة. أعد طباعتها الآن، أو أكّد أنك طبعت النسخة يدويًا.</p>
@@ -1662,7 +1687,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {session && (
+      {canCollect && session && (
         <section className="rounded-xl border bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1746,7 +1771,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {!session && closedShiftSummary && (
+      {canCollect && !session && closedShiftSummary && (
         <section className="rounded-xl border border-emerald-600/40 bg-emerald-50/60 p-4 dark:bg-emerald-950/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-lg font-black">ملخص الوردية التي أغلقتها</h3>
@@ -1845,10 +1870,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={() => setTab("all")} className={`rounded-xl px-5 py-2 text-sm font-bold ${tab === "all" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>الكل</button>
             <button onClick={() => setTab("deleted")} className={`rounded-xl px-5 py-2 text-sm font-bold ${tab === "deleted" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>المحذوفات</button>
-            <button onClick={() => setTab("online")} className={`inline-flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-bold ${tab === "online" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
+            {canCollect && <button onClick={() => setTab("online")} className={`inline-flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-bold ${tab === "online" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
               <Globe className="size-4"/> طلب أونلاين
               <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs">{onlineOrders.length}</span>
-            </button>
+            </button>}
           </div>
 
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطاولة أو اسم المنتج..." className="h-12 w-full rounded-xl border bg-background px-4" />
@@ -1870,7 +1895,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           )}
 
           <div className="space-y-3">
-            {tab === "online" && (
+            {canCollect && tab === "online" && (
               <div className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">
                 طلبات QR تظهر هنا أولًا. القبول يرسل الطلب للباريستا وينقله إلى «الكل» ضمن الطلبات المنتظرة للتحصيل. الإلغاء يحفظ الطلب في السجل ولا يحذفه.
               </div>
@@ -1927,6 +1952,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                       className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
                       {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
                     </button>
+                    {canCollect ? null : <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
                   </div>
                 </section>
               );
@@ -2178,14 +2204,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-xl font-black">تفاصيل الفاتورة</h3><p className="text-sm text-muted-foreground">رقم #{selectedOrder.order_number ?? selectedOrder.id.slice(0, 8)}</p></div>
               <div className="flex items-center gap-2">
-                {selectedOrder.payment_status === "paid" && (
-                  <button type="button" onClick={() => void printSelectedOrder("receipt")} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground">
-                    <Printer className="size-4" /> {printCounts.receipt > 0 ? `إعادة طباعة الفاتورة (${printCounts.receipt})` : "طباعة الفاتورة"}
+                {canCollect && !selectedOrder.deleted_at && !["cancelled", "refunded"].includes(selectedOrder.status) && (
+                  <button type="button" title="فاتورة زبون" aria-label="فاتورة زبون" onClick={() => void printSelectedOrder("customer_bill")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
+                    <Receipt className="size-5" />{printCounts.customer_bill > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.customer_bill}</span>}
                   </button>
                 )}
-                {!selectedOrder.deleted_at && selectedOrder.status === "pending" && ["sent", "accepted"].includes(selectedOrder.barista_status ?? "") && (
-                  <button type="button" onClick={() => void printSelectedOrder("barista_ticket")} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold">
-                    <Printer className="size-4" /> {printCounts.barista_ticket > 0 ? `إعادة طباعة التذكرة (${printCounts.barista_ticket})` : "طباعة تذكرة التحضير"}
+                {canCollect && selectedOrder.payment_status === "paid" && (
+                  <button type="button" title="فاتورة مبيعات" aria-label="فاتورة مبيعات" onClick={() => void printSelectedOrder("receipt")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
+                    <Printer className="size-5" />{printCounts.receipt > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.receipt}</span>}
+                  </button>
+                )}
+                {canCollect && !selectedOrder.deleted_at && selectedOrder.status === "pending" && ["sent", "accepted"].includes(selectedOrder.barista_status ?? "") && (
+                  <button type="button" title="تذكرة تحضير" aria-label="تذكرة تحضير" onClick={() => void printSelectedOrder("barista_ticket")} className="relative inline-flex size-10 items-center justify-center rounded-lg border">
+                    <ChefHat className="size-5" />{printCounts.barista_ticket > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.barista_ticket}</span>}
                   </button>
                 )}
                 <button onClick={() => setSelectedOrder(null)} className="rounded-lg border px-3 py-2">إغلاق</button>
@@ -2314,7 +2345,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         <time className="text-xs text-muted-foreground">{dateLabel(event.created_at)} · {time(event.created_at)}</time>
                       </div>
                       {event.event_type === "order_print_requested" && (
-                        <p className="mt-1 text-xs text-muted-foreground">نوع المستند: {event.details.print_kind === "receipt" ? "فاتورة عميل" : "تذكرة تحضير"}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">نوع المستند: {event.details.print_kind === "receipt" ? "فاتورة مبيعات" : event.details.print_kind === "customer_bill" ? "فاتورة زبون" : "تذكرة تحضير"}</p>
                       )}
                       {event.event_type === "barista_preparation_status_changed" && (
                         <p className="mt-1 text-xs text-muted-foreground">الحالة: {event.details.to === "ready" ? "جاهز للتحصيل" : "قيد التحضير"}</p>
@@ -2401,7 +2432,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </div>
       )}
 
-      {showSummary && (
+      {canCollect && showSummary && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" onClick={() => setShowSummary(false)}>
           <section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between"><h3 className="text-xl font-black">ملخص مبيعات الوردية</h3><button onClick={() => setShowSummary(false)} className="rounded-lg border px-3 py-2">إغلاق</button></div>
