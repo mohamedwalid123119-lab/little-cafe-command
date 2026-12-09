@@ -2389,8 +2389,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   {deleteOrderMutation.isPending ? "جارٍ نقل الطلب..." : "نقل إلى المحذوفات"}
                 </button>
               </div>
-            )}
-            )}
+            ))}
 
             {!selectedOrder.deleted_at
               && selectedOrder.status === "pending"
