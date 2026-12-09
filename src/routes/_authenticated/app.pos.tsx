@@ -1665,7 +1665,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {!sessionLoading && !session && !canOpenShift && (
+      {canCollect && !sessionLoading && !session && !canOpenShift && (
         <section className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
           <h3 className="font-black text-foreground">لا توجد وردية مفتوحة</h3>
           <p className="mt-1">فتح الوردية وتسجيل رصيد الخزنة من مهام الكاشير أو المدير. الكابتن يفتح الطلبات ويخدم الطاولات، ولا يفتح وردية ولا يحصّل نقدية.</p>
@@ -1822,13 +1822,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             </div>
           </div>
 
-          <button onClick={() => setShowSummary(true)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 text-right transition hover:border-primary">
+          {canCollect && <button onClick={() => setShowSummary(true)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 text-right transition hover:border-primary">
             <div>
               <p className="text-sm text-muted-foreground">صافي المبيعات المسجلة · الوردية الحالية</p>
               <p className="mt-1 text-2xl font-black text-primary">{money(salesTotal, tenant.currency)}</p>
             </div>
             <span className="rounded-lg bg-primary/10 px-4 py-2 text-sm font-bold text-primary">تفاصيل المبيعات ←</span>
-          </button>
+          </button>}
 
           {showFilters && (
             <section className="grid gap-3 rounded-2xl border bg-card p-4 md:grid-cols-3">
@@ -1878,7 +1878,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
 
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطاولة أو اسم المنتج..." className="h-12 w-full rounded-xl border bg-background px-4" />
 
-          {staleUnpaidOrders.length > 0 && (
+          {canCollect && staleUnpaidOrders.length > 0 && (
             <div className="rounded-2xl border border-amber-500/40 bg-amber-50/70 p-4 text-sm dark:bg-amber-950/20">
               <p className="font-bold text-amber-800 dark:text-amber-200">
                 {staleUnpaidOrders.length} فاتورة غير محصلة من وردية سابقة
@@ -1939,19 +1939,18 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     >
                       + إضافة طلب للطاولة {group.tableLabel}
                     </button>
-                    <label className="min-w-36 flex-1 text-xs font-semibold">طريقة الدفع
-                      <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
-                        {Object.entries(paymentLabel).filter(([key]) => ["cash", "card", "wallet", "other"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      disabled={payTableMutation.isPending || groupOrders.length !== group.orders.length}
-                      onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
-                      
-                      className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
-                      {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
-                    </button>
+                    {canCollect && <>
+                      <label className="min-w-36 flex-1 text-xs font-semibold">طريقة الدفع
+                        <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
+                          {Object.entries(paymentLabel).filter(([key]) => ["cash", "card", "wallet", "other"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                        </select>
+                      </label>
+                      <button type="button" disabled={payTableMutation.isPending || groupOrders.length !== group.orders.length}
+                        onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
+                        className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
+                        {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
+                      </button>
+                    </>}
                     {canCollect && <button type="button" title="فاتورة زبون للطاولة" aria-label="فاتورة زبون للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}
                   </div>
                 </section>
