@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Printer, Receipt, ChefHat, Globe, Check, X } from "lucide-react";
+import { Receipt, ChefHat, Globe, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { createFileRoute, redirect, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -2035,7 +2035,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </div>
                 <p className="mt-2 text-xs font-semibold text-primary">عرض تفاصيل الفاتورة ←</p>
               </button>
-              {order.payment_status === "paid" && order.status === "pending" && (
+              {canCollect && order.payment_status === "paid" && order.status === "pending" && (
                 <button
                   type="button"
                   disabled={completePaidMutation.isPending}
