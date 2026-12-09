@@ -1044,6 +1044,20 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر التحصيل بالتقسيم."),
   });
 
+  // A paid order that was never handed over stays open for ever: paying it again is
+  // refused, so the till needs the same closing action the barista station has.
+  const completePaidMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      const { error } = await (supabase as any).rpc("complete_paid_order", { _order: orderId });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      toast.success("تم تسليم الطلب وإغلاقه.");
+      await refreshData();
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسليم الطلب."),
+  });
+
   const deleteOrderMutation = useMutation({
     mutationFn: async () => {
       if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
@@ -1875,11 +1889,23 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   </div>
                   <div className="mt-3 space-y-2 border-t pt-3">
                     {groupOrders.map((order) => (
-                      <button key={order.id} onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
-                        <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
-                        <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
-                        <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
-                      </button>
+                      <div key={order.id} className="flex items-stretch gap-2">
+                        <button onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
+                          <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
+                          <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
+                          <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
+                        </button>
+                        {order.payment_status === "paid" && (
+                          <button
+                            type="button"
+                            disabled={completePaidMutation.isPending}
+                            onClick={() => completePaidMutation.mutate(order.id)}
+                            className="shrink-0 self-center rounded-lg border border-sky-600 px-3 py-2 text-xs font-bold text-sky-700 disabled:opacity-50 dark:text-sky-300"
+                          >
+                            تم التسليم
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                   <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">

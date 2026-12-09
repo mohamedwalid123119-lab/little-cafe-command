@@ -429,6 +429,23 @@ function Page() {
     onError: (error) => toast.error(error instanceof Error ? error.message : tr("تعذر إنهاء التحضير.", "Could not complete preparation.")),
   });
 
+  // A paid order has to leave the station when the cup is handed over. Paying it
+  // again is impossible (pay_order refuses a paid order), so the station is the
+  // only place that can close it.
+  const completeMutation = useMutation({
+    mutationFn: async (order: BaristaOrder) => {
+      const result = await (supabase as any).rpc("complete_paid_order", { _order: order.id });
+      if (result.error) throw result.error;
+      return result.data as string;
+    },
+    onSuccess: async () => {
+      toast.success(tr("تم تسليم الطلب وإغلاقه.", "Order delivered and closed."));
+      await queryClient.invalidateQueries({ queryKey: ["barista-station-orders", tenantId] });
+      await queryClient.invalidateQueries({ queryKey: ["pos-orders-workflow", tenantId] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : tr("تعذر تسليم الطلب.", "Could not deliver the order.")),
+  });
+
   if (!membership) {
     return <div dir={ar ? "rtl" : "ltr"} className="p-6 text-center text-muted-foreground">{tr("لا يوجد كافيه مرتبط بحسابك.", "No cafe is linked to your account.")}</div>;
   }
@@ -522,6 +539,17 @@ function Page() {
             className="mt-4 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-lg font-black text-white hover:bg-emerald-800 disabled:opacity-50"
           >
             <Check className="size-5" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("جاهز", "Ready")}
+          </button>
+        )}
+
+        {ready && order.payment_status === "paid" && (
+          <button
+            type="button"
+            disabled={completeMutation.isPending}
+            onClick={() => completeMutation.mutate(order)}
+            className="mt-2 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 text-lg font-black text-white hover:bg-sky-800 disabled:opacity-50"
+          >
+            <Check className="size-5" /> {completeMutation.isPending ? tr("جارٍ التسليم...", "Delivering...") : tr("تم التسليم", "Delivered")}
           </button>
         )}
 
