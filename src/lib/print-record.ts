@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export type CafePrintRecordKind = "receipt" | "barista_ticket" | "shisha_ticket";
+export type CafePrintRecordKind = "receipt" | "customer_bill" | "barista_ticket" | "shisha_ticket";
 
 /**
  * The print record is written by record_order_print, which only the authenticated
