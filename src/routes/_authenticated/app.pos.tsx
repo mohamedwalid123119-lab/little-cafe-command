@@ -112,6 +112,20 @@ type OrderRefundRow = {
 
 const money = (n: number, currency: string) => <Money value={Number(n || 0)} currency={currency} />;
 
+/**
+ * The drawer difference the way the printed report says it: «عجز 10», «زيادة 10»
+ * or «مطابق». A bare minus sign in front of an Arabic figure reads at the wrong
+ * end of the number, so the screen names the difference instead.
+ */
+const varianceLine = (variance: number, currency: string) => {
+  if (Math.round(variance * 100) === 0) return "مطابق";
+  return (
+    <>
+      {variance < 0 ? "عجز" : "زيادة"} {money(Math.abs(variance), currency)}
+    </>
+  );
+};
+
 const time = (value: string) =>
   new Date(value).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
 
@@ -2035,7 +2049,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <div className="flex justify-between"><span>رصيد الفتح</span><b>{money(closedShiftSummary.openingBalance, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>المتوقع عند الإغلاق</span><b>{money(closedShiftSummary.expected, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>المعدود فعليًا</span><b>{money(closedShiftSummary.counted, shiftCurrency)}</b></div>
-            <div className="flex justify-between"><span>الفرق</span><b className={closedShiftSummary.variance === 0 ? "text-emerald-600" : closedShiftSummary.variance < 0 ? "text-red-600" : "text-amber-600"}>{money(closedShiftSummary.variance, shiftCurrency)}</b></div>
+            <div className="flex justify-between"><span>الفرق</span><b className={closedShiftSummary.variance === 0 ? "text-emerald-600" : closedShiftSummary.variance < 0 ? "text-red-600" : "text-amber-600"}>{varianceLine(closedShiftSummary.variance, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>السحوبات النقدية</span><b>{money(closedShiftSummary.withdrawals, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>الإضافات النقدية</span><b>{money(closedShiftSummary.deposits, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>الضريبة المحصلة</span><b>{money(closedShiftSummary.tax, shiftCurrency)}</b></div>
