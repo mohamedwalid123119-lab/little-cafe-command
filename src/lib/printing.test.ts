@@ -95,6 +95,38 @@ describe("cafe print templates", () => {
     expect(html).not.toContain("EGP");
   });
 
+  it("prints every method and its amount on a bill paid in more than one", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: {
+        ...order,
+        paymentMethod: "split",
+        paymentParts: [
+          { method: "cash", amount: 50 },
+          { method: "instapay", amount: 75.4 },
+        ],
+      },
+    });
+
+    expect(html).toContain("مدفوعة — مقسومة");
+    expect(html).toContain("التوزيع");
+    expect(html).toContain("كاش 50.00 + إنستا باي 75.40");
+  });
+
+  it("prints no breakdown on a bill paid in one method", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: { ...order, paymentParts: [{ method: "cash", amount: 125.4 }] },
+    });
+
+    expect(html).toContain("مدفوعة — كاش");
+    expect(html).not.toContain("التوزيع");
+  });
+
   it("builds an English receipt with left-to-right layout and translated labels", () => {
     const html = buildCafePrintHtml({
       kind: "receipt",
