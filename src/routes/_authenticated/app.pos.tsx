@@ -2324,7 +2324,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             })}
             {visibleOrders.length === 0 && openTableGroups.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-                {tab === "online" ? "لا توجد طلبات أونلاين في هذه الوردية." : dateFilter === "shift" && !activeSessionId ? "مفيش وردية مفتوحة، فمفيش فواتير تابعة لوردية حالية. اختار «اليوم» أو «كل الفترات» من الفلتر." : "لا توجد عمليات مطابقة للفلاتر الحالية."}
+                {tab === "online" ? "لا توجد طلبات أونلاين في هذه الوردية." : "لا توجد عمليات مطابقة للفلاتر الحالية."}
               </div>
             ) : visibleOrders.map((order) => tab === "online" ? (
               <article key={order.id} className={`rounded-2xl border bg-card p-4 ${order.online_order_status === "cancelled" ? "border-red-500/30 opacity-90" : "border-amber-500/40"}`}>
