@@ -301,7 +301,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [onlineCancelOrderId, setOnlineCancelOrderId] = useState<string | null>(null);
   const [onlineCancelReason, setOnlineCancelReason] = useState("");
   const [search, setSearch] = useState("");
-  const [dateFilter, setDateFilter] = useState("today");
+  // The till works in shifts, so the list opens on the open shift. Today is one
+  // of the choices in the filter for whoever wants the calendar day.
+  const [dateFilter, setDateFilter] = useState("shift");
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [discountFilter, setDiscountFilter] = useState("all");
 
@@ -1557,7 +1559,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   }
 
   function resetFilters() {
-    setDateFilter("today");
+    setDateFilter("shift");
     setPaymentFilter("all");
     setDiscountFilter("all");
     setFilterFrom("");
@@ -2239,6 +2241,25 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             </div>
           )}
 
+          {tab !== "online" && dateFilter === "shift" && !sessionLoading && !session && (
+            <div className="rounded-2xl border border-amber-500/40 bg-amber-50/70 p-4 text-sm dark:bg-amber-950/20">
+              <p className="font-bold text-amber-800 dark:text-amber-200">مفيش وردية مفتوحة</p>
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                القائمة معمولة على «الوردية الحالية»، ومفيش وردية مفتوحة دلوقتي، فمفيش فواتير تابعة لوردية حالية. تقدر تشوف فواتير النهارده من الفلتر، وفيه كمان «كل الفترات».
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setDateFilter("today")} className="rounded-lg border border-amber-500/50 px-3 py-1.5 text-xs font-bold">
+                  عرض فواتير اليوم
+                </button>
+                {!showFilters && (
+                  <button type="button" onClick={() => setShowFilters(true)} className="rounded-lg border border-amber-500/50 px-3 py-1.5 text-xs font-bold">
+                    فتح الفلتر
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-3">
             {canCollect && tab === "online" && (
               <div className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">
@@ -2303,7 +2324,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             })}
             {visibleOrders.length === 0 && openTableGroups.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-                {tab === "online" ? "لا توجد طلبات أونلاين في هذه الوردية." : "لا توجد عمليات مطابقة للفلاتر الحالية."}
+                {tab === "online" ? "لا توجد طلبات أونلاين في هذه الوردية." : dateFilter === "shift" && !activeSessionId ? "مفيش وردية مفتوحة، فمفيش فواتير تابعة لوردية حالية. اختار «اليوم» أو «كل الفترات» من الفلتر." : "لا توجد عمليات مطابقة للفلاتر الحالية."}
               </div>
             ) : visibleOrders.map((order) => tab === "online" ? (
               <article key={order.id} className={`rounded-2xl border bg-card p-4 ${order.online_order_status === "cancelled" ? "border-red-500/30 opacity-90" : "border-amber-500/40"}`}>
