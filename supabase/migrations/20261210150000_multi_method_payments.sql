@@ -596,11 +596,15 @@ begin
       and o.tenant_id = v_session.tenant_id
       and o.deleted_at is null
   ),
+  -- Every bill collected in this shift, including one that was later refunded:
+  -- the report shows the money that came in and the money that went back on
+  -- separate lines, so the cash row and the refund row always add up to the
+  -- expected drawer instead of one hiding inside the other.
   paid as (
     select *
     from scope
-    where (payment_status = 'paid' or (status = 'completed' and payment_status is null))
-      and status not in ('cancelled', 'voided', 'refunded')
+    where (payment_status in ('paid', 'refunded') or (status = 'completed' and payment_status is null))
+      and status not in ('cancelled', 'voided')
   ),
   methods as (
     select p.method, count(distinct p.order_id) as orders_count, coalesce(sum(p.amount), 0) as total
@@ -650,7 +654,8 @@ begin
     select count(*) as order_count, coalesce(sum(total), 0) as total
     from scope
     where payment_status is distinct from 'paid'
-      and status not in ('cancelled', 'voided', 'refunded')
+      and payment_status is distinct from 'refunded'
+      and status not in ('cancelled', 'voided')
       and coalesce(online_order_status, '') <> 'cancelled'
   )
   select jsonb_build_object(
