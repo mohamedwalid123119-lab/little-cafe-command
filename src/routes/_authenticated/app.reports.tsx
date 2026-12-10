@@ -4,12 +4,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { ModulePage } from "@/components/module-page";
+import { useAppPreferences } from "@/components/app-preferences";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { Money } from "@/components/money";
 import { ORDER_TYPE_LABELS, PAYMENT_LABELS, presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
 import { csvDownload, localDateTime, money2 } from "@/lib/csv";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
+import { buildShiftReportHtml, printCafeHtml } from "@/lib/printing";
+import { buildShiftReportInput, type ShiftSummaryPayload } from "@/lib/shift-report";
+import { resolveTicketSettings, useTicketSettingsRows } from "@/lib/ticket-settings";
 
 export const Route = createFileRoute("/_authenticated/app/reports")({
   head: () => ({
@@ -103,6 +107,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 
 type ShiftRow = {
   id: string;
+  branch_id: string | null;
   opened_at: string;
   closed_at: string | null;
   opening_balance: number;
@@ -146,6 +151,12 @@ function Reports({
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
   const tenantTimeZone = (tenant as { timezone?: string | null } | null)?.timezone || "Africa/Cairo";
+  // A reprint is the till's sheet, so it prints with the cafe's own ticket
+  // settings and the language the app is running in, exactly like the close does.
+  const { language } = useAppPreferences();
+  const ticketSettingsRows = useTicketSettingsRows(tenantId);
+  const [printingShift, setPrintingShift] = useState<string | null>(null);
+  const [shiftPrintError, setShiftPrintError] = useState("");
 
   const [branch, setBranch] = useState(preferredBranch ?? "all");
   // The dashboard opens on the last 7 days, so this page does too. Opening on
@@ -186,7 +197,9 @@ function Reports({
 
       let sessionQuery = supabase
         .from("cash_sessions")
-        .select("id, opened_at, closed_at, opening_balance, expected_balance, closing_balance, status")
+        .select(
+          "id, branch_id, opened_at, closed_at, opening_balance, expected_balance, closing_balance, status",
+        )
         .eq("tenant_id", tenantId)
         .gte("opened_at", shifted(from, -2))
         .lte("opened_at", shifted(to, 2))
@@ -285,6 +298,47 @@ function Reports({
 
   function num(value: number | null | undefined) {
     return (value ?? 0).toLocaleString("ar-EG");
+  }
+
+  const branchNameById = new Map(branches.map((row) => [row.id, row.name]));
+
+  /**
+   * Reprint a shift that has already closed. The sheet is rebuilt from
+   * shift_summary, the same call the till reads at close, so it works days later
+   * on a device that never held that shift in memory.
+   */
+  async function printSavedShiftReport(shift: ShiftRow) {
+    if (shift.status !== "closed") {
+      setShiftPrintError("الوردية دي لسه مفتوحة. تقريرها بيتطبع من الكاشير لحظة الإغلاق.");
+      return;
+    }
+    setPrintingShift(shift.id);
+    setShiftPrintError("");
+    try {
+      const { data: summary, error } = await (supabase as any).rpc("shift_summary", {
+        _session: shift.id,
+      });
+      if (error) throw new Error(`تعذر قراءة أرقام الوردية من قاعدة البيانات: ${error.message}`);
+      const branchName = shift.branch_id ? branchNameById.get(shift.branch_id) : undefined;
+      const built = buildShiftReportInput(summary as ShiftSummaryPayload, {
+        cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
+        ...(branchName ? { branchName } : {}),
+        currency,
+        language,
+        settings: resolveTicketSettings(ticketSettingsRows, shift.branch_id),
+      });
+      if (!built.ok) {
+        throw new Error(
+          `الوردية المحفوظة ناقصة ${built.missing.join("، ")}، فمفيش طباعة بأرقام ناقصة.`,
+        );
+      }
+      const frame = printCafeHtml(buildShiftReportHtml(built.input));
+      if (!frame) throw new Error("المتصفح رفض يفتح نافذة الطباعة. جرّب تاني.");
+    } catch (error) {
+      setShiftPrintError(error instanceof Error ? error.message : "تعذر طباعة تقرير الوردية.");
+    } finally {
+      setPrintingShift(null);
+    }
   }
 
   const showCosts = canSeeCosts({ role, modules });
@@ -754,7 +808,7 @@ function Reports({
             <h2 className="mb-3 font-bold">تقرير الورديات</h2>
             {shifts.length ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] text-sm">
+                <table className="w-full min-w-[920px] text-sm">
                   <thead>
                     <tr className="border-b text-right text-muted-foreground">
                       <th className="p-3">الوردية</th>
@@ -765,6 +819,7 @@ function Reports({
                       <th className="p-3">المتوقع</th>
                       <th className="p-3">الإغلاق</th>
                       <th className="p-3">الفرق</th>
+                      <th className="p-3">طباعة</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -790,6 +845,21 @@ function Reports({
                           <td className={`p-3 tabular-nums font-bold ${difference !== null && Math.abs(difference) > 0.5 ? "text-red-600" : ""}`}>
                             {difference === null ? "—" : money(difference)}
                           </td>
+                          <td className="p-3">
+                            <button
+                              type="button"
+                              onClick={() => void printSavedShiftReport(shift)}
+                              disabled={shift.status !== "closed" || printingShift === shift.id}
+                              title={
+                                shift.status !== "closed"
+                                  ? "الوردية لسه مفتوحة، تقريرها بيتطبع من الكاشير عند الإغلاق"
+                                  : "اطبع نفس تقرير الإغلاق من جديد"
+                              }
+                              className="rounded-lg border bg-card px-3 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {printingShift === shift.id ? "بيطبع…" : "طباعة"}
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -798,6 +868,11 @@ function Reports({
               </div>
             ) : (
               <p className="py-5 text-center text-sm text-muted-foreground">لا توجد ورديات في الفترة.</p>
+            )}
+            {shiftPrintError && (
+              <p className="mt-3 rounded-lg border border-red-300 bg-red-50 p-2 text-xs font-bold text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+                {shiftPrintError}
+              </p>
             )}
             <p className="mt-3 text-xs text-muted-foreground">
               الفرق = رصيد الإغلاق ناقص المتوقع. الرقم بالأحمر يعني عجز أو زيادة في الدرج.
