@@ -15,7 +15,8 @@ import {
   type PaymentMethod, type PaymentPart,
 } from "@/lib/pos";
 import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
-import { groupOpenTableOrders } from "@/lib/table-orders";
+import { groupOpenTableOrders, groupOpenShiftTables, type OpenShiftTable, type OpenShiftTableRow } from "@/lib/table-orders";
+import { ShiftClosePanel } from "@/components/pos/shift-close-panel";
 import { Money } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
@@ -1640,6 +1641,86 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     }
     return blockers;
   }, [closingBalance, sessionOrders, pendingSales]);
+  // What stands between the cashier and a closed shift, straight from the database.
+  // The close itself refuses while any of these is open, so the list has to be on
+  // screen with a way out for each one, not only in the error message.
+  const { data: openShiftTableRows = [], refetch: refetchOpenShiftTables } = useQuery<OpenShiftTableRow[]>({
+    queryKey: ["pos-open-shift-tables", session?.id],
+    enabled: Boolean(session?.id),
+    refetchInterval: 10000,
+    refetchIntervalInBackground: true,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("open_shift_tables", { _session: session!.id });
+      if (error) throw error;
+      return (data ?? []) as OpenShiftTableRow[];
+    },
+  });
+  const openShiftTables = useMemo(() => groupOpenShiftTables(openShiftTableRows), [openShiftTableRows]);
+  const [shiftTableMessage, setShiftTableMessage] = useState<string | null>(null);
+  const [busyTableKey, setBusyTableKey] = useState<string | null>(null);
+
+  const refreshAfterShiftTableAction = async () => {
+    await Promise.all([
+      refetchOpenShiftTables(),
+      refetchOrders(),
+      queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] }),
+    ]);
+  };
+
+  const settleShiftTableMutation = useMutation({
+    mutationFn: async (table: OpenShiftTable) => {
+      for (const orderId of table.orderIds) {
+        const { error } = await (supabase as any).rpc("settle_open_table", {
+          _order: orderId,
+          _payment_method: paymentMethod,
+        });
+        if (error) throw error;
+      }
+      return table;
+    },
+    onMutate: (table) => { setBusyTableKey(table.key); setShiftTableMessage(null); },
+    onSuccess: async (table) => {
+      setShiftTableMessage(`اتحصّلت طاولة ${table.label} كاش على الوردية الحالية.`);
+      await refreshAfterShiftTableAction();
+    },
+    onError: (error) => setShiftTableMessage(error instanceof Error ? error.message : "تعذر تحصيل الطاولة."),
+    onSettled: () => setBusyTableKey(null),
+  });
+
+  const voidShiftTableMutation = useMutation({
+    mutationFn: async ({ table, reason }: { table: OpenShiftTable; reason: string }) => {
+      for (const orderId of table.orderIds) {
+        const { error } = await (supabase as any).rpc("void_open_table", { _order: orderId, _reason: reason });
+        if (error) throw error;
+      }
+      return table;
+    },
+    onMutate: ({ table }) => { setBusyTableKey(table.key); setShiftTableMessage(null); },
+    onSuccess: async (table) => {
+      setShiftTableMessage(`اتلغت طاولة ${table.label} والسبب متسجل في التقرير.`);
+      await refreshAfterShiftTableAction();
+    },
+    onError: (error) => setShiftTableMessage(error instanceof Error ? error.message : "تعذر إلغاء الطاولة."),
+    onSettled: () => setBusyTableKey(null),
+  });
+
+  const carryShiftTableMutation = useMutation({
+    mutationFn: async (table: OpenShiftTable) => {
+      for (const orderId of table.orderIds) {
+        const { error } = await (supabase as any).rpc("carry_open_table", { _order: orderId, _to_session: null });
+        if (error) throw error;
+      }
+      return table;
+    },
+    onMutate: (table) => { setBusyTableKey(table.key); setShiftTableMessage(null); },
+    onSuccess: async (table) => {
+      setShiftTableMessage(`طاولة ${table.label} هتفضل قاعد، وهتتحصّل على أول وردية تفتح.`);
+      await refreshAfterShiftTableAction();
+    },
+    onError: (error) => setShiftTableMessage(error instanceof Error ? error.message : "تعذر ترحيل الطاولة."),
+    onSettled: () => setBusyTableKey(null),
+  });
+
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -1914,6 +1995,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
           </div>
+          {openShiftTables.length > 0 && (
+            <div className="mt-3">
+              <ShiftClosePanel
+                tables={openShiftTables}
+                currency={shiftCurrency}
+                busyKey={busyTableKey}
+                message={shiftTableMessage}
+                onSettle={(table) => settleShiftTableMutation.mutate(table)}
+                onVoid={(table, reason) => voidShiftTableMutation.mutate({ table, reason })}
+                onCarry={(table) => carryShiftTableMutation.mutate(table)}
+              />
+            </div>
+          )}
           {closeShiftBlockers.length > 0 && (
             <ul className="mt-2 space-y-1 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
               {closeShiftBlockers.map((blocker) => <li key={blocker}>• {blocker}</li>)}
