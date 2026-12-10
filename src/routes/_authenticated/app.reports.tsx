@@ -36,6 +36,7 @@ type Report = {
     subtotal: number;
     discounts: number;
     taxes: number;
+    service?: number;
     total_sales: number;
     net_sales: number;
   };
@@ -357,7 +358,7 @@ function Reports({
         new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString();
       let request = (supabase as any)
         .from("orders")
-        .select("order_number, created_at, order_type, payment_method, subtotal, discount, tax, total, refunded_amount, status, payment_status, branch_id, deleted_at")
+        .select("order_number, created_at, order_type, payment_method, subtotal, discount, tax, service, total, refunded_amount, status, payment_status, branch_id, deleted_at")
         .eq("tenant_id", tenantId)
         .gte("created_at", shifted(from, -2))
         .lte("created_at", shifted(to, 2))
@@ -375,6 +376,7 @@ function Reports({
         subtotal: number | null;
         discount: number | null;
         tax: number | null;
+        service: number | null;
         total: number | null;
         refunded_amount: number | null;
         status: string | null;
@@ -399,6 +401,7 @@ function Reports({
             money2(order.subtotal),
             money2(order.discount),
             money2(order.tax),
+            money2(order.service),
             money2(order.total),
             money2(order.refunded_amount),
             order.payment_status ? PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status : "",
@@ -408,7 +411,7 @@ function Reports({
 
       csvDownload(
         `sales-${from}_${to}.csv`,
-        ["رقم الفاتورة", "التاريخ", "الوقت", "الفرع", "نوع الطلب", "طريقة الدفع", "قيمة الأصناف", "الخصم", "الضريبة", "الإجمالي", "المسترد", "حالة الدفع", "حالة الطلب"],
+        ["رقم الفاتورة", "التاريخ", "الوقت", "الفرع", "نوع الطلب", "طريقة الدفع", "قيمة الأصناف", "الخصم", "الضريبة", "الخدمة", "الإجمالي", "المسترد", "حالة الدفع", "حالة الطلب"],
         rows,
       );
     } catch (error) {
@@ -468,6 +471,7 @@ function Reports({
         ["عدد الطلبات", num(data.sales.orders_count)],
         ["الخصومات", money(data.sales.discounts)],
         ["الضرائب", money(data.sales.taxes)],
+        ["الخدمة", money(data.sales.service ?? 0)],
       ]
     : [];
 

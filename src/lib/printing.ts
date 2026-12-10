@@ -11,6 +11,8 @@ export type CafePrintOrder = {
   subtotal: number;
   discount: number;
   tax: number;
+  /** The service charge the bill carries; bills from before it existed leave it out. */
+  service?: number;
   total: number;
   paymentMethod: string | null;
   /** The bill's parts when it was paid by more than one method. */
@@ -488,15 +490,18 @@ function moneyDocumentHtml(params: {
   const timeText = Number.isNaN(created.getTime())
     ? ""
     : `${pad2(hour24 % 12 === 0 ? 12 : hour24 % 12)}:${pad2(created.getMinutes())} ${hour24 < 12 ? tr("ص", "AM") : tr("م", "PM")}`;
-  // A service charge the order carries without a column of its own still has to
-  // reach the paper, so it is read as the part of the net the rows do not explain.
-  const service = Math.max(
-    0,
-    Math.round(
-      (Number(order.total || 0) -
-        (Number(order.subtotal || 0) - Number(order.discount || 0) + Number(order.tax || 0))) * 100,
-    ) / 100,
-  );
+  // The bill's service charge reaches the paper as it was saved. A bill from before
+  // the charge existed still prints it as the part of the net the rows do not
+  // explain, so an old receipt reprints exactly as it was paid.
+  const service = order.service != null && Number.isFinite(Number(order.service))
+    ? Number(order.service)
+    : Math.max(
+      0,
+      Math.round(
+        (Number(order.total || 0) -
+          (Number(order.subtotal || 0) - Number(order.discount || 0) + Number(order.tax || 0))) * 100,
+      ) / 100,
+    );
 
   const infoCells = [
     `<div class="c"><span>${tr("طلب", "Order")}</span><b>${escapePrintHtml(order.orderNumber)}</b></div>`,
@@ -680,6 +685,8 @@ export type ShiftReportInput = {
   sales: number;
   discount: number;
   tax: number;
+  /** Service charge collected in the shift, when the cafe charges one. */
+  service?: number;
   methods: Array<{ method: string; total: number; orders_count?: number }>;
   openingBalance: number;
   expected: number;
@@ -845,6 +852,7 @@ export function buildShiftReportHtml(input: ShiftReportInput): string {
     <div><span>${escapePrintHtml(tr("طلبات", "Orders"))}</span><b>${escapePrintHtml(input.ordersCount)}</b></div>
     <div><span>${escapePrintHtml(tr("خصم", "Discount"))}</span><b>${escapePrintHtml(amount(input.discount))}</b></div>
     <div><span>${escapePrintHtml(tr("ضريبة", "Tax"))}</span><b>${escapePrintHtml(amount(input.tax))}</b></div>
+    <div><span>${escapePrintHtml(tr("خدمة", "Service"))}</span><b>${escapePrintHtml(amount(input.service ?? 0))}</b></div>
   </div>
 
   <h2>${escapePrintHtml(tr("طرق الدفع", "Payment methods"))}</h2>

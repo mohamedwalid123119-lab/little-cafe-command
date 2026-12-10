@@ -122,21 +122,27 @@ export const itemCount = (lines: CartLine[]) => lines.reduce((s, l) => s + l.qua
 export interface Totals {
   subtotal: number;
   discount: number;
+  service: number;
   tax: number;
   total: number;
 }
 
-/** Same rules as public.create_sale: discount capped to subtotal; VAT included in or added to prices. */
-export function computeTotals(lines: CartLine[], discount: number, vatPercent: number, pricesIncludeVat: boolean): Totals {
+/**
+ * Same rules as public.create_sale: discount capped to subtotal, the service charge
+ * taken on the discounted items, then VAT on the items plus the service, whether the
+ * menu prices include VAT or the VAT is added on top.
+ */
+export function computeTotals(lines: CartLine[], discount: number, vatPercent: number, pricesIncludeVat: boolean, servicePercent = 0): Totals {
   const subtotal = r2(lines.reduce((s, l) => s + lineTotal(l), 0));
   const disc = r2(Math.min(Math.max(Number.isFinite(discount) ? discount : 0, 0), subtotal));
   const vat = Number(vatPercent) || 0;
+  const service = r2(((subtotal - disc) * (Number(servicePercent) || 0)) / 100);
   if (pricesIncludeVat) {
-    const total = r2(subtotal - disc);
-    return { subtotal, discount: disc, tax: r2(total - total / (1 + vat / 100)), total };
+    const total = r2(subtotal - disc + service);
+    return { subtotal, discount: disc, service, tax: r2(total - total / (1 + vat / 100)), total };
   }
-  const tax = r2(((subtotal - disc) * vat) / 100);
-  return { subtotal, discount: disc, tax, total: r2(subtotal - disc + tax) };
+  const tax = r2(((subtotal - disc + service) * vat) / 100);
+  return { subtotal, discount: disc, service, tax, total: r2(subtotal - disc + service + tax) };
 }
 
 /** Change to hand back for a cash payment; null when the amount received is not enough. */
