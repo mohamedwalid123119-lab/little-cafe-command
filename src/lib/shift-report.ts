@@ -23,6 +23,7 @@ export type ShiftSummaryPayload = {
   sales: number;
   discount: number;
   tax: number;
+  service?: number;
   methods: Array<{ method: string; orders_count: number; total: number }>;
   drawer: {
     cash_in: number;
@@ -101,6 +102,7 @@ export function buildShiftReportInput(
     sales: Number(summary.sales ?? 0),
     discount: Number(summary.discount ?? 0),
     tax: Number(summary.tax ?? 0),
+    service: Number(summary.service ?? 0),
     methods: (summary.methods ?? []).map((row) => ({
       method: row.method,
       total: Number(row.total ?? 0),

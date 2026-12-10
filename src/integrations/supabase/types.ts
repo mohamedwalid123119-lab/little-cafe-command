@@ -1336,6 +1336,7 @@ export type Database = {
           order_number: number
           order_type: string
           payment_method: string | null
+          service: number
           status: string
           subtotal: number
           tax: number
@@ -1354,6 +1355,7 @@ export type Database = {
           order_number?: never
           order_type?: string
           payment_method?: string | null
+          service?: number
           status?: string
           subtotal?: number
           tax?: number
@@ -1372,6 +1374,7 @@ export type Database = {
           order_number?: never
           order_type?: string
           payment_method?: string | null
+          service?: number
           status?: string
           subtotal?: number
           tax?: number
@@ -2574,6 +2577,7 @@ export type Database = {
           name: string
           phone: string | null
           prices_include_vat: boolean
+          service_percent: number
           status: Database["public"]["Enums"]["tenant_status"]
           target_food_cost_percent: number
           timezone: string
@@ -2594,6 +2598,7 @@ export type Database = {
           name: string
           phone?: string | null
           prices_include_vat?: boolean
+          service_percent?: number
           status?: Database["public"]["Enums"]["tenant_status"]
           target_food_cost_percent?: number
           timezone?: string
@@ -2614,6 +2619,7 @@ export type Database = {
           name?: string
           phone?: string | null
           prices_include_vat?: boolean
+          service_percent?: number
           status?: Database["public"]["Enums"]["tenant_status"]
           target_food_cost_percent?: number
           timezone?: string

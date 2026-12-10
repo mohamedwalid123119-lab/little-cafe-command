@@ -58,6 +58,7 @@ const tillInput: ShiftReportInput = {
   sales: 2000,
   discount: 25,
   tax: 140,
+  service: 0,
   methods: [
     { method: "cash", total: 1500, orders_count: 8 },
     { method: "instapay", total: 350, orders_count: 3 },

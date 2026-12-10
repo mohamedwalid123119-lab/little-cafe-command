@@ -41,13 +41,28 @@ describe("cart", () => {
 describe("totals (mirror of create_sale)", () => {
   const cart = addToCart(addToCart([], latte, 2), esp); // 120 + 35.5 = 155.5
   it("no VAT", () => {
-    expect(computeTotals(cart, 10, 0, true)).toEqual({ subtotal: 155.5, discount: 10, tax: 0, total: 145.5 });
+    expect(computeTotals(cart, 10, 0, true)).toEqual({ subtotal: 155.5, discount: 10, service: 0, tax: 0, total: 145.5 });
   });
   it("VAT included in prices: total unchanged, tax extracted", () => {
-    expect(computeTotals(cart, 0, 14, true)).toEqual({ subtotal: 155.5, discount: 0, tax: 19.1, total: 155.5 });
+    expect(computeTotals(cart, 0, 14, true)).toEqual({ subtotal: 155.5, discount: 0, service: 0, tax: 19.1, total: 155.5 });
   });
   it("VAT added on top of prices after discount", () => {
-    expect(computeTotals(cart, 5.5, 14, false)).toEqual({ subtotal: 155.5, discount: 5.5, tax: 21, total: 171 });
+    expect(computeTotals(cart, 5.5, 14, false)).toEqual({ subtotal: 155.5, discount: 5.5, service: 0, tax: 21, total: 171 });
+  });
+  it("service charge is taken on the items, and VAT is charged on items plus service", () => {
+    const t = computeTotals(cart, 0, 14, false, 15);
+    expect(t.service).toBe(23.33);
+    expect(t.tax).toBe(25.04);
+    expect(t.total).toBe(203.87);
+  });
+  it("with VAT inside the prices, the service is added and the VAT is read out of the gross", () => {
+    const t = computeTotals(cart, 0, 14, true, 15);
+    expect(t.service).toBe(23.33);
+    expect(t.tax).toBe(21.96);
+    expect(t.total).toBe(178.83);
+  });
+  it("a cafe with no service charge adds nothing", () => {
+    expect(computeTotals(cart, 0, 14, false, 0)).toEqual(computeTotals(cart, 0, 14, false));
   });
   it("discount cannot exceed subtotal or be negative", () => {
     expect(computeTotals(cart, 999, 0, true).total).toBe(0);

@@ -112,6 +112,9 @@ function Settings({ tenantId }: { tenantId: string }) {
     String(tenant.target_food_cost_percent ?? 30),
   );
   const [vat, setVat] = useState(String(tenant.vat_percent ?? 0));
+  const [servicePercent, setServicePercent] = useState(
+    String(tenant.service_percent ?? 0),
+  );
   const [pricesIncludeVat, setPricesIncludeVat] = useState(
     Boolean(tenant.prices_include_vat),
   );
@@ -137,6 +140,7 @@ function Settings({ tenantId }: { tenantId: string }) {
       const cleanName = name.trim();
       const cost = Number(targetCost);
       const vatValue = Number(vat);
+      const serviceValue = Number(servicePercent);
 
       if (cleanName.length < 2) {
         throw new Error(
@@ -156,6 +160,12 @@ function Settings({ tenantId }: { tenantId: string }) {
         );
       }
 
+      if (!Number.isFinite(serviceValue) || serviceValue < 0 || serviceValue > 100) {
+        throw new Error(
+          tr("نسبة الخدمة يجب أن تكون بين 0 و100.", "Service charge must be between 0 and 100."),
+        );
+      }
+
       const { error } = await supabase
         .from("tenants")
         .update({
@@ -167,6 +177,7 @@ function Settings({ tenantId }: { tenantId: string }) {
           locale,
           target_food_cost_percent: cost,
           vat_percent: vatValue,
+          service_percent: serviceValue,
           prices_include_vat: pricesIncludeVat,
         })
         .eq("id", tenantId);
@@ -427,6 +438,27 @@ function Settings({ tenantId }: { tenantId: string }) {
               onChange={(e) => setVat(e.target.value)}
               className="w-full rounded-lg border bg-background p-3"
             />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">
+              {tr("نسبة الخدمة %", "Service Charge %")}
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.1"
+              value={servicePercent}
+              onChange={(e) => setServicePercent(e.target.value)}
+              className="w-full rounded-lg border bg-background p-3"
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              {tr(
+                "تتحسب على الفاتورة بعد الخصم وقبل الضريبة. سيبها 0 لو مش بتتحصل.",
+                "Charged on the bill after discount, before VAT. Leave 0 for no charge.",
+              )}
+            </p>
           </div>
         </div>
 

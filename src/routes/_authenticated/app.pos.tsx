@@ -86,6 +86,7 @@ type OrderRow = {
   subtotal?: number;
   discount?: number;
   tax?: number;
+  service?: number;
   payment_method: string | null;
   created_at: string;
   created_by?: string | null;
@@ -535,7 +536,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         .from("orders")
         .select(`
           id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
-          subtotal, discount, tax, total, payment_method, created_at, table_label, created_by,
+          subtotal, discount, tax, service, total, payment_method, created_at, table_label, created_by,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason, refunded_amount, shisha_status,
           order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity, station)
         `)
@@ -712,6 +713,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         subtotal: Number(order.subtotal ?? 0),
         discount: Number(order.discount ?? 0),
         tax: Number(order.tax ?? 0),
+        service: Number(order.service ?? 0),
         total: Number(order.total ?? 0),
         paymentMethod: order.payment_method ?? null,
         paymentParts: parts,
@@ -810,7 +812,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     const tickets: CafePrintOrder[] = tableOrders.map(order => ({
       orderNumber: order.order_number ?? "—", orderType: order.order_type, tableLabel: order.table_label ?? tableLabel,
       createdAt: order.created_at, notes: order.notes ?? null, subtotal: Number(order.subtotal ?? 0),
-      discount: Number(order.discount ?? 0), tax: Number(order.tax ?? 0), total: Number(order.total ?? 0),
+      discount: Number(order.discount ?? 0), tax: Number(order.tax ?? 0), service: Number(order.service ?? 0), total: Number(order.total ?? 0),
       paymentMethod: order.payment_method ?? null,
       items: (order.order_items ?? []).map(item => ({ name: item.product_name, quantity: Number(item.quantity),
         unitPrice: Number(item.unit_price ?? 0), lineTotal: Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), notes: item.notes ?? null })),
@@ -843,8 +845,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   };
 
   const totals = useMemo(
-    () => computeTotals(cart, Number(discount) || 0, Number(tenant.vat_percent) || 0, tenant.prices_include_vat),
-    [cart, discount, tenant.vat_percent, tenant.prices_include_vat],
+    () => computeTotals(cart, Number(discount) || 0, Number(tenant.vat_percent) || 0, tenant.prices_include_vat, Number(tenant.service_percent) || 0),
+    [cart, discount, tenant.vat_percent, tenant.prices_include_vat, tenant.service_percent],
   );
 
   const products = useMemo(() => {
@@ -2496,6 +2498,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               <div className="space-y-2 border-t pt-4 text-sm">
                 <div className="flex justify-between"><span>الإجمالي قبل الخصم</span><b>{money(totals.subtotal, tenant.currency)}</b></div>
                 <div className="flex justify-between"><span>الخصم</span><b>{money(totals.discount, tenant.currency)}</b></div>
+                <div className="flex justify-between"><span>الخدمة</span><b>{money(totals.service, tenant.currency)}</b></div>
                 <div className="flex justify-between"><span>الضريبة</span><b>{money(totals.tax, tenant.currency)}</b></div>
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
               </div>
