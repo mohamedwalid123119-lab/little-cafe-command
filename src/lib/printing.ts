@@ -50,6 +50,22 @@ function money(value: number, currency: string): string {
   return `${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${escapePrintHtml(currency)}`;
 }
 
+/** How every method is named on paper, in both languages. */
+const PAYMENT_METHOD_NAMES: Record<string, [string, string]> = {
+  cash: ["كاش", "Cash"],
+  instapay: ["إنستا باي", "InstaPay"],
+  card: ["بطاقة", "Card"],
+  wallet: ["محفظة", "Wallet"],
+  bank_transfer: ["تحويل بنكي", "Bank transfer"],
+  other: ["أخرى", "Other"],
+  split: ["مقسومة", "Split"],
+};
+
+function paymentMethodName(method: string, tr: (ar: string, en: string) => string): string {
+  const pair = PAYMENT_METHOD_NAMES[method];
+  return pair ? tr(pair[0], pair[1]) : method;
+}
+
 /**
  * What the owner can change about a printed ticket. Every field is optional and
  * omitting it reproduces the ticket the app printed before settings existed.
@@ -131,37 +147,13 @@ export function buildCafePrintHtml({
       <td class="qty">${escapePrintHtml(item.quantity)}</td>
       ${showPrices ? `<td class="amount">${money(item.lineTotal, currency)}</td>` : ""}
     </tr>`).join("");
-  const paymentNames: Record<string, [string, string]> = {
-    cash: ["كاش", "Cash"],
-    instapay: ["إنستا باي", "InstaPay"],
-    card: ["بطاقة", "Card"],
-    wallet: ["محفظة", "Wallet"],
-    bank_transfer: ["تحويل بنكي", "Bank transfer"],
-    other: ["أخرى", "Other"],
-    split: ["مقسومة", "Split"],
-  };
-  const paymentName = (method: string) => {
-    const pair = paymentNames[method];
-    return pair ? tr(pair[0], pair[1]) : method;
-  };
+  const paymentName = (method: string) => paymentMethodName(method, tr);
   const paymentLabel = order.paymentMethod ? paymentName(order.paymentMethod) : tr("غير محدد", "Unspecified");
-  // A bill paid by more than one method prints every part: the customer and the
-  // cashier both have to see where the money went.
-  const paymentParts = (order.paymentParts ?? []).filter((part) => Number(part.amount) > 0);
-  const paymentPartsLine = paymentParts.length > 1
-    ? paymentParts
-      .map((part) => `${paymentName(part.method)} ${Number(part.amount).toLocaleString(isArabic ? "ar-EG" : "en-US", { maximumFractionDigits: 2 })}`)
-      .join(" + ")
-    : "";
-  const totals = isReceipt || isCustomerBill ? `
-    <section class="totals">
-      <div><span>${tr("قبل الخصم", "Subtotal")}</span><b>${money(order.subtotal, currency)}</b></div>
-      <div><span>${tr("الخصم", "Discount")}</span><b>${money(order.discount, currency)}</b></div>
-      <div><span>${tr("الضريبة", "Tax")}</span><b>${money(order.tax, currency)}</b></div>
-      <div class="grand"><span>${tr("الإجمالي", "Total")}</span><b>${money(order.total, currency)}</b></div>
-      <div>${isCustomerBill ? "<b>غير مدفوعة — التحصيل في الكاشير</b>" : `<span>${tr("طريقة الدفع", "Payment method")}</span><b>${escapePrintHtml(paymentLabel)}</b>`}</div>
-      ${!isCustomerBill && paymentPartsLine ? `<div class="parts"><span>${tr("التوزيع", "Breakdown")}</span><b>${escapePrintHtml(paymentPartsLine)}</b></div>` : ""}
-    </section>` : "";
+  // A bill paid by more than one method carries every part, so the document that
+  // prints can show where the money went instead of only that it was split.
+  const paymentParts = (order.paymentParts ?? [])
+    .filter((part) => Number(part.amount) > 0)
+    .map((part) => ({ method: part.method, amount: Number(part.amount) }));
   if (isReceipt || isCustomerBill) {
     return moneyDocumentHtml({
       isArabic,
@@ -181,6 +173,7 @@ export function buildCafePrintHtml({
       order,
       orderType,
       currency,
+      paymentParts: isCustomerBill ? [] : paymentParts,
       paymentLine: isCustomerBill
         ? tr("غير مدفوعة — التحصيل في الكاشير", "Unpaid — collect at the cashier")
         : `${tr("مدفوعة", "Paid")} — ${escapePrintHtml(paymentLabel)}`,
@@ -475,6 +468,8 @@ function moneyDocumentHtml(params: {
   order: CafePrintOrder;
   orderType: string;
   currency: string;
+  /** Every method the bill was paid by, when it was paid by more than one. */
+  paymentParts: Array<{ method: string; amount: number }>;
   paymentLine: string;
   thankSub: string;
   tr: (ar: string, en: string) => string;
@@ -524,6 +519,18 @@ function moneyDocumentHtml(params: {
     </tr>`,
     )
     .join("");
+
+  // The breakdown the customer needs when the bill was paid in more than one
+  // method: each method with its own amount, in the paper's own number format.
+  // A one-method bill prints no row at all, exactly as before.
+  const paymentPartsLine = params.paymentParts.length > 1
+    ? params.paymentParts
+      .map((part) => `${paymentMethodName(part.method, tr)} ${amount(part.amount)}`)
+      .join(" + ")
+    : "";
+  const paymentPartsRow = paymentPartsLine
+    ? `<div class="netparts"><span>${tr("التوزيع", "Breakdown")}</span><b>${escapePrintHtml(paymentPartsLine)}</b></div>`
+    : "";
 
   const qr = qrSvgFor(params.qrTarget);
   const qrCell = qr
@@ -600,6 +607,9 @@ function moneyDocumentHtml(params: {
   .netrow b { font-size: ${px(19)}; font-weight: 800; line-height: 1; white-space: nowrap; }
   .netrow b small { font-size: ${px(9)}; font-weight: 700; }
   .netpay { text-align: center; font-size: ${px(10)}; font-weight: 700; padding: 1mm 1.6mm; }
+  .netparts { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; padding: 1mm 1.6mm; border-top: 0.35mm solid #111; }
+  .netparts span { font-size: ${px(10)}; font-weight: 700; }
+  .netparts b { font-size: ${px(10)}; font-weight: 800; }
   .thanks { display: flex; align-items: stretch; border: 0.35mm solid #111; margin-top: 1mm; }
   .thanks .qrcell { flex: 0 0 21mm; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6mm; padding: 1mm 0.8mm; border-inline-start: 0.35mm solid #111; }
   .thanks .qrcell svg { width: 13mm; height: 13mm; }
@@ -643,6 +653,7 @@ function moneyDocumentHtml(params: {
   <div class="net">
     <div class="netrow"><span>${tr("الصافي", "Net")}</span><b>${amount(order.total)} <small>${escapePrintHtml(currencyLabel)}</small></b></div>
     <div class="netpay">${params.paymentLine}</div>
+    ${paymentPartsRow}
   </div>
   <div class="thanks">
     <div class="txt"><b>${tr("شكرًا لزيارتكم", "Thank you for visiting")}</b><span>${escapePrintHtml(params.thankSub)}</span></div>

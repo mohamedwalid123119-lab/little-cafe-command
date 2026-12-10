@@ -661,7 +661,25 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     await recordOrderPrint(orderId, "receipt");
   }
 
-  async function printReceiptFor(order: OrderRow, parts?: PaymentPart[]): Promise<boolean> {
+  /**
+   * The bill's parts as the database holds them. Every receipt reads them here
+   * instead of carrying them from the till, so the paper a customer walks out
+   * with and a reprint months later are the same document.
+   */
+  async function fetchOrderPaymentParts(orderId: string): Promise<PaymentPart[]> {
+    const { data, error } = await (supabase as any)
+      .from("order_payments")
+      .select("method, amount")
+      .eq("order_id", orderId)
+      .order("created_at");
+    if (error) return [];
+    return ((data ?? []) as { method: string; amount: number }[])
+      .map((part) => ({ method: part.method as PaymentMethod, amount: Number(part.amount) }))
+      .filter((part) => Number.isFinite(part.amount) && part.amount > 0);
+  }
+
+  async function printReceiptFor(order: OrderRow): Promise<boolean> {
+    const parts = await fetchOrderPaymentParts(order.id);
     const html = buildCafePrintHtml({
       kind: "receipt",
       language,
@@ -679,9 +697,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         tax: Number(order.tax ?? 0),
         total: Number(order.total ?? 0),
         paymentMethod: order.payment_method ?? null,
-        ...(parts && parts.length > 0
-          ? { paymentParts: parts.map((part) => ({ method: part.method, amount: part.amount })) }
-          : {}),
+        paymentParts: parts,
         cashierName: actorName(order.created_by),
         items: (order.order_items ?? []).map((item) => ({
           name: item.product_name,
@@ -720,6 +736,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       toast.error("تذكرة التحضير متاحة للطلبات المرسلة للباريستا فقط.");
       return;
     }
+    // A reprint reads the parts the bill was actually paid with, so it carries the
+    // same breakdown as the copy the customer left with.
+    const parts = kind === "receipt" ? await fetchOrderPaymentParts(selectedOrder.id) : [];
     const printWindow = window.open("", "_blank", "width=420,height=720");
     if (!printWindow) {
       toast.error("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.");
@@ -743,6 +762,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         tax: Number(selectedOrder.tax ?? 0),
         total: Number(selectedOrder.total ?? 0),
         paymentMethod: selectedOrder.payment_method ?? null,
+        paymentParts: parts,
         cashierName: actorName(selectedOrder.created_by),
         items: (selectedOrder.order_items ?? []).map((item) => ({
           name: item.product_name,
@@ -1410,7 +1430,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             ...paid,
             payment_method: parts.length > 1 ? "split" : parts[0].method,
             payment_status: "paid",
-          }, parts);
+          });
         }
       }
       await refreshData();
