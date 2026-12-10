@@ -202,10 +202,12 @@ export function cashVariance(
 
 export const PAYMENT_LABELS: Record<string, string> = {
   cash: "كاش",
+  instapay: "إنستا باي",
   card: "كارت",
   wallet: "محفظة إلكترونية",
   bank_transfer: "تحويل بنكي",
   other: "أخرى",
+  split: "مقسومة على أكتر من طريقة",
 };
 
 export const ORDER_TYPE_LABELS: Record<string, string> = {

@@ -100,6 +100,10 @@ export type ShiftReportPayload = {
   cashSales: number;
   cardSales: number;
   walletSales: number;
+  /** Every method the shift took. When present it replaces the three fixed ones. */
+  methods?: Array<{ method: string; total: number }>;
+  /** Offline bills that reached the server after the shift they were taken in closed. */
+  lateOrders?: number;
   openingBalance: number;
   expectedBalance: number | null;
   closingBalance: number | null;
@@ -115,7 +119,25 @@ export function buildShiftReportText(payload: ShiftReportPayload): string {
   lines.push(`${localStamp(payload.openedAt, payload.timeZone)} — ${localStamp(payload.closedAt, payload.timeZone)}`);
   lines.push("");
   lines.push(`المبيعات: ${money(payload.sales, payload.currency)} من ${payload.ordersCount} طلب`);
-  lines.push(`كاش: ${money(payload.cashSales, payload.currency)} · كارت: ${money(payload.cardSales, payload.currency)} · محفظة: ${money(payload.walletSales, payload.currency)}`);
+  if (payload.methods && payload.methods.length > 0) {
+    const names: Record<string, string> = {
+      cash: "كاش",
+      instapay: "إنستا باي",
+      card: "كارت",
+      wallet: "محفظة",
+      bank_transfer: "تحويل بنكي",
+      other: "أخرى",
+    };
+    lines.push(payload.methods
+      .filter((row) => Number(row.total) !== 0)
+      .map((row) => `${names[row.method] ?? row.method}: ${money(row.total, payload.currency)}`)
+      .join(" · "));
+  } else {
+    lines.push(`كاش: ${money(payload.cashSales, payload.currency)} · كارت: ${money(payload.cardSales, payload.currency)} · محفظة: ${money(payload.walletSales, payload.currency)}`);
+  }
+  if (payload.lateOrders && payload.lateOrders > 0) {
+    lines.push(`بيعات أوفلاين وصلت متأخرة: ${payload.lateOrders}`);
+  }
   lines.push(`رصيد الفتح: ${money(payload.openingBalance, payload.currency)}`);
   if (payload.expectedBalance != null) {
     lines.push(`المتوقع في الدرج: ${money(payload.expectedBalance, payload.currency)}`);

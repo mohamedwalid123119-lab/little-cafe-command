@@ -692,9 +692,12 @@ function Reports({
                   <div>
                     <p className="font-medium">
                       {item.payment_method === "cash" ? "كاش" :
+                       item.payment_method === "instapay" ? "إنستا باي" :
                        item.payment_method === "card" ? "كارت" :
                        item.payment_method === "wallet" ? "محفظة إلكترونية" :
-                       item.payment_method === "other" ? "أخرى" : item.payment_method}
+                       item.payment_method === "bank_transfer" ? "تحويل بنكي" :
+                       item.payment_method === "other" ? "أخرى" :
+                       item.payment_method === "split" ? "مقسومة على أكتر من طريقة" : item.payment_method}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {num(item.orders_count)} طلب

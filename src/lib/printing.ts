@@ -13,6 +13,8 @@ export type CafePrintOrder = {
   tax: number;
   total: number;
   paymentMethod: string | null;
+  /** The bill's parts when it was paid by more than one method. */
+  paymentParts?: Array<{ method: string; amount: number }>;
   /** Who rang it up; empty prints no cashier cell at all. */
   cashierName?: string | null;
   items: Array<{
@@ -129,15 +131,28 @@ export function buildCafePrintHtml({
       <td class="qty">${escapePrintHtml(item.quantity)}</td>
       ${showPrices ? `<td class="amount">${money(item.lineTotal, currency)}</td>` : ""}
     </tr>`).join("");
-  const paymentLabel = order.paymentMethod === "cash"
-    ? tr("كاش", "Cash")
-    : order.paymentMethod === "card"
-      ? tr("بطاقة", "Card")
-      : order.paymentMethod === "wallet"
-        ? tr("محفظة", "Wallet")
-        : order.paymentMethod === "bank_transfer"
-          ? tr("تحويل بنكي", "Bank transfer")
-          : order.paymentMethod ?? tr("غير محدد", "Unspecified");
+  const paymentNames: Record<string, [string, string]> = {
+    cash: ["كاش", "Cash"],
+    instapay: ["إنستا باي", "InstaPay"],
+    card: ["بطاقة", "Card"],
+    wallet: ["محفظة", "Wallet"],
+    bank_transfer: ["تحويل بنكي", "Bank transfer"],
+    other: ["أخرى", "Other"],
+    split: ["مقسومة", "Split"],
+  };
+  const paymentName = (method: string) => {
+    const pair = paymentNames[method];
+    return pair ? tr(pair[0], pair[1]) : method;
+  };
+  const paymentLabel = order.paymentMethod ? paymentName(order.paymentMethod) : tr("غير محدد", "Unspecified");
+  // A bill paid by more than one method prints every part: the customer and the
+  // cashier both have to see where the money went.
+  const paymentParts = (order.paymentParts ?? []).filter((part) => Number(part.amount) > 0);
+  const paymentPartsLine = paymentParts.length > 1
+    ? paymentParts
+      .map((part) => `${paymentName(part.method)} ${Number(part.amount).toLocaleString(isArabic ? "ar-EG" : "en-US", { maximumFractionDigits: 2 })}`)
+      .join(" + ")
+    : "";
   const totals = isReceipt || isCustomerBill ? `
     <section class="totals">
       <div><span>${tr("قبل الخصم", "Subtotal")}</span><b>${money(order.subtotal, currency)}</b></div>
@@ -145,6 +160,7 @@ export function buildCafePrintHtml({
       <div><span>${tr("الضريبة", "Tax")}</span><b>${money(order.tax, currency)}</b></div>
       <div class="grand"><span>${tr("الإجمالي", "Total")}</span><b>${money(order.total, currency)}</b></div>
       <div>${isCustomerBill ? "<b>غير مدفوعة — التحصيل في الكاشير</b>" : `<span>${tr("طريقة الدفع", "Payment method")}</span><b>${escapePrintHtml(paymentLabel)}</b>`}</div>
+      ${!isCustomerBill && paymentPartsLine ? `<div class="parts"><span>${tr("التوزيع", "Breakdown")}</span><b>${escapePrintHtml(paymentPartsLine)}</b></div>` : ""}
     </section>` : "";
   if (isReceipt || isCustomerBill) {
     return moneyDocumentHtml({
@@ -636,6 +652,193 @@ function moneyDocumentHtml(params: {
   ${contactRows ? `<div class="contacts">${contactRows}</div>` : ""}
 </div>
 <div class="brand">CAFE OS</div>
+</body>
+</html>`;
+}
+
+/** Everything the printed shift report shows, already added up by the database. */
+export type ShiftReportInput = {
+  cafeName: string;
+  branchName?: string;
+  currency: string;
+  language?: "ar" | "en";
+  settings?: CafePrintSettings | null;
+  openedAt: string;
+  closedAt: string;
+  ordersCount: number;
+  sales: number;
+  discount: number;
+  tax: number;
+  methods: Array<{ method: string; total: number; orders_count?: number }>;
+  openingBalance: number;
+  expected: number;
+  counted: number | null;
+  variance: number | null;
+  withdrawals: number;
+  deposits: number;
+  cashRefunded?: number;
+  refundsTotal?: number;
+  unpaidCount: number;
+  unpaidTotal: number;
+  splitCount?: number;
+  splitTotal?: number;
+  lateCount?: number;
+  lateTotal?: number;
+  printedAt?: string;
+};
+
+/**
+ * The shift close on paper. It prints from the same place the tickets do (an
+ * off-screen frame handed to the browser's print dialog), on the same 80mm roll,
+ * and carries the per-method breakdown and the drawer figures the owner signs
+ * off on, so a shift can be filed without a screenshot.
+ */
+export function buildShiftReportHtml(input: ShiftReportInput): string {
+  const isArabic = input.language !== "en";
+  const tr = (ar: string, en: string) => (isArabic ? ar : en);
+  const scale = input.settings?.font_size === "small" ? 0.92 : input.settings?.font_size === "large" ? 1.15 : 1;
+  const px = (base: number) => `${Math.round(base * scale * 10) / 10}px`;
+  const headerName = (input.settings?.header_name ?? "").trim() || input.cafeName;
+  const headerLines = [input.branchName, input.settings?.header_branch, input.settings?.header_phone, input.settings?.header_address]
+    .map((value) => (value ?? "").trim())
+    .filter(Boolean)
+    .filter((value, index, all) => all.indexOf(value) === index);
+  const stamp = (iso: string) => {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return "";
+    const pad2 = (value: number) => String(value).padStart(2, "0");
+    return `${pad2(at.getDate())}/${pad2(at.getMonth() + 1)}/${at.getFullYear()} ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+  };
+  const amount = (value: number | null | undefined) => money(Number(value ?? 0), input.currency);
+  const methodNames: Record<string, [string, string]> = {
+    cash: ["كاش", "Cash"],
+    instapay: ["إنستا باي", "InstaPay"],
+    card: ["بطاقة", "Card"],
+    wallet: ["محفظة", "Wallet"],
+    bank_transfer: ["تحويل بنكي", "Bank transfer"],
+    other: ["أخرى", "Other"],
+  };
+  const methodName = (method: string) => {
+    const pair = methodNames[method];
+    return pair ? tr(pair[0], pair[1]) : method;
+  };
+  const methodRows = input.methods.length
+    ? input.methods
+      .filter((row) => Number(row.total) !== 0)
+      .map((row) => `<tr>
+        <td>${escapePrintHtml(methodName(row.method))}${row.orders_count ? `<small> · ${escapePrintHtml(row.orders_count)}</small>` : ""}</td>
+        <td class="amount">${escapePrintHtml(amount(row.total))}</td>
+      </tr>`)
+      .join("")
+    : `<tr><td colspan="2" class="muted">${tr("لا توجد مبيعات محصلة", "No collected sales")}</td></tr>`;
+  const drawerRows: Array<[string, string]> = [
+    [tr("رصيد الفتح", "Opening balance"), amount(input.openingBalance)],
+    [tr("داخل الدرج (كاش)", "Cash in the drawer"), amount(input.methods.find((row) => row.method === "cash")?.total ?? 0)],
+    [tr("سحوبات نقدية", "Cash withdrawals"), amount(input.withdrawals)],
+    [tr("إضافات نقدية", "Cash deposits"), amount(input.deposits)],
+    [tr("مرتجع نقدي", "Cash refunded"), amount(input.cashRefunded ?? 0)],
+    [tr("المتوقع في الدرج", "Expected in the drawer"), amount(input.expected)],
+  ];
+  if (input.counted != null) drawerRows.push([tr("المعدود فعليًا", "Counted"), amount(input.counted)]);
+  if (input.variance != null) drawerRows.push([tr("الفرق", "Difference"), amount(input.variance)]);
+  const outside = input.methods
+    .filter((row) => row.method !== "cash")
+    .reduce((sum, row) => sum + Number(row.total ?? 0), 0);
+  const notes: string[] = [];
+  if (input.splitCount && input.splitCount > 0) {
+    notes.push(`${tr("فواتير مقسومة", "Split bills")}: ${input.splitCount} · ${amount(input.splitTotal ?? 0)}`);
+  }
+  if (outside > 0) {
+    notes.push(`${tr("محصّل خارج الدرج", "Collected outside the drawer")}: ${amount(outside)}`);
+  }
+  if (input.lateCount && input.lateCount > 0) {
+    notes.push(`${tr("بيعات أوفلاين وصلت متأخرة", "Late offline sales")}: ${input.lateCount} · ${amount(input.lateTotal ?? 0)}`);
+  }
+  if (input.unpaidCount > 0) {
+    notes.push(`${tr("طلبات غير محصلة", "Uncollected orders")}: ${input.unpaidCount} · ${amount(input.unpaidTotal)}`);
+  }
+  if (input.refundsTotal && input.refundsTotal > 0) {
+    notes.push(`${tr("إجمالي المرتجعات", "Refunds")}: ${amount(input.refundsTotal)}`);
+  }
+  const printedAt = input.printedAt ?? new Date().toISOString();
+
+  return `<!doctype html>
+<html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8" />
+<title>${escapePrintHtml(tr("تقرير وردية", "Shift report"))} — ${escapePrintHtml(headerName)}</title>
+<style>
+  @page { size: 80mm auto; margin: 4mm; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Tajawal", "Cairo", "Segoe UI", Tahoma, sans-serif;
+    color: #111;
+    background: #fff;
+    width: 72mm;
+    font-size: ${px(12)};
+  }
+  .head { text-align: center; border-bottom: 1px dashed #111; padding-bottom: 6px; }
+  .head h1 { margin: 0; font-size: ${px(18)}; letter-spacing: .5px; }
+  .head p { margin: 2px 0 0; font-size: ${px(10)}; color: #333; }
+  .title { text-align: center; margin: 8px 0 4px; font-size: ${px(14)}; font-weight: 800; }
+  .window { text-align: center; font-size: ${px(10)}; color: #333; margin-bottom: 6px; }
+  .big { text-align: center; border: 1px solid #111; border-radius: 6px; padding: 6px; margin: 6px 0; }
+  .big span { display: block; font-size: ${px(10)}; color: #444; }
+  .big b { font-size: ${px(20)}; }
+  .grid { display: flex; gap: 6px; margin: 4px 0 8px; }
+  .grid div { flex: 1; border: 1px solid #ccc; border-radius: 6px; padding: 4px; text-align: center; }
+  .grid span { display: block; font-size: ${px(9)}; color: #555; }
+  .grid b { font-size: ${px(12)}; }
+  h2 { font-size: ${px(11)}; margin: 8px 0 2px; padding-bottom: 2px; border-bottom: 1px solid #111; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 3px 0; font-size: ${px(11)}; border-bottom: 1px dotted #ccc; }
+  td small { color: #666; font-size: ${px(9)}; }
+  td.amount { text-align: left; font-weight: 700; white-space: nowrap; }
+  html[dir="rtl"] td.amount { text-align: left; }
+  tr:last-child td { border-bottom: 0; }
+  .muted { color: #777; text-align: center; }
+  ul { margin: 2px 0 0; padding-inline-start: 14px; }
+  li { font-size: ${px(10)}; margin: 2px 0; }
+  .foot { margin-top: 8px; border-top: 1px dashed #111; padding-top: 4px; text-align: center; font-size: ${px(9)}; color: #444; }
+  .variance { font-weight: 800; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>${escapePrintHtml(headerName)}</h1>
+    ${headerLines.map((line) => `<p>${escapePrintHtml(line)}</p>`).join("")}
+  </div>
+
+  <div class="title">${escapePrintHtml(tr("تقرير إغلاق وردية", "Shift close report"))}</div>
+  <div class="window">${escapePrintHtml(stamp(input.openedAt))} — ${escapePrintHtml(stamp(input.closedAt))}</div>
+
+  <div class="big">
+    <span>${escapePrintHtml(tr("المبيعات المحصلة", "Collected sales"))}</span>
+    <b>${escapePrintHtml(amount(input.sales))}</b>
+  </div>
+
+  <div class="grid">
+    <div><span>${escapePrintHtml(tr("طلبات", "Orders"))}</span><b>${escapePrintHtml(input.ordersCount)}</b></div>
+    <div><span>${escapePrintHtml(tr("خصم", "Discount"))}</span><b>${escapePrintHtml(amount(input.discount))}</b></div>
+    <div><span>${escapePrintHtml(tr("ضريبة", "Tax"))}</span><b>${escapePrintHtml(amount(input.tax))}</b></div>
+  </div>
+
+  <h2>${escapePrintHtml(tr("طرق الدفع", "Payment methods"))}</h2>
+  <table>${methodRows}</table>
+
+  <h2>${escapePrintHtml(tr("الدرج", "Drawer"))}</h2>
+  <table>
+    ${drawerRows.map(([label, value]) => `<tr><td>${escapePrintHtml(label)}</td><td class="amount">${escapePrintHtml(value)}</td></tr>`).join("")}
+  </table>
+
+  ${notes.length ? `<h2>${escapePrintHtml(tr("ملاحظات", "Notes"))}</h2><ul>${notes.map((note) => `<li>${escapePrintHtml(note)}</li>`).join("")}</ul>` : ""}
+
+  <div class="foot">
+    ${escapePrintHtml(tr("طُبع", "Printed"))}: ${escapePrintHtml(stamp(printedAt))}<br />
+    CAFE OS
+  </div>
 </body>
 </html>`;
 }

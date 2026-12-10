@@ -173,6 +173,18 @@ export async function drainSales(client: RpcClient, onProgress?: () => void): Pr
         });
         if (error) throw error;
         serverOrderId = data as string;
+        // The bill was taken before this shift opened: say so, so the shift report
+        // can show it as late instead of pretending it happened just now.
+        const stamped = await client.rpc("mark_order_offline_origin", {
+          _order: serverOrderId,
+          _captured_at: sale.createdAt,
+          _device: sale.deviceId,
+        });
+        if (stamped.error) {
+          // A database without the column yet keeps the sale; only the "late" mark
+          // is missing, and that is not worth blocking a real sale over.
+          console.warn("offline origin not recorded", stamped.error.message);
+        }
         await patchSale(sale.id, { serverOrderId, status: "drafted", attempts: sale.attempts + 1 });
       }
 

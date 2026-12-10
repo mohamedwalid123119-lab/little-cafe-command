@@ -9,12 +9,18 @@ import { supabase } from "@/integrations/supabase/client";
 import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import {
-  addToCart, changeDue, computeTotals, isPaidOrder, itemCount, removeLine,
-  saleItems, setQuantity, type CartLine, type OrderType, type PaymentMethod,
+  addToCart, changeDue, computeTotals, dominantMethod, isPaidOrder, itemCount,
+  PAYMENT_METHOD_LABELS, partsFromFields, partsRemaining, partsTotal, removeLine,
+  saleItems, setQuantity, type CartLine, type OrderType, type PaymentFields,
+  type PaymentMethod, type PaymentPart,
 } from "@/lib/pos";
+import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
 import { groupOpenTableOrders } from "@/lib/table-orders";
 import { Money } from "@/components/money";
-import { buildCafePrintHtml, buildTableCustomerBillHtml, printCafeHtml, type CafePrintOrder } from "@/lib/printing";
+import {
+  buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
+  type CafePrintOrder, type ShiftReportInput,
+} from "@/lib/printing";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 import { canAdjustStock, type TenantRole } from "@/lib/permissions";
@@ -113,8 +119,8 @@ const dateLabel = (value: string) =>
   new Date(value).toLocaleDateString("ar-EG", { day: "2-digit", month: "short", year: "numeric" });
 
 const paymentLabel: Record<string, string> = {
-  cash: "كاش", card: "بطاقة", wallet: "محفظة",
-  bank_transfer: "تحويل بنكي", other: "أخرى",
+  ...PAYMENT_METHOD_LABELS,
+  split: "مقسومة",
 };
 
 const typeLabel = (type: string, table?: string | null) =>
@@ -153,13 +159,12 @@ function Page() {
 
 type ClosedShiftSummary = {
   closedAt: string;
+  openedAt?: string;
   sales: number;
   paidCount: number;
   unpaidCount: number;
   unpaidTotal: number;
   cash: number;
-  card: number;
-  wallet: number;
   discount: number;
   tax: number;
   openingBalance: number;
@@ -168,6 +173,38 @@ type ClosedShiftSummary = {
   variance: number;
   withdrawals: number;
   deposits: number;
+  /** Every method the shift took, biggest first. */
+  methods: Array<{ method: string; total: number; orders_count: number }>;
+  cashRefunded: number;
+  refundsTotal: number;
+  splitCount: number;
+  splitTotal: number;
+  lateCount: number;
+  lateTotal: number;
+};
+
+/** What public.shift_summary returns: the shift's own figures, added up by the database. */
+type ShiftSummaryPayload = {
+  session: {
+    id: string;
+    branch_id: string;
+    status: string;
+    opened_at: string;
+    closed_at: string | null;
+    opening_balance: number;
+    expected_balance: number | null;
+    closing_balance: number | null;
+  };
+  orders_count: number;
+  sales: number;
+  discount: number;
+  tax: number;
+  methods: Array<{ method: string; orders_count: number; total: number }>;
+  drawer: { cash_in: number; outside: number; withdrawals: number; deposits: number; cash_refunded: number };
+  refunds: { count: number; total: number };
+  split_bills: { count: number; total: number };
+  late_orders: { count: number; total: number };
+  unpaid: { count: number; total: number };
 };
 
 function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: { tenantId: string; preferredBranch: string | null; canCollect: boolean; canOpenShift: boolean; role: TenantRole }) {
@@ -236,7 +273,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [screen, setScreen] = useState<Screen>("operations");
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
   const [refundFormOpen, setRefundFormOpen] = useState(false);
-  const [splitCash, setSplitCash] = useState("");
+  const [payFields, setPayFields] = useState<PaymentFields>({});
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>("cash");
   const [refundLines, setRefundLines] = useState<Record<string, string>>({});
   const [refundReason, setRefundReason] = useState("");
   const [refundRestock, setRefundRestock] = useState(true);
@@ -623,7 +661,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     await recordOrderPrint(orderId, "receipt");
   }
 
-  async function printReceiptFor(order: OrderRow): Promise<boolean> {
+  async function printReceiptFor(order: OrderRow, parts?: PaymentPart[]): Promise<boolean> {
     const html = buildCafePrintHtml({
       kind: "receipt",
       language,
@@ -641,6 +679,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         tax: Number(order.tax ?? 0),
         total: Number(order.total ?? 0),
         paymentMethod: order.payment_method ?? null,
+        ...(parts && parts.length > 0
+          ? { paymentParts: parts.map((part) => ({ method: part.method, amount: part.amount })) }
+          : {}),
         cashierName: actorName(order.created_by),
         items: (order.order_items ?? []).map((item) => ({
           name: item.product_name,
@@ -895,6 +936,53 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر فتح الوردية."),
   });
 
+  /**
+   * The shift's own figures, added up by the database. A page of 200 orders is
+   * not a shift, so the close screen and the printed report never add up the list
+   * the till happens to be holding.
+   */
+  async function loadShiftSummary(sessionId: string): Promise<ShiftSummaryPayload | null> {
+    const { data, error } = await (supabase as any).rpc("shift_summary", { _session: sessionId });
+    if (error || !data) return null;
+    return data as ShiftSummaryPayload;
+  }
+
+  function printShiftReport(summary: ClosedShiftSummary) {
+    const branchName = branches.find((branch) => branch.id === branchId)?.name;
+    const html = buildShiftReportHtml({
+      cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
+      ...(branchName ? { branchName } : {}),
+      currency: shiftCurrency,
+      language,
+      settings: ticketSettings,
+      openedAt: summary.openedAt ?? summary.closedAt,
+      closedAt: summary.closedAt,
+      ordersCount: summary.paidCount,
+      sales: summary.sales,
+      discount: summary.discount,
+      tax: summary.tax,
+      methods: summary.methods,
+      openingBalance: summary.openingBalance,
+      expected: summary.expected,
+      counted: summary.counted,
+      variance: summary.variance,
+      withdrawals: summary.withdrawals,
+      deposits: summary.deposits,
+      cashRefunded: summary.cashRefunded,
+      refundsTotal: summary.refundsTotal,
+      unpaidCount: summary.unpaidCount,
+      unpaidTotal: summary.unpaidTotal,
+      splitCount: summary.splitCount,
+      splitTotal: summary.splitTotal,
+      lateCount: summary.lateCount,
+      lateTotal: summary.lateTotal,
+    });
+    // No order id: a shift report is not a bill, so it is not added to the
+    // unprinted-invoice list, which only tracks paid orders.
+    const frame = printCafeHtml(html);
+    if (!frame) toast.error("الوردية اتقفلت، لكن الطباعة اتقفلت. اطبع التقرير من الزرار تحت.");
+  }
+
   const closeSessionMutation = useMutation({
     mutationFn: async () => {
       if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
@@ -926,24 +1014,71 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           ? "تم إغلاق الوردية وحفظ رصيد الخزنة."
           : `تم إغلاق الوردية. فرق الخزنة ${variance > 0 ? "+" : ""}${variance.toFixed(2)} ${tenant.currency} وتم تسجيل السبب.`
       );
-      setClosedShiftSummary({
-        closedAt: new Date().toISOString(),
-        sales: salesTotal,
-        paidCount: paidOrders.length,
-        unpaidCount: unpaidOrders.length,
-        unpaidTotal,
-        cash: cashTotal,
-        card: cardTotal,
-        wallet: walletTotal,
-        discount: discountTotal,
-        tax: taxTotal,
-        openingBalance: Number((session as any)?.opening_balance ?? 0),
-        expected: Number((session as any)?.expected_balance ?? 0),
-        counted: Number(closingBalance),
-        variance,
-        withdrawals: cashMovements.filter((m) => m.movement_type === "withdrawal").reduce((sum, m) => sum + Number(m.amount), 0),
-        deposits: cashMovements.filter((m) => m.movement_type === "deposit").reduce((sum, m) => sum + Number(m.amount), 0),
-      });
+      const shiftId = session?.id ?? null;
+      const sessionOpenedAt = (session as unknown as { opened_at?: string } | null)?.opened_at;
+      const summary = shiftId ? await loadShiftSummary(shiftId) : null;
+      const counted = Number(closingBalance);
+      const withdrawals = cashMovements.filter((m) => m.movement_type === "withdrawal").reduce((sum, m) => sum + Number(m.amount), 0);
+      const deposits = cashMovements.filter((m) => m.movement_type === "deposit").reduce((sum, m) => sum + Number(m.amount), 0);
+      // The database is the source of truth; the list on screen is only a
+      // fallback for a database that has not received the shift-summary call yet.
+      const built: ClosedShiftSummary = summary
+        ? {
+          closedAt: summary.session.closed_at ?? new Date().toISOString(),
+          ...(summary.session.opened_at ? { openedAt: summary.session.opened_at } : {}),
+          sales: Number(summary.sales),
+          paidCount: Number(summary.orders_count),
+          unpaidCount: Number(summary.unpaid.count),
+          unpaidTotal: Number(summary.unpaid.total),
+          cash: Number(summary.drawer.cash_in),
+          discount: Number(summary.discount),
+          tax: Number(summary.tax),
+          openingBalance: Number(summary.session.opening_balance),
+          expected: Number(summary.session.expected_balance ?? 0),
+          counted,
+          variance,
+          withdrawals: Number(summary.drawer.withdrawals),
+          deposits: Number(summary.drawer.deposits),
+          methods: summary.methods.map((row) => ({
+            method: row.method,
+            total: Number(row.total),
+            orders_count: Number(row.orders_count),
+          })),
+          cashRefunded: Number(summary.drawer.cash_refunded),
+          refundsTotal: Number(summary.refunds.total),
+          splitCount: Number(summary.split_bills.count),
+          splitTotal: Number(summary.split_bills.total),
+          lateCount: Number(summary.late_orders.count),
+          lateTotal: Number(summary.late_orders.total),
+        }
+        : {
+          closedAt: new Date().toISOString(),
+          ...(sessionOpenedAt ? { openedAt: sessionOpenedAt } : {}),
+          sales: salesTotal,
+          paidCount: paidOrders.length,
+          unpaidCount: unpaidOrders.length,
+          unpaidTotal,
+          cash: cashTotal,
+          discount: discountTotal,
+          tax: taxTotal,
+          openingBalance: Number((session as any)?.opening_balance ?? 0),
+          expected: Number((session as any)?.expected_balance ?? 0),
+          counted,
+          variance,
+          withdrawals,
+          deposits,
+          methods: methodTotals,
+          cashRefunded: 0,
+          refundsTotal: 0,
+          splitCount: 0,
+          splitTotal: 0,
+          lateCount: 0,
+          lateTotal: 0,
+        };
+      setClosedShiftSummary(built);
+      // Paper at the moment the shift closes, so a busy close never leaves the
+      // report to be remembered later.
+      printShiftReport(built);
       setClosingBalance("");
       setClosingNote("");
       await Promise.all([
@@ -1026,6 +1161,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _restock: refundRestock,
       });
       if (error) throw error;
+      // Which pocket the money went back to. A database that has not received the
+      // refund-method column yet keeps the refund and simply does not move the
+      // drawer, which is how it behaved before.
+      const refundId = (data as { refund_id?: string } | null)?.refund_id;
+      if (refundId) {
+        const stamped = await (supabase as any).rpc("set_refund_method", {
+          _refund: refundId,
+          _method: refundMethod,
+        });
+        if (stamped.error) {
+          console.warn("refund method not recorded", stamped.error.message);
+        }
+      }
       return data;
     },
     onSuccess: async () => {
@@ -1044,36 +1192,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       ]);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع."),
-  });
-
-  const splitPayMutation = useMutation({
-    mutationFn: async ({ orderId, cash }: { orderId: string; cash: number }) => {
-      const order = orders.find((item) => item.id === orderId) ?? selectedOrder;
-      const total = Math.round(Number(order?.total ?? 0) * 100) / 100;
-      const cashPart = Math.round(cash * 100) / 100;
-      const cardPart = Math.round((total - cashPart) * 100) / 100;
-      const parts = [
-        { method: "cash", amount: cashPart },
-        ...(cardPart > 0 ? [{ method: "card", amount: cardPart }] : []),
-      ];
-      const { error } = await (supabase as any).rpc("pay_order_split", {
-        _order: orderId,
-        _payments: parts,
-      });
-      if (error) {
-        if (String(error.code ?? "") === "PGRST202" || /pay_order_split/.test(error.message ?? "")) {
-          throw new Error("التقسيم محتاج تحديث قاعدة البيانات أولاً. استخدم طريقة دفع واحدة لحد ما التحديث ينزل.");
-        }
-        throw error;
-      }
-    },
-    onSuccess: async () => {
-      toast.success("تم التحصيل بالتقسيم.");
-      setSplitCash("");
-      setSelectedOrder(null);
-      await refreshData();
-    },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر التحصيل بالتقسيم."),
   });
 
   // A paid order that was never handed over stays open for ever: paying it again is
@@ -1253,24 +1371,47 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   }
 
   const payMutation = useMutation({
-    mutationFn: async ({ orderId, method }: { orderId: string; method: PaymentMethod }) => {
-      const { data, error } = await (supabase as any).rpc("pay_order", {
-        _order: orderId, _payment_method: method,
+    mutationFn: async ({ orderId, parts }: { orderId: string; parts: PaymentPart[] }) => {
+      // One call whatever the bill is made of: the split call takes a single part
+      // too, and keeps the bill's own method name when there is only one.
+      const { error } = await (supabase as any).rpc("pay_order_split", {
+        _order: orderId,
+        _payments: parts.map((part) => ({ method: part.method, amount: part.amount })),
       });
-      if (error) throw error;
-      return data;
+      if (error) {
+        // A database that has not received the payment-method migration still has
+        // to be able to take money: a one-method bill falls back to the old call.
+        const missing = String((error as { code?: string }).code ?? "") === "PGRST202"
+          || /pay_order_split/.test(String((error as { message?: string }).message ?? ""));
+        if (missing && parts.length === 1) {
+          const fallback = await (supabase as any).rpc("pay_order", {
+            _order: orderId, _payment_method: parts[0].method,
+          });
+          if (fallback.error) throw fallback.error;
+          return parts;
+        }
+        throw error;
+      }
+      return parts;
     },
-    onSuccess: async (_data, variables) => {
+    onSuccess: async (parts, variables) => {
       setMessage("تم تحصيل الطلب بنجاح.");
       toast.success("تم تحصيل الطلب بنجاح.");
       setSelectedOrder(null);
-      // Never carry the last method into the next collection: a cashier who paid by
-      // card once would otherwise collect the next customer's cash as a card.
+      // Never carry the last bill's numbers into the next customer's: a cashier
+      // who typed 50 cash once would otherwise collect the next bill the same way.
+      setPayFields({});
       setPaymentMethod("cash");
       setReceived("");
       if (autoPrintReceipt) {
         const paid = orders.find((order) => order.id === variables.orderId);
-        if (paid) printReceiptFor({ ...paid, payment_method: variables.method, payment_status: "paid" });
+        if (paid) {
+          await printReceiptFor({
+            ...paid,
+            payment_method: parts.length > 1 ? "split" : parts[0].method,
+            payment_status: "paid",
+          }, parts);
+        }
       }
       await refreshData();
     },
@@ -1322,10 +1463,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   // Closing the invoice also drops the last payment error so a stale error never
   // greets the next customer, and a payment in flight keeps the invoice open.
   function closeOrderDetails() {
-    if (payMutation.isPending || splitPayMutation.isPending) return;
+    if (payMutation.isPending) return;
     setSelectedOrder(null);
     payMutation.reset();
-    splitPayMutation.reset();
   }
 
   async function saveDeliveryDetails(orderId: string) {
@@ -1464,9 +1604,22 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   );
   const paidOrders = sessionOrders.filter(isPaidOrder);
   const salesTotal = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+  // Every method the shift took, from the bills on this page: a fallback for a
+  // database that has not received shift_summary yet, never the number of record.
+  const methodTotals = useMemo(() => {
+    const totals = new Map<string, { total: number; orders_count: number }>();
+    for (const order of paidOrders) {
+      const method = order.payment_method ?? "other";
+      const row = totals.get(method) ?? { total: 0, orders_count: 0 };
+      row.total += Number(order.total || 0);
+      row.orders_count += 1;
+      totals.set(method, row);
+    }
+    return [...totals.entries()]
+      .map(([method, row]) => ({ method, total: Math.round(row.total * 100) / 100, orders_count: row.orders_count }))
+      .sort((a, b) => b.total - a.total);
+  }, [paidOrders]);
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const cardTotal = paidOrders.filter((o) => o.payment_method === "card").reduce((sum, o) => sum + Number(o.total || 0), 0);
-  const walletTotal = paidOrders.filter((o) => o.payment_method === "wallet").reduce((sum, o) => sum + Number(o.total || 0), 0);
   const unpaidOrders = sessionOrders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
 
   // Why the shift cannot close yet, in the cashier's own words. The button used to be
@@ -1809,7 +1962,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         <section className="rounded-xl border border-emerald-600/40 bg-emerald-50/60 p-4 dark:bg-emerald-950/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-lg font-black">ملخص الوردية التي أغلقتها</h3>
-            <button type="button" onClick={() => setClosedShiftSummary(null)} className="rounded-lg border px-3 py-2 text-sm font-bold">إخفاء</button>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => printShiftReport(closedShiftSummary)} className="rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground">اطبع تقرير الوردية</button>
+              <button type="button" onClick={() => setClosedShiftSummary(null)} className="rounded-lg border px-3 py-2 text-sm font-bold">إخفاء</button>
+            </div>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">أرقام الوردية زي ما كانت لحظة الإغلاق، من غير أي تكلفة أو ربح.</p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1818,9 +1974,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               ["طلبات مدفوعة", String(closedShiftSummary.paidCount)],
               ["طلبات غير محصلة", String(closedShiftSummary.unpaidCount)],
               ["قيمة غير المحصل", money(closedShiftSummary.unpaidTotal, shiftCurrency)],
-              ["كاش", money(closedShiftSummary.cash, shiftCurrency)],
-              ["بطاقة", money(closedShiftSummary.card, shiftCurrency)],
-              ["محفظة", money(closedShiftSummary.wallet, shiftCurrency)],
+              ["كاش في الدرج", money(closedShiftSummary.cash, shiftCurrency)],
               ["الخصومات", money(closedShiftSummary.discount, shiftCurrency)],
             ] as [string, string][]).map(([label, value]) => (
               <div key={label} className="rounded-lg border bg-card p-2">
@@ -1828,6 +1982,34 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 <b className="text-sm">{value}</b>
               </div>
             ))}
+          </div>
+
+          <div className="mt-3 rounded-xl border bg-card p-3">
+            <p className="text-sm font-bold">تفصيل طرق الدفع</p>
+            <div className="mt-2 space-y-1 text-sm">
+              {closedShiftSummary.methods.length === 0 && (
+                <p className="text-xs text-muted-foreground">لا توجد مبيعات محصلة في هذه الوردية.</p>
+              )}
+              {closedShiftSummary.methods.map((row) => (
+                <div key={row.method} className="flex justify-between border-b py-1 last:border-b-0">
+                  <span>{paymentLabel[row.method] ?? row.method} <span className="text-xs text-muted-foreground">· {row.orders_count} طلب</span></span>
+                  <b>{money(row.total, shiftCurrency)}</b>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 grid gap-1 border-t pt-2 text-xs text-muted-foreground">
+              <div className="flex justify-between"><span>داخل الدرج (كاش)</span><b className="text-foreground">{money(closedShiftSummary.cash, shiftCurrency)}</b></div>
+              <div className="flex justify-between"><span>محصّل خارج الدرج</span><b className="text-foreground">{money(closedShiftSummary.methods.filter((row) => row.method !== "cash").reduce((sum, row) => sum + row.total, 0), shiftCurrency)}</b></div>
+              {closedShiftSummary.cashRefunded > 0 && (
+                <div className="flex justify-between"><span>مرتجع نقدي</span><b className="text-foreground">{money(closedShiftSummary.cashRefunded, shiftCurrency)}</b></div>
+              )}
+              {closedShiftSummary.splitCount > 0 && (
+                <div className="flex justify-between"><span>فواتير مقسومة</span><b className="text-foreground">{closedShiftSummary.splitCount} · {money(closedShiftSummary.splitTotal, shiftCurrency)}</b></div>
+              )}
+              {closedShiftSummary.lateCount > 0 && (
+                <div className="flex justify-between"><span>بيعات أوفلاين وصلت متأخرة</span><b className="text-foreground">{closedShiftSummary.lateCount} · {money(closedShiftSummary.lateTotal, shiftCurrency)}</b></div>
+              )}
+            </div>
           </div>
           <div className="mt-3 space-y-1 border-t pt-3 text-sm">
             <div className="flex justify-between"><span>رصيد الفتح</span><b>{money(closedShiftSummary.openingBalance, shiftCurrency)}</b></div>
@@ -2248,7 +2430,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     <ChefHat className="size-5" />{printCounts.barista_ticket > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{printCounts.barista_ticket}</span>}
                   </button>
                 )}
-                <button onClick={closeOrderDetails} disabled={payMutation.isPending || splitPayMutation.isPending} className="rounded-lg border px-3 py-2 disabled:opacity-40">إغلاق</button>
+                <button onClick={closeOrderDetails} disabled={payMutation.isPending} className="rounded-lg border px-3 py-2 disabled:opacity-40">إغلاق</button>
               </div>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
@@ -2314,7 +2496,16 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-rose-700 dark:text-rose-300">مرتجع</h4>
                   {refundableLines.length > 0 && selectedOrder.payment_status !== "cancelled" && (
-                    <button type="button" onClick={() => { setRefundFormOpen((open) => !open); setRefundLines({}); }} className="rounded-lg border border-rose-500/40 px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-300">
+                    <button type="button" onClick={() => {
+                        setRefundFormOpen((open) => !open);
+                        setRefundLines({});
+                        // The refund comes out of the pocket that carried the most of
+                        // this bill, so the drawer stays honest by default.
+                        const largest = dominantMethod(
+                          orderPayments.map((part) => ({ method: part.method as PaymentMethod, amount: Number(part.amount) })),
+                        );
+                        setRefundMethod(largest ?? "cash");
+                      }} className="rounded-lg border border-rose-500/40 px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-300">
                       {refundFormOpen ? "إلغاء" : "تسجيل مرتجع"}
                     </button>
                   )}
@@ -2327,6 +2518,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         <input type="number" min="0" max={Number(item.quantity) - Number(item.refunded_quantity ?? 0)} step="1" value={refundLines[item.id ?? ""] ?? ""} onChange={(e) => setRefundLines((current) => ({ ...current, [item.id ?? ""]: e.target.value }))} className="h-9 w-20 rounded-lg border bg-background px-2 text-center" placeholder="0" />
                       </label>
                     ))}
+                    <label className="block text-sm font-semibold">المرتجع بيتنزل من
+                      <select
+                        value={refundMethod}
+                        onChange={(e) => setRefundMethod(e.target.value as PaymentMethod)}
+                        className="mt-1 h-10 w-full rounded-lg border bg-background px-3"
+                      >
+                        {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => (
+                          <option key={method} value={method}>{PAYMENT_METHOD_LABELS[method]}</option>
+                        ))}
+                      </select>
+                    </label>
                     <label className="block text-sm font-semibold">سبب المرتجع
                       <input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" placeholder="مثال: العميل رجع المشروب" />
                     </label>
@@ -2436,37 +2638,52 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </button>
               )}
             {selectedOrder.barista_rejection_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">سبب الرفض: {selectedOrder.barista_rejection_reason}</p>}
-            {canCollect && !selectedOrder.deleted_at && selectedOrder.status === "pending" && selectedOrder.payment_status === "unpaid" && selectedOrder.barista_status !== "rejected" && (
-              <div className="mt-4 space-y-3 border-t pt-4">
-                <p className="font-bold">طريقة الدفع</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {([["cash", "كاش"], ["card", "بطاقة"], ["wallet", "محفظة"]] as const).map(([value, label]) => (
-                    <button key={value} onClick={() => setPaymentMethod(value)} className={`rounded-xl border p-3 text-sm font-bold ${paymentMethod === value ? "border-primary bg-primary/10 text-primary" : ""}`}>{label}</button>
-                  ))}
-                </div>
-                <div className="rounded-xl border border-dashed p-3">
-                  <label className="flex items-center justify-between gap-2 text-sm font-semibold">
-                    تقسيم الفاتورة: كاش والباقي بطاقة
-                    <input type="number" min="0" max={Number(selectedOrder.total)} value={splitCash} onChange={(e) => setSplitCash(e.target.value)} className="h-9 w-24 rounded-lg border bg-background px-2 text-center" placeholder="0" />
-                  </label>
-                  <p className="mt-1 text-xs text-muted-foreground">الباقي على البطاقة: {money(Math.max(0, Number(selectedOrder.total) - Number(splitCash || 0)), tenant.currency)}</p>
-                  <button type="button" disabled={splitPayMutation.isPending || Number(splitCash || 0) <= 0 || Number(splitCash) >= Number(selectedOrder.total)} onClick={() => splitPayMutation.mutate({ orderId: selectedOrder.id, cash: Number(splitCash) })} className="mt-2 w-full rounded-xl border border-emerald-600 py-2 text-sm font-bold text-emerald-700 disabled:opacity-40 dark:text-emerald-300">
-                    {splitPayMutation.isPending ? "جارٍ التحصيل..." : "تحصيل بالتقسيم"}
+            {canCollect && !selectedOrder.deleted_at && selectedOrder.status === "pending" && selectedOrder.payment_status === "unpaid" && selectedOrder.barista_status !== "rejected" && (() => {
+              const total = Math.round(Number(selectedOrder.total) * 100) / 100;
+              const parts = partsFromFields(payFields, total);
+              const remaining = partsRemaining(payFields, total);
+              const ready = parts.length > 0 && Math.abs(remaining) < 0.005;
+              const summary = parts.length
+                ? parts.map((part) => `${PAYMENT_METHOD_LABELS[part.method]} ${part.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}`).join(" + ")
+                : "حدد المبلغ";
+              return (
+                <div className="mt-4 space-y-3 border-t pt-4">
+                  <PaymentMethodsPanel
+                    total={total}
+                    currency={tenant.currency}
+                    fields={payFields}
+                    onChange={(method, value) => setPayFields((current) => ({ ...current, [method]: value }))}
+                    onFillCash={() => {
+                      // Everything still owed lands on the cash field, which is how
+                      // nine bills out of ten are paid.
+                      const owed = Math.round((total - partsTotal(payFields) + Number.EPSILON) * 100) / 100;
+                      const nextCash = Math.round((Math.max(0, Number(payFields.cash ?? 0) || 0) + owed) * 100) / 100;
+                      setPayFields((current) => ({ ...current, cash: nextCash > 0 ? String(nextCash) : "" }));
+                    }}
+                    onClear={() => { setPayFields({}); setReceived(""); }}
+                    received={received}
+                    onReceivedChange={setReceived}
+                    disabled={payMutation.isPending}
+                    error={payMutation.isError
+                      ? (payMutation.error instanceof Error ? payMutation.error.message : "تعذر إتمام الدفع.")
+                      : null}
+                  />
+                  <button
+                    disabled={payMutation.isPending || !ready}
+                    onClick={() => payMutation.mutate({ orderId: selectedOrder.id, parts })}
+                    className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50"
+                  >
+                    {payMutation.isPending
+                      ? "جارٍ التحصيل..."
+                      : ready
+                        ? `تحصيل ${total.toLocaleString("en-US", { maximumFractionDigits: 2 })}: ${summary}`
+                        : remaining > 0
+                          ? `ناقص ${remaining.toLocaleString("en-US", { maximumFractionDigits: 2 })} من ${total.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+                          : `زيادة ${Math.abs(remaining).toLocaleString("en-US", { maximumFractionDigits: 2 })} على ${total.toLocaleString("en-US", { maximumFractionDigits: 2 })}`}
                   </button>
                 </div>
-                {payMutation.isError && (
-                  <p
-                    role="alert"
-                    className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-800 dark:bg-red-950 dark:text-red-200"
-                  >
-                    {payMutation.error instanceof Error
-                      ? payMutation.error.message
-                      : "تعذر إتمام الدفع."}
-                  </p>
-                )}
-                <button disabled={payMutation.isPending} onClick={() => payMutation.mutate({ orderId: selectedOrder.id, method: paymentMethod })} className="w-full rounded-xl bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">{payMutation.isPending ? "جارٍ التحصيل..." : selectedOrder.order_type === "delivery" ? "تحصيل طلب التوصيل" : selectedOrder.order_type === "takeaway" ? "تحصيل طلب التيك أواي" : "تحصيل الطلب"}</button>
-              </div>
-            )}
+              );
+            })()}
           </section>
         </div>
       )}
@@ -2485,12 +2702,18 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             </div>
             <h4 className="mt-5 font-bold">تفصيل طرق الدفع</h4>
             <div className="mt-2 space-y-2">
-              {[
-                ["كاش", cashTotal], ["بطاقة", cardTotal], ["محفظة إلكترونية", walletTotal],
-                ["طرق أخرى", Math.max(0, salesTotal - cashTotal - cardTotal - walletTotal)],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="flex justify-between rounded-lg border p-3 text-sm"><span>{label}</span><b>{money(Number(value), tenant.currency)}</b></div>
+              {methodTotals.length === 0 && (
+                <p className="rounded-lg border border-dashed p-3 text-center text-sm text-muted-foreground">لا توجد مبيعات محصلة بعد.</p>
+              )}
+              {methodTotals.map((row) => (
+                <div key={row.method} className="flex justify-between rounded-lg border p-3 text-sm">
+                  <span>{paymentLabel[row.method] ?? row.method} <span className="text-xs text-muted-foreground">· {row.orders_count} طلب</span></span>
+                  <b>{money(row.total, tenant.currency)}</b>
+                </div>
               ))}
+              {methodTotals.some((row) => row.method === "split") && (
+                <p className="text-xs text-muted-foreground">الفواتير المقسومة بتظهر هنا بإجماليها؛ التوزيع على الطرق موجود في تقرير الوردية.</p>
+              )}
             </div>
             <div className="mt-5 space-y-2 border-t pt-4 text-sm">
               <div className="flex justify-between"><span>إجمالي الضريبة</span><b>{money(taxTotal, tenant.currency)}</b></div>

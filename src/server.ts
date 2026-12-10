@@ -144,6 +144,8 @@ type ShiftPayload = {
   cash_sales: number;
   card_sales: number;
   wallet_sales: number;
+  methods?: Array<{ method: string; total: number }>;
+  late_orders?: number;
 };
 
 type StocktakePayload = {
@@ -227,6 +229,8 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
             cashSales: Number(shift.cash_sales ?? 0),
             cardSales: Number(shift.card_sales ?? 0),
             walletSales: Number(shift.wallet_sales ?? 0),
+            ...(Array.isArray(shift.methods) ? { methods: shift.methods } : {}),
+            lateOrders: Number(shift.late_orders ?? 0),
             openingBalance: Number(shift.opening_balance ?? 0),
             expectedBalance: shift.expected_balance == null ? null : Number(shift.expected_balance),
             closingBalance: shift.closing_balance == null ? null : Number(shift.closing_balance),

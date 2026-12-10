@@ -9,16 +9,95 @@ export interface CartLine {
   notes?: string;
 }
 
-export const PAYMENT_METHODS = ["cash", "card", "wallet", "other"] as const;
+/**
+ * What an Egyptian cafe actually takes at the till. The database accepts the same
+ * list; a bill may be paid by more than one of them at once.
+ */
+export const PAYMENT_METHODS = ["cash", "instapay", "card", "wallet", "bank_transfer", "other"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "كاش",
+  instapay: "إنستا باي",
+  card: "بطاقة",
+  wallet: "محفظة",
+  bank_transfer: "تحويل بنكي",
+  other: "أخرى",
+};
+
+/** The same names in English, for a cafe that prints in English. */
+export const PAYMENT_METHOD_LABELS_EN: Record<PaymentMethod, string> = {
+  cash: "Cash",
+  instapay: "InstaPay",
+  card: "Card",
+  wallet: "Wallet",
+  bank_transfer: "Bank transfer",
+  other: "Other",
+};
+
+/** One line of a bill: this method carried this much of it. */
+export interface PaymentPart {
+  method: PaymentMethod;
+  amount: number;
+}
+
+/** Amounts typed into a field per method, as the cashier leaves them. */
+export type PaymentFields = Partial<Record<PaymentMethod, string>>;
+
+const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+
+/** What the typed fields add up to, ignoring empty ones. */
+export function partsTotal(fields: PaymentFields): number {
+  return r2(PAYMENT_METHODS.reduce((sum, method) => {
+    const value = Number(fields[method] ?? 0);
+    return sum + (Number.isFinite(value) && value > 0 ? value : 0);
+  }, 0));
+}
+
+/** The bill's parts, in the order the till shows them, without the empty fields. */
+export function partsFromFields(fields: PaymentFields, total: number): PaymentPart[] {
+  const parts = PAYMENT_METHODS
+    .map((method) => {
+      const value = Number(fields[method] ?? 0);
+      return { method, amount: Number.isFinite(value) && value > 0 ? r2(value) : 0 };
+    })
+    .filter((part) => part.amount > 0);
+  const sum = r2(parts.reduce((s, part) => s + part.amount, 0));
+  // A fraction of a piastre from the cashier's typing lands on the largest part,
+  // so the bill the database sees always adds up to its own total.
+  if (parts.length > 0 && Math.abs(sum - r2(total)) > 0 && Math.abs(sum - r2(total)) < 0.05) {
+    const largest = parts.reduce((a, b) => (b.amount > a.amount ? b : a));
+    largest.amount = r2(largest.amount + (r2(total) - sum));
+  }
+  return parts.filter((part) => part.amount > 0);
+}
+
+/** How far the typed fields are from the bill: positive means still owed. */
+export function partsRemaining(fields: PaymentFields, total: number): number {
+  return r2(r2(total) - partsTotal(fields));
+}
+
+/** The method that carried the most of a bill, used to default a refund. */
+export function dominantMethod(parts: PaymentPart[]): PaymentMethod | null {
+  if (parts.length === 0) return null;
+  return parts.reduce((a, b) => (b.amount > a.amount ? b : a)).method;
+}
+
+/** «كاش ٥٠ + إنستا باي ١٠٠» — the bill's payment as one readable line. */
+export function describeParts(
+  parts: PaymentPart[],
+  labels: Record<string, string> = PAYMENT_METHOD_LABELS,
+): string {
+  return parts
+    .map((part) => `${labels[part.method] ?? part.method} ${r2(part.amount).toLocaleString("en-US", { maximumFractionDigits: 2 })}`)
+    .join(" + ");
+}
 export const ORDER_TYPES = ["dine_in", "takeaway", "delivery"] as const;
 export type OrderType = (typeof ORDER_TYPES)[number];
 
 /** Max lines and quantity per line accepted by the database. */
 export const MAX_LINES = 100;
 export const MAX_QTY = 1000;
-
-const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 export function addToCart(lines: CartLine[], item: Omit<CartLine, "quantity">, qty = 1): CartLine[] {
   const existing = lines.find((l) => l.variantId === item.variantId);
