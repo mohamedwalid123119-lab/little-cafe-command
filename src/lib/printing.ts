@@ -740,7 +740,18 @@ export function buildShiftReportHtml(input: ShiftReportInput): string {
     [tr("المتوقع في الدرج", "Expected in the drawer"), amount(input.expected)],
   ];
   if (input.counted != null) drawerRows.push([tr("المعدود فعليًا", "Counted"), amount(input.counted)]);
-  if (input.variance != null) drawerRows.push([tr("الفرق", "Difference"), amount(input.variance)]);
+  // A minus sign in front of an Arabic figure jumps to the wrong end of the
+  // number when the line is reordered, so the difference says what it is.
+  if (input.variance != null) {
+    drawerRows.push([
+      tr("الفرق", "Difference"),
+      input.variance === 0
+        ? tr("مطابق", "Matched")
+        : input.variance < 0
+          ? `${tr("عجز", "Short")} ${amount(Math.abs(input.variance))}`
+          : `${tr("زيادة", "Over")} ${amount(input.variance)}`,
+    ]);
+  }
   const outside = input.methods
     .filter((row) => row.method !== "cash")
     .reduce((sum, row) => sum + Number(row.total ?? 0), 0);
