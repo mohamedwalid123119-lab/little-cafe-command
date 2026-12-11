@@ -20,5 +20,15 @@ export function friendlyError(e: unknown): string {
   if (/Email not confirmed/i.test(msg)) return "يجب تأكيد البريد الإلكتروني أولاً، راجع صندوق الوارد";
   if (/User already registered/i.test(msg)) return "هذا البريد مسجل بالفعل، سجّل الدخول";
   if (/Password should be/i.test(msg)) return "كلمة المرور ضعيفة، استخدم 8 أحرف على الأقل";
+  if (/For security purposes/i.test(msg)) return "استنى شوية قبل ما تطلب رابط جديد";
+  if (/rate limit|too many requests/i.test(msg)) return "طلبات كتير في وقت قصير، استنى دقيقة وجرب تاني";
+  if (/link is invalid or has expired|invalid or has expired/i.test(msg)) return "الرابط ده انتهت صلاحيته، اطلب رابط جديد من صفحة تسجيل الدخول";
+  if (/Auth session missing|session_not_found/i.test(msg)) return "الرابط ده انتهت صلاحيته، اطلب رابط جديد من صفحة تسجيل الدخول";
+  if (/Unable to validate email address|invalid format/i.test(msg)) return "البريد الإلكتروني مش مكتوب صح";
+  if (/Signups not allowed|signup is disabled/i.test(msg)) return "التسجيل مقفول دلوقتي، كلّمنا على واتساب";
+  if (/New password should be different/i.test(msg)) return "كلمة المرور الجديدة لازم تكون مختلفة عن القديمة";
+  if (/Failed to fetch|NetworkError|Load failed|network request failed/i.test(msg)) return "في مشكلة في الاتصال، اتأكد من النت وجرب تاني";
+  // Anything still carrying Latin letters is a provider message the owner should not read in English.
+  if (!/[\u0600-\u06FF]/.test(msg)) return "حصلت مشكلة، جرب تاني بعد شوية";
   return msg;
 }
