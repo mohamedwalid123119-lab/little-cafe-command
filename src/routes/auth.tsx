@@ -294,6 +294,10 @@ function AuthPage() {
   const [scrolled, setScrolled] = useState(false);
   const [activeFaq, setActiveFaq] = useState<number | null>(0);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   useEffect(() => {
     // If a protected route redirects into an already-mounted auth page,
@@ -335,6 +339,38 @@ function AuthPage() {
         friendlyError(error as Parameters<typeof friendlyError>[0]),
       );
       setBusy(false);
+    }
+  }
+
+  async function requestPasswordReset(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (resetBusy) return;
+
+    const email = resetEmail.trim().toLowerCase();
+
+    if (!email.includes("@")) {
+      toast.error("اكتب بريد إلكتروني صحيح");
+      return;
+    }
+
+    setResetBusy(true);
+
+    try {
+      const { error } = await authService.resetPasswordForEmail(email, {
+        redirectTo: new URL("/reset-password", APP_ORIGIN).toString(),
+      });
+
+      if (error) throw error;
+
+      setResetSent(true);
+      toast.success("لو البريد ده مسجل عندنا، هيوصلك رابط على بريدك");
+    } catch (error) {
+      toast.error(
+        friendlyError(error as Parameters<typeof friendlyError>[0]),
+      );
+    } finally {
+      setResetBusy(false);
     }
   }
 
@@ -642,17 +678,23 @@ function AuthPage() {
                 <Coffee className="size-6" />
               </div>
               <h2 className="mt-4 text-xl font-bold text-[#d6b45c]">
-                {isRegister ? "إنشاء حساب كافيه جديد" : "أهلاً بك مجدداً"}
+                {resetMode
+                  ? "استعادة كلمة المرور"
+                  : isRegister
+                    ? "إنشاء حساب كافيه جديد"
+                    : "أهلاً بك مجدداً"}
               </h2>
               <p className="mt-2 text-sm text-gray-400">
-                {isRegister
-                  ? "أنشئ حسابك وابدأ إدارة الكافيه"
-                  : "سجل دخولك للمتابعة"}
+                {resetMode
+                  ? "هنبعتلك رابط تختار منه كلمة مرور جديدة"
+                  : isRegister
+                    ? "أنشئ حسابك وابدأ إدارة الكافيه"
+                    : "سجل دخولك للمتابعة"}
               </p>
             </div>
 
             <div className="space-y-3">
-              {!isEmployeeLogin && <Button
+              {!isEmployeeLogin && !resetMode && <Button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleOAuth()}
@@ -668,13 +710,64 @@ function AuthPage() {
 
             </div>
 
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-gray-700" />
-              <span className="text-xs text-gray-500">{isRegister ? "أو بالبريد الإلكتروني" : isEmployeeLogin ? "بيانات دخول الموظف" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
-              <div className="h-px flex-1 bg-gray-700" />
-            </div>
+            {!resetMode && (
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-gray-700" />
+                <span className="text-xs text-gray-500">{isRegister ? "أو بالبريد الإلكتروني" : isEmployeeLogin ? "بيانات دخول الموظف" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
+                <div className="h-px flex-1 bg-gray-700" />
+              </div>
+            )}
 
-            <form onSubmit={submitEmail} className="space-y-4">
+            {resetMode ? (
+              <form key="password-reset" onSubmit={requestPasswordReset} className="space-y-4">
+                <p className="text-sm leading-7 text-gray-400">
+                  اكتب بريدك الإلكتروني وهنبعتلك رابط تختار منه كلمة مرور جديدة.
+                </p>
+
+                <div className="space-y-2">
+                  <Label className="text-gray-300">البريد الإلكتروني</Label>
+                  <Input
+                    name="reset-email"
+                    type="email"
+                    dir="ltr"
+                    required
+                    autoComplete="email"
+                    placeholder="example@gmail.com"
+                    value={resetEmail}
+                    onChange={(event) => setResetEmail(event.target.value)}
+                    className="border-gray-700 bg-[#0d0e0c] text-white"
+                  />
+                </div>
+
+                {resetSent && (
+                  <p className="rounded-lg border border-[#d6b45c]/30 bg-[#d6b45c]/5 p-3 text-xs leading-6 text-gray-300">
+                    لو البريد ده مسجل عندنا، هيوصلك رابط لتعيين كلمة مرور جديدة خلال دقايق. لو مالقيتوش، شوف مجلد الرسائل المزعجة، وبعدين ابعت تاني من هنا.
+                  </p>
+                )}
+
+                <Button
+                  type="submit"
+                  disabled={resetBusy}
+                  className="h-12 w-full bg-[#d6b45c] text-base font-bold text-black hover:bg-[#bd9b43]"
+                >
+                  {resetBusy && <Loader2 className="ml-2 size-4 animate-spin" />}
+                  ابعتلي رابط إعادة التعيين
+                </Button>
+
+                <button
+                  type="button"
+                  disabled={resetBusy}
+                  onClick={() => {
+                    setResetMode(false);
+                    setResetSent(false);
+                  }}
+                  className="w-full text-center text-sm text-gray-400 hover:text-[#d6b45c]"
+                >
+                  رجوع لتسجيل الدخول
+                </button>
+              </form>
+            ) : (
+            <form key="email-auth" onSubmit={submitEmail} className="space-y-4">
               <div className="space-y-2">
                 <Label className="text-gray-300">{isRegister ? "البريد الإلكتروني" : isEmployeeLogin ? "رقم الموبايل المسجل لدى الكافيه" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
                 <Input
@@ -704,6 +797,25 @@ function AuthPage() {
                     كلمة المرور يجب ألا تقل عن 8 أحرف.
                   </p>
                 )}
+                {!isRegister && !isEmployeeLogin && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setResetMode(true);
+                      setResetEmail("");
+                      setResetSent(false);
+                    }}
+                    className="text-xs font-semibold text-[#d6b45c] hover:underline"
+                  >
+                    نسيت كلمة المرور؟
+                  </button>
+                )}
+                {isEmployeeLogin && (
+                  <p className="text-xs text-gray-500">
+                    نسيت كلمة المرور؟ مالك الكافيه يقدر يغيرها لك من صفحة الموظفين.
+                  </p>
+                )}
               </div>
 
               <Button
@@ -715,8 +827,9 @@ function AuthPage() {
                 {isRegister ? "إنشاء الحساب والمتابعة" : "تسجيل الدخول"}
               </Button>
             </form>
+            )}
 
-            <div className="mt-5 text-center text-sm text-gray-400">
+            <div className={`mt-5 text-center text-sm text-gray-400 ${resetMode ? "hidden" : ""}`}>
               {isRegister ? "لديك حساب بالفعل؟" : "أول مرة تستخدم النظام؟"}
               <button
                 type="button"
@@ -841,7 +954,7 @@ function AuthPage() {
           <div className="mx-auto mb-16 max-w-3xl text-center">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#c6a15b]/30 bg-[#c6a15b]/10 px-4 py-2 text-xs font-bold text-[#d9b86d]">
               <QrCode className="size-4" />
-              SMART MENU & QR ORDERING
+              المنيو الذكي والطلب بالكيو آر
             </span>
 
             <h2 className="mt-6 text-3xl font-bold leading-relaxed md:text-5xl">
@@ -865,7 +978,7 @@ function AuthPage() {
                   <Printer className="size-6" />
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-[#d9b86d]">MENU DESIGN</p>
+                  <p className="text-xs font-semibold text-[#d9b86d]">تصميم المنيو</p>
                   <h3 className="mt-1 text-2xl font-bold">منيو يليق بهوية كافيهك</h3>
                 </div>
               </div>
@@ -910,45 +1023,45 @@ function AuthPage() {
                       <Coffee className="size-6" />
                     </div>
                     <p className="mt-3 text-[10px] font-semibold tracking-[4px] text-[#9b7941]">
-                      YOUR CAFE BRAND
+                      هوية كافيهك
                     </p>
                     <h4 className="mt-2 text-2xl font-black tracking-wide">
-                      OUR MENU
+                      المنيو
                     </h4>
                     <div className="mx-auto mt-3 h-px w-20 bg-[#9b7941]" />
                     <p className="mt-3 text-xs text-[#81745e]">
-                      COFFEE • DRINKS • MORE
+                      قهوة • مشروبات • وأكثر
                     </p>
                   </div>
 
                   <div className="mt-7 space-y-5">
                     <div>
                       <h5 className="mb-3 border-b border-[#c9b99c] pb-2 text-sm font-black text-[#9b7941]">
-                        HOT COFFEE
+                        قهوة ساخنة
                       </h5>
                       {[
-                        ["Espresso", "65"],
-                        ["Cappuccino", "95"],
-                        ["Spanish Latte", "110"],
+                        ["إسبريسو", "65"],
+                        ["كابوتشينو", "95"],
+                        ["لاتيه إسبانيش", "110"],
                       ].map(([name, price]) => (
                         <div key={name} className="mb-3 flex items-center justify-between text-sm">
                           <span className="font-semibold">{name}</span>
-                          <span className="font-bold">{price} EGP</span>
+                          <span className="font-bold">{price} ج.م</span>
                         </div>
                       ))}
                     </div>
 
                     <div>
                       <h5 className="mb-3 border-b border-[#c9b99c] pb-2 text-sm font-black text-[#9b7941]">
-                        COLD DRINKS
+                        مشروبات باردة
                       </h5>
                       {[
-                        ["Iced Latte", "90"],
-                        ["Iced Spanish", "115"],
+                        ["آيس لاتيه", "90"],
+                        ["آيس إسبانيش", "115"],
                       ].map(([name, price]) => (
                         <div key={name} className="mb-3 flex items-center justify-between text-sm">
                           <span className="font-semibold">{name}</span>
-                          <span className="font-bold">{price} EGP</span>
+                          <span className="font-bold">{price} ج.م</span>
                         </div>
                       ))}
                     </div>
@@ -956,7 +1069,7 @@ function AuthPage() {
 
                   <div className="mt-7 border-t border-[#c9b99c] pt-4 text-center">
                     <p className="text-[10px] tracking-[2px] text-[#81745e]">
-                      MADE FOR YOUR CAFE
+                      مصمم لكافيهك
                     </p>
                   </div>
                 </div>
@@ -1018,9 +1131,9 @@ function AuthPage() {
 
                   <div className="mt-5 space-y-3">
                     {[
-                      { name: "Spanish Latte", detail: "اختيارك المفضل", price: "115", icon: "☕" },
-                      { name: "Iced Mocha", detail: "قهوة باردة", price: "105", icon: "🧋" },
-                      { name: "Cappuccino", detail: "قهوة ساخنة", price: "95", icon: "☕" },
+                      { name: "لاتيه إسبانيش", detail: "اختيارك المفضل", price: "115", icon: "☕" },
+                      { name: "آيس موكا", detail: "قهوة باردة", price: "105", icon: "🧋" },
+                      { name: "كابوتشينو", detail: "قهوة ساخنة", price: "95", icon: "☕" },
                     ].map((item) => (
                       <div key={item.name} className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3">
                         <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-[#f1eee6] text-2xl">
@@ -1029,7 +1142,7 @@ function AuthPage() {
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-black">{item.name}</p>
                           <p className="mt-1 text-[10px] text-gray-500">{item.detail}</p>
-                          <p className="mt-1 text-xs font-bold text-[#9b7941]">{item.price} EGP</p>
+                          <p className="mt-1 text-xs font-bold text-[#9b7941]">{item.price} ج.م</p>
                         </div>
                         <span className="flex size-8 items-center justify-center rounded-lg bg-[#252b23] text-lg text-white">
                           +
@@ -1058,7 +1171,7 @@ function AuthPage() {
                   <QrCode className="size-6" />
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-[#d9b86d]">SCAN • ORDER • SERVE</p>
+                  <p className="text-xs font-semibold text-[#d9b86d]">امسح • اطلب • استلم</p>
                   <h3 className="mt-1 text-2xl font-bold">
                     خلي الترابيزة تستقبل الطلب بنفسها
                   </h3>
@@ -1066,7 +1179,7 @@ function AuthPage() {
               </div>
 
               <p className="leading-8 text-gray-400">
-                كل ترابيزة لها QR Code خاص بها. العميل يمسح الكود بكاميرا
+                كل ترابيزة لها كود كيو آر خاص بها. العميل يمسح الكود بكاميرا
                 موبايله، يفتح المنيو مباشرة، يختار الأصناف والإضافات والكميات،
                 ثم يرسل الطلب دون تحميل أي تطبيق.
               </p>
@@ -1108,7 +1221,7 @@ function AuthPage() {
           <div className="mt-24 border-t border-white/10 pt-16">
             <div className="mx-auto mb-12 max-w-2xl text-center">
               <span className="text-sm font-bold text-[#d9b86d]">
-                CUSTOMER JOURNEY
+                رحلة العميل
               </span>
               <h3 className="mt-4 text-3xl font-bold md:text-4xl">
                 أربع خطوات... والطلب وصل

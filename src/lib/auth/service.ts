@@ -35,4 +35,8 @@ export const authService = {
 
   updateUser: (...args: Parameters<SupabaseAuth["updateUser"]>) =>
     supabase.auth.updateUser(...args),
+
+  resetPasswordForEmail: (
+    ...args: Parameters<SupabaseAuth["resetPasswordForEmail"]>
+  ) => supabase.auth.resetPasswordForEmail(...args),
 };
