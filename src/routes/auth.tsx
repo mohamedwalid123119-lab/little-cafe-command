@@ -1442,7 +1442,7 @@ function AuthPage() {
         </div>
         <div className="mx-auto max-w-7xl px-4 pb-40 md:px-8 md:pb-8">
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
-            CAFE OS أحد أنظمة شركة Eagle Group
+            CAFE OS من تأسيس وتطوير وتسويق شركة Eagle Group
             {" · "}
             للتواصل:{" "}
             <a
