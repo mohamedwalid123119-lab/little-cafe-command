@@ -637,8 +637,8 @@ function AuthPage() {
             </div>
           </div>
 
-          <div className="registration-card-glow order-1 rounded-2xl border border-[#6d5525] bg-[#171715] p-4 shadow-2xl sm:p-7 lg:order-2">
-            <div className="mb-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-[#d6b45c]/30 bg-[#d6b45c]/5 px-3 py-2 text-center">
+          <div className="registration-card-glow order-1 rounded-2xl border border-[#6d5525] bg-[#171715] p-2.5 shadow-2xl sm:p-7 lg:order-2">
+            <div className="mb-3 hidden flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-[#d6b45c]/30 bg-[#d6b45c]/5 px-3 py-2 text-center sm:flex">
               <span className="text-xs text-gray-300">موظف في كافيه؟</span>
               <button
                 type="button"
@@ -654,14 +654,14 @@ function AuthPage() {
               </button>
             </div>
 
-            <div className="mb-4 text-center">
-              <div className="mx-auto flex size-10 items-center justify-center rounded-xl bg-[#d6b45c]/10 text-[#d6b45c]">
+            <div className="mb-1 text-center sm:mb-4">
+              <div className="mx-auto hidden size-10 items-center justify-center rounded-xl bg-[#d6b45c]/10 text-[#d6b45c] sm:flex">
                 <Coffee className="size-6" />
               </div>
-              <h2 className="mt-3 text-xl font-bold text-[#d6b45c]">
+              <h2 className="text-base font-bold text-[#d6b45c] sm:mt-3 sm:text-xl">
                 {isRegister ? "إنشاء حساب كافيه جديد" : "أهلاً بك مجدداً"}
               </h2>
-              <p className="mt-2 text-sm text-gray-400">
+              <p className="mt-1 hidden text-sm text-gray-400 sm:mt-2 sm:block">
                 {isRegister
                   ? "أنشئ حسابك وابدأ إدارة الكافيه"
                   : "سجل دخولك للمتابعة"}
@@ -673,7 +673,7 @@ function AuthPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleOAuth()}
-                className="h-11 w-full bg-white font-bold text-black hover:bg-gray-200"
+                className="h-10 w-full bg-white font-bold text-black hover:bg-gray-200 sm:h-11"
               >
                 {busy ? (
                   <Loader2 className="ml-2 size-4 animate-spin" />
@@ -685,15 +685,15 @@ function AuthPage() {
 
             </div>
 
-            <div className="my-4 flex items-center gap-3">
+            <div className="my-2 flex items-center gap-3 sm:my-4">
               <div className="h-px flex-1 bg-gray-700" />
-              <span className="text-xs text-gray-500">{isRegister ? "أو بالبريد الإلكتروني" : isEmployeeLogin ? "بيانات دخول الموظف" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
+              <span className="text-[10px] text-gray-500 sm:text-xs">{isRegister ? "أو بالبريد الإلكتروني" : isEmployeeLogin ? "بيانات دخول الموظف" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
               <div className="h-px flex-1 bg-gray-700" />
             </div>
 
-            <form onSubmit={submitEmail} className="space-y-4">
-              <div className="space-y-2">
-                <Label className="text-gray-300">{isRegister ? "البريد الإلكتروني" : isEmployeeLogin ? "رقم الموبايل المسجل لدى الكافيه" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
+            <form onSubmit={submitEmail} className="space-y-2 sm:space-y-4">
+              <div className="space-y-1 sm:space-y-2">
+                <Label className="sr-only text-gray-300 sm:not-sr-only">{isRegister ? "البريد الإلكتروني" : isEmployeeLogin ? "رقم الموبايل المسجل لدى الكافيه" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
                 <Input
                   name="email"
                   type={isRegister ? "email" : "text"}
@@ -701,12 +701,12 @@ function AuthPage() {
                   required
                   autoComplete={isRegister ? "email" : "username"}
                   placeholder={isRegister ? "example@gmail.com" : isEmployeeLogin ? "01012345678" : "example@gmail.com أو 01012345678"}
-                  className="border-gray-700 bg-[#0d0e0c] text-white"
+                  className="h-9 border-gray-700 bg-[#0d0e0c] text-white sm:h-10"
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label className="text-gray-300">كلمة المرور</Label>
+              <div className="space-y-1 sm:space-y-2">
+                <Label className="sr-only text-gray-300 sm:not-sr-only">كلمة المرور</Label>
                 <Input
                   name="password"
                   type="password"
@@ -714,10 +714,10 @@ function AuthPage() {
                   minLength={isRegister ? 8 : undefined}
                   autoComplete={isRegister ? "new-password" : "current-password"}
                   placeholder="********"
-                  className="border-gray-700 bg-[#0d0e0c] text-white"
+                  className="h-9 border-gray-700 bg-[#0d0e0c] text-white sm:h-10"
                 />
                 {isRegister && (
-                  <p className="text-[11px] leading-4 text-gray-500">
+                  <p className="hidden text-[11px] leading-4 text-gray-500 sm:block">
                     كلمة المرور يجب ألا تقل عن 8 أحرف.
                   </p>
                 )}
@@ -726,14 +726,14 @@ function AuthPage() {
               <Button
                 type="submit"
                 disabled={busy}
-                className="h-11 w-full bg-[#d6b45c] text-base font-bold text-black hover:bg-[#bd9b43]"
+                className="h-10 w-full bg-[#d6b45c] text-base font-bold text-black hover:bg-[#bd9b43] sm:h-11"
               >
                 {busy && <Loader2 className="ml-2 size-4 animate-spin" />}
                 {isRegister ? "إنشاء الحساب والمتابعة" : "تسجيل الدخول"}
               </Button>
             </form>
 
-            <div className="mt-4 text-center text-sm text-gray-400">
+            <div className="mt-1 text-center text-sm text-gray-400 sm:mt-4">
               {isRegister ? "لديك حساب بالفعل؟" : "أول مرة تستخدم النظام؟"}
               <button
                 type="button"
