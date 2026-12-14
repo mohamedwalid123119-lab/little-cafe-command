@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describeTableAge, type OpenShiftTable } from "@/lib/table-orders";
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from "@/lib/pos";
+import { PAYMENT_METHOD_LABELS, SELECTABLE_PAYMENT_METHODS, type PaymentMethod } from "@/lib/pos";
 
 function money(amount: number, currency: string) {
   const formatted = new Intl.NumberFormat("ar-EG", {
@@ -82,7 +82,7 @@ export function ShiftClosePanel({
             className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm font-normal"
           >
             <option value="">اختار الطريقة</option>
-            {PAYMENT_METHODS.map((key) => (
+            {SELECTABLE_PAYMENT_METHODS.map((key) => (
               <option key={key} value={key}>{PAYMENT_METHOD_LABELS[key]}</option>
             ))}
           </select>

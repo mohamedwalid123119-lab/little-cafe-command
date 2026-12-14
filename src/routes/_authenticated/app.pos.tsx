@@ -10,7 +10,7 @@ import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import {
   addToCart, changeDue, computeTotals, dominantMethod, isPaidOrder, itemCount,
-  PAYMENT_METHOD_LABELS, partsFromFields, partsRemaining, partsTotal, removeLine,
+  PAYMENT_METHOD_LABELS, partsFromFields, partsRemaining, partsTotal, removeLine, SELECTABLE_PAYMENT_METHODS,
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentFields,
   type PaymentMethod, type PaymentPart,
 } from "@/lib/pos";
@@ -2378,7 +2378,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                       <label className="min-w-36 flex-1 text-xs font-semibold">طريقة الدفع
                         <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod | "")} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
                           <option value="">اختار الطريقة</option>
-                          {(["cash", "instapay", "card", "wallet", "bank_transfer", "other"] as PaymentMethod[]).map((key) => <option key={key} value={key}>{paymentLabel[key] ?? key}</option>)}
+                          {SELECTABLE_PAYMENT_METHODS.map((key) => <option key={key} value={key}>{paymentLabel[key] ?? key}</option>)}
                         </select>
                       </label>
                       <button type="button" disabled={payTableMutation.isPending || groupOrders.length !== group.orders.length || !tablePaymentMethod}

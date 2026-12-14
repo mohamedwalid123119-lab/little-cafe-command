@@ -14,6 +14,15 @@ export interface CartLine {
  * list; a bill may be paid by more than one of them at once.
  */
 export const PAYMENT_METHODS = ["cash", "instapay", "card", "wallet", "bank_transfer", "other"] as const;
+
+/**
+ * What a cashier may pick today. "أخرى" was removed at the cafe's request: a bill
+ * booked as "أخرى" never reached the drawer, and a cashier who could not find the
+ * real method used it for cash. Payments already recorded as "أخرى" keep their
+ * name and their place in every report, because the labels below still cover them.
+ */
+export const SELECTABLE_PAYMENT_METHODS = ["cash", "instapay", "card", "wallet", "bank_transfer"] as const;
+export type SelectablePaymentMethod = (typeof SELECTABLE_PAYMENT_METHODS)[number];
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {

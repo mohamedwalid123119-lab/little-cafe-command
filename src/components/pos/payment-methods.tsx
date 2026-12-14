@@ -3,8 +3,8 @@
 // purpose — the cashier screen owns the numbers, and this only shows them.
 
 import {
-  PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
+  SELECTABLE_PAYMENT_METHODS,
   partsTotal,
   type PaymentFields,
   type PaymentMethod,
@@ -64,7 +64,7 @@ export function PaymentMethodsPanel({
       </div>
 
       <div className="overflow-hidden rounded-xl border">
-        {PAYMENT_METHODS.map((method) => (
+        {SELECTABLE_PAYMENT_METHODS.map((method) => (
           <label
             key={method}
             className="flex items-center justify-between gap-2 border-b px-3 py-2 last:border-b-0"
