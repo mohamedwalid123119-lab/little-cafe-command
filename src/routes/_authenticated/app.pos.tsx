@@ -2285,7 +2285,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           <p className="mt-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
             فاتورة رقم {openTablePrompt.orderNumber ?? "-"}
             {openTablePrompt.total != null ? ` بمبلغ ${moneyText(openTablePrompt.total, { currency: tenant.currency })}` : ""}
-            . مينفعش تتفتح لها فاتورة تانية بنفس الرقم، والأصناف الجديدة هتتضاف على نفس الفاتورة.
+            {" — مينفعش تتفتح لها فاتورة تانية بنفس الرقم، والأصناف الجديدة هتتضاف على نفس الفاتورة."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
