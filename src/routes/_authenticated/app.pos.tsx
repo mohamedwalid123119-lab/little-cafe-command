@@ -419,6 +419,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       console.warn("offline queue: read failed", error);
     }
     try {
+      // A closed shift with nothing left to send is dropped after a week, so the
+      // device's list stays the shifts that still matter.
+      await pruneShifts();
       setLocalShifts(await listShifts());
     } catch (error) {
       console.warn("offline shifts: read failed", error);
