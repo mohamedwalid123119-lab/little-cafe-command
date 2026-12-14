@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildShiftReportHtml, type ShiftReportInput } from "./printing";
-import { buildShiftReportInput, shiftVariance, type ShiftSummaryPayload } from "./shift-report";
+import { buildShiftReportInput, drawerFigures, shiftVariance, type ShiftSummaryPayload } from "./shift-report";
 
 /**
  * A closed shift whose drawer adds up: 500 opening + 1500 cash + 90 deposits
@@ -28,7 +28,7 @@ const summary: ShiftSummaryPayload = {
     { method: "instapay", orders_count: 3, total: 350 },
     { method: "card", orders_count: 1, total: 150 },
   ],
-  drawer: { cash_in: 1500, outside: 500, withdrawals: 200, deposits: 90, cash_refunded: 100 },
+  drawer: { cash_in: 1500, outside: 500, withdrawals: 200, deposits: 90, cash_refunded: 100, expenses: 0 },
   refunds: { count: 2, total: 100 },
   split_bills: { count: 1, total: 120 },
   late_orders: { count: 1, total: 60 },
@@ -71,6 +71,7 @@ const tillInput: ShiftReportInput = {
   withdrawals: 200,
   deposits: 90,
   cashRefunded: 100,
+  cashExpenses: 0,
   refundsTotal: 100,
   unpaidCount: 3,
   unpaidTotal: 240,
@@ -165,5 +166,52 @@ describe("a shift report rebuilt from saved data", () => {
     expect(
       shiftVariance({ ...summary, session: { ...summary.session, closing_balance: 1780.005 } }),
     ).toBe(-9.99);
+  });
+
+  it("prints the cash expense the drawer paid out instead of hiding it in the gap", () => {
+    const withExpense: ShiftSummaryPayload = {
+      ...summary,
+      session: { ...summary.session, expected_balance: 1490 },
+      drawer: { ...summary.drawer, expenses: 300 },
+    };
+    const built = buildShiftReportInput(withExpense, context);
+    if (!built.ok) throw new Error("the saved shift should build");
+    const html = buildShiftReportHtml(built.input);
+    expect(html).toContain("مصروفات من الدرج");
+    expect(html).toContain("300 EGP");
+  });
+});
+
+describe("what a shift collected, split by where the money went", () => {
+  it("reads both halves off the shift summary", () => {
+    expect(drawerFigures(summary)).toEqual({
+      cashCollected: 1500,
+      outsideCollected: 500,
+      expected: 1790,
+      negativeExpected: false,
+    });
+  });
+
+  it("flags a drawer that expects less than nothing", () => {
+    const overdrawn = {
+      ...summary,
+      session: { ...summary.session, expected_balance: -300 },
+      drawer: { ...summary.drawer, cash_in: 0, outside: 215 },
+    };
+    const figures = drawerFigures(overdrawn);
+    expect(figures.cashCollected).toBe(0);
+    expect(figures.outsideCollected).toBe(215);
+    expect(figures.expected).toBe(-300);
+    expect(figures.negativeExpected).toBe(true);
+  });
+
+  it("survives a summary that has not arrived yet", () => {
+    const empty = { session: {} } as unknown as ShiftSummaryPayload;
+    expect(drawerFigures(empty)).toEqual({
+      cashCollected: 0,
+      outsideCollected: 0,
+      expected: 0,
+      negativeExpected: false,
+    });
   });
 });
