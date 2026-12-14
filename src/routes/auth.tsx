@@ -308,22 +308,6 @@ function AuthPage() {
   }, [search.redirect]);
 
   useEffect(() => {
-    // A saved session is still a signed-in user: never show the login form to them.
-    // Signing out clears the session first, so this only fires for a live login.
-    let active = true;
-    void authService.getSession().then(({ data }) => {
-      if (!active || !data.session) return;
-      navigate({
-        to: search.redirect ?? (IS_CONTROL_APP ? "/admin" : "/app"),
-        replace: true,
-      });
-    });
-    return () => {
-      active = false;
-    };
-  }, [navigate, search.redirect]);
-
-  useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 260);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
