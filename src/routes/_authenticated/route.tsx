@@ -12,8 +12,18 @@ export const Route = createFileRoute("/_authenticated")({
     // calling getUser() on every nested route causes redundant /auth/v1/user requests
     // and can race Supabase refresh-token rotation on mobile browsers.
     const { data, error } = await authService.getSession();
-    const user = data.session?.user ?? null;
-    if (error || !user) {
+    let session = error ? null : data.session;
+
+    // A session saved on this device stays valid until the user signs out. If the access
+    // token expired while the app was closed, refresh it here instead of sending the user
+    // back to the login form.
+    if (!session) {
+      const { data: refreshed } = await authService.refreshSession();
+      session = refreshed.session;
+    }
+
+    const user = session?.user ?? null;
+    if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
     return { user };

@@ -30,6 +30,9 @@ export const authService = {
   getSession: (...args: Parameters<SupabaseAuth["getSession"]>) =>
     supabase.auth.getSession(...args),
 
+  refreshSession: (...args: Parameters<SupabaseAuth["refreshSession"]>) =>
+    supabase.auth.refreshSession(...args),
+
   onAuthStateChange: (...args: Parameters<SupabaseAuth["onAuthStateChange"]>) =>
     supabase.auth.onAuthStateChange(...args),
 
