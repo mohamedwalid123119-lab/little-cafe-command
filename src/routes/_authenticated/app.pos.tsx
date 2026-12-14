@@ -645,6 +645,39 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       .reduce((sum, sale) => sum + Number(sale.total || 0), 0);
     return Math.round((deviceShift.openingBalance + cash) * 100) / 100;
   }, [deviceShift, queuedSales]);
+  // A shift this device thinks is open may have been closed from another till
+  // while it was offline. Reading that row keeps the till from selling into a
+  // shift that no longer exists, and stops a stale record from blocking the next
+  // shift's open.
+  useEffect(() => {
+    if (!deviceShift?.serverSessionId) return;
+    if (session?.id === deviceShift.serverSessionId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data } = await (supabase as any)
+          .from("cash_sessions")
+          .select("id, status, closed_at")
+          .eq("id", deviceShift.serverSessionId)
+          .maybeSingle();
+        if (cancelled) return;
+        const closed = !data || data.status === "closed";
+        if (!closed) return;
+        await patchShift(deviceShift.id, {
+          state: "closed",
+          closedAt: (data?.closed_at as string | null) ?? new Date().toISOString(),
+          error: data ? null : "الوردية اتشالت من السيرفر",
+        });
+        await reloadQueue();
+      } catch (error) {
+        console.warn("offline shifts: could not read the shift row", error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceShift?.id, deviceShift?.serverSessionId, session?.id, reloadQueue]);
+
   // What the drawer should hold, from the server when there is a row for it and
   // from the device's own sales when there is not.
   const expectedForClose = session
