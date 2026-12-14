@@ -545,6 +545,25 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     }
   }, [tenantId, branchId]);
 
+  /**
+   * Closes the owner's record of a conflict once the cashier decided it, so the
+   * reports page shows a resolution instead of a permanently open item. Best
+   * effort: a database without the table yet keeps the till working.
+   */
+  const markConflictResolved = useCallback(async (sale: OfflineSale, status: "adjusted" | "refunded" | "cash_kept") => {
+    try {
+      const { error } = await (supabase as any)
+        .from("offline_stock_conflicts")
+        .update({ status, resolved_by: user.id, resolved_at: new Date().toISOString() })
+        .eq("tenant_id", tenantId)
+        .eq("device_id", sale.deviceId)
+        .eq("local_number", sale.localNumber);
+      if (error) console.warn("stock conflict not updated", error.message);
+    } catch (error) {
+      console.warn("stock conflict update failed", error);
+    }
+  }, [tenantId, user.id]);
+
   const saveStockFix = useCallback(async () => {
     if (!stockFix?.ingredientId) return;
     const counted = Number(stockFixCount);
@@ -581,6 +600,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         .single();
       if (error) throw error;
       if (!movement) throw new Error("لم يتم تسجيل حركة المخزون.");
+      const fixedSale = queuedSales.find((row) => row.id === stockFix.saleId);
+      if (fixedSale) await markConflictResolved(fixedSale, "adjusted");
       setMessage(`تم تعديل مخزون ${stockFix.name} بـ +${delta} ${stockFix.baseUnit}. جارٍ إعادة رفع البيعة...`);
       setStockFix(null);
       setStockFixMessage("");
@@ -594,7 +615,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     } finally {
       setStockFixBusy(false);
     }
-  }, [stockFix, stockFixCount, stockFixNote, tenantId, branchId, runSync, reloadQueue]);
+  }, [stockFix, stockFixCount, stockFixNote, tenantId, branchId, queuedSales, runSync, reloadQueue, markConflictResolved]);
 
   const [filterFrom, setFilterFrom] = useState("");
   const [filterTo, setFilterTo] = useState("");
@@ -657,6 +678,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       } else {
         setMessage(`اتلغت البيعة ${sale.localNumber} ورجّعت ${money(sale.total, (tenant as { currency?: string } | null)?.currency ?? "EGP")} للعميل. الدرج زي ما هو.`);
       }
+      await markConflictResolved(sale, keepCash ? "cash_kept" : "refunded");
       await removeSale(sale.id);
       setStockFix(null);
       await reloadQueue();
@@ -666,7 +688,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     } finally {
       setConflictBusy(null);
     }
-  }, [session, tenantId, branchId, tenant, reloadQueue, refreshData]);
+  }, [session, tenantId, branchId, tenant, reloadQueue, refreshData, markConflictResolved]);
 
 
   const { data: cashMovements = [] } = useQuery<CashMovementRow[]>({
@@ -2412,7 +2434,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {canCollect && !session && closedShiftSummary && (
+      {canCollect && !shiftOpen && closedShiftSummary && (
         <section className="rounded-xl border border-emerald-600/40 bg-emerald-50/60 p-4 dark:bg-emerald-950/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-lg font-black">ملخص الوردية التي أغلقتها</h3>
@@ -2565,7 +2587,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             </div>
           )}
 
-          {tab !== "online" && dateFilter === "shift" && !sessionLoading && !session && (
+          {tab !== "online" && dateFilter === "shift" && !sessionLoading && !shiftOpen && (
             <div className="rounded-2xl border border-amber-500/40 bg-amber-50/70 p-4 text-sm dark:bg-amber-950/20">
               <p className="font-bold text-amber-800 dark:text-amber-200">مفيش وردية مفتوحة</p>
               <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
@@ -2826,7 +2848,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               </div>
 
               {canCollect && !online && !editingOrderId ? (
-                <button type="button" disabled={!session?.id || !cart.length} onClick={() => void checkoutOffline()} className="w-full rounded-xl bg-amber-700 py-3 font-bold text-white disabled:opacity-40">
+                <button type="button" disabled={!shiftOpen || !cart.length} onClick={() => void checkoutOffline()} className="w-full rounded-xl bg-amber-700 py-3 font-bold text-white disabled:opacity-40">
                   تحصيل أوفلاين وحفظ على الجهاز
                 </button>
               ) : (
@@ -3193,7 +3215,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               <div className="flex justify-between"><span>إجمالي الضريبة</span><b>{money(taxTotal, tenant.currency)}</b></div>
               <div className="flex justify-between"><span>إجمالي السحوبات</span><b>{money(cashMovements.filter((m) => m.movement_type === "withdrawal").reduce((sum, m) => sum + Number(m.amount), 0), tenant.currency)}</b></div>
               <div className="flex justify-between"><span>إجمالي الإضافات</span><b>{money(cashMovements.filter((m) => m.movement_type === "deposit").reduce((sum, m) => sum + Number(m.amount), 0), tenant.currency)}</b></div>
-              <div className="flex justify-between"><span>الخزنة المتوقعة</span><b>{money(Number(session?.expected_balance ?? 0), tenant.currency)}</b></div>
+              <div className="flex justify-between"><span>الخزنة المتوقعة</span><b>{money(expectedForClose, tenant.currency)}</b></div>
             </div>
           </section>
         </div>
