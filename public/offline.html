@@ -15,8 +15,36 @@
   <main>
     <h1>CAFE OS</h1>
     <h2>لا يوجد اتصال بالإنترنت</h2>
-    <p>يلزم الاتصال بالإنترنت لاستخدام بيانات الكافيه وتسجيل الطلبات. لم يتم حفظ أي طلب أو عملية بيع دون اتصال.</p>
+    <p id="queue-line">الشاشة محتاجة نت عشان تفتح من جديد. البيعات اللي اتسجلت على الجهاز محفوظة وهترفع لوحدها أول ما النت يرجع.</p>
+    <p>افتح الكاشير من التاب اللي كان مفتوح لو لسه مفتوح. لو التاب اتقفل، استنى النت يرجع وبعدها افتح الشاشة — البيوع مش هتضيع.</p>
     <button onclick="location.reload()">إعادة المحاولة</button>
+    <script>
+      // The till's queue lives in this origin's IndexedDB, so the offline page can
+      // say what is waiting on the device instead of telling the cashier that
+      // nothing was saved. Read only, and never a reason to fail the page.
+      (function () {
+        var line = document.getElementById("queue-line");
+        if (!line || !window.indexedDB) return;
+        var request = indexedDB.open("cafeos-offline");
+        request.onerror = function () {};
+        request.onsuccess = function () {
+          var db = request.result;
+          if (!db.objectStoreNames.contains("sales")) return;
+          try {
+            var tx = db.transaction("sales", "readonly");
+            var all = tx.objectStore("sales").getAll();
+            all.onsuccess = function () {
+              var waiting = (all.result || []).filter(function (sale) { return sale && sale.status !== "done"; });
+              if (!waiting.length) return;
+              var total = waiting.reduce(function (sum, sale) { return sum + Number(sale.total || 0); }, 0);
+              line.textContent = "على الجهاز " + waiting.length + " بيعة محفوظة بإجمالي " + total.toFixed(2) + "، وهتترفع لوحدها أول ما النت يرجع. متسجلهاش تاني.";
+              line.style.color = "#c9a45c";
+              line.style.fontWeight = "700";
+            };
+          } catch (error) {}
+        };
+      })();
+    </script>
   </main>
 </body>
 </html>

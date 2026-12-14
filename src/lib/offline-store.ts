@@ -21,11 +21,23 @@ function openDb(): Promise<IDBDatabase> {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(SALES_STORE)) db.createObjectStore(SALES_STORE, { keyPath: "id" });
-        if (!db.objectStoreNames.contains(SHIFTS_STORE)) db.createObjectStore(SHIFTS_STORE, { keyPath: "id" });
+        if (!db.objectStoreNames.contains(SALES_STORE))
+          db.createObjectStore(SALES_STORE, { keyPath: "id" });
+        if (!db.objectStoreNames.contains(SHIFTS_STORE))
+          db.createObjectStore(SHIFTS_STORE, { keyPath: "id" });
         if (!db.objectStoreNames.contains(CACHE_STORE)) db.createObjectStore(CACHE_STORE);
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        // Ask the browser not to evict the queue under storage pressure. A till
+        // that loses its sales when the phone is full is worse than one that
+        // never queued them.
+        try {
+          void navigator.storage?.persist?.();
+        } catch {
+          // A browser without persistent storage keeps the queue best-effort.
+        }
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error ?? new Error("تعذر فتح التخزين المحلي."));
     });
   }
@@ -55,7 +67,11 @@ export function putRecord<T>(store: string, value: T, key?: IDBValidKey): Promis
 }
 
 export function getRecord<T>(store: string, key: IDBValidKey): Promise<T | undefined> {
-  return run<T | undefined>(store, "readonly", (objectStore) => objectStore.get(key) as IDBRequest<T | undefined>);
+  return run<T | undefined>(
+    store,
+    "readonly",
+    (objectStore) => objectStore.get(key) as IDBRequest<T | undefined>,
+  );
 }
 
 export function getAllRecords<T>(store: string): Promise<T[]> {
@@ -63,9 +79,11 @@ export function getAllRecords<T>(store: string): Promise<T[]> {
 }
 
 export function deleteRecord(store: string, key: IDBValidKey): Promise<void> {
-  return run(store, "readwrite", (objectStore) => objectStore.delete(key) as IDBRequest<undefined>).then(
-    () => undefined,
-  );
+  return run(
+    store,
+    "readwrite",
+    (objectStore) => objectStore.delete(key) as IDBRequest<undefined>,
+  ).then(() => undefined);
 }
 
 /**
