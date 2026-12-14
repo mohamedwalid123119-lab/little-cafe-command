@@ -140,6 +140,31 @@ const paymentLabel: Record<string, string> = {
   split: "مقسومة",
 };
 
+/**
+ * The database refuses a second open ticket for a table and names the ticket that
+ * is already open. This reads that refusal so the till can offer to add to it
+ * instead of guessing what the cashier meant.
+ */
+type OpenTableTicket = { orderId: string | null; orderNumber: number | string | null; total: number | null; tableLabel: string | null };
+
+function parseOpenTableTicket(error: unknown): OpenTableTicket | null {
+  const details = (error as { details?: unknown } | null)?.details;
+  const raw = typeof details === "string" ? details : null;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { code?: string; order_id?: string; order_number?: number | string; total?: number | string; table_label?: string };
+    if (parsed?.code !== "open_table_ticket") return null;
+    return {
+      orderId: parsed.order_id ?? null,
+      orderNumber: parsed.order_number ?? null,
+      total: parsed.total == null ? null : Number(parsed.total),
+      tableLabel: parsed.table_label ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const typeLabel = (type: string, table?: string | null) =>
   type === "takeaway" ? "تيك أواي" : type === "delivery" ? "دليفري" : `صالة${table ? ` · طاولة ${table}` : ""}`;
 
@@ -903,7 +928,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         if (!deliveryAddress.trim()) throw new Error("اكتب عنوان التوصيل.");
       }
 
-      const { data: orderId, error } = await (supabase as any).rpc("create_draft_order", {
+      const createTicket = (append: boolean) => (supabase as any).rpc("create_draft_order", {
         _tenant: tenantId,
         _branch: branchId,
         _items: saleItems(cart),
@@ -911,17 +936,35 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _table_label: tableLabel.trim() || null,
         _discount: Number(discount) || 0,
         _notes: notes.trim() || null,
+        _append: append,
       });
+
+      let { data: orderId, error } = await createTicket(false);
+
+      // The table already has an open ticket. The guest keeps one bill, so the
+      // cashier is offered the addition instead of the till opening a second one.
+      const openTicket = error ? parseOpenTableTicket(error) : null;
+      if (openTicket) {
+        const label = openTicket.tableLabel ?? tableLabel.trim();
+        const amount = openTicket.total == null ? "" : ` بمبلغ ${money(openTicket.total, tenant.currency)}`;
+        const accepted = window.confirm(
+          `الطاولة ${label} عليها فاتورة مفتوحة رقم ${openTicket.orderNumber ?? ""}${amount}.\nتحب نضيف الطلب الجديد على نفس الفاتورة؟`,
+        );
+        if (!accepted) {
+          throw new Error(`الطاولة ${label} عليها فاتورة مفتوحة. اقفلها الأول أو اضغط موافق لتزويد الطلب عليها.`);
+        }
+        ({ data: orderId, error } = await createTicket(true));
+      }
       if (error) throw error;
 
       await saveDeliveryDetails(orderId as string);
 
       const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", { _order: orderId });
-      if (sendError) throw new Error(`تم إنشاء الطلب، لكن تعذر إرساله للباريستا: ${sendError.message}`);
+      if (sendError) throw new Error(`تم حفظ الطلب، لكن تعذر إرسال الأصناف الجديدة للباريستا: ${sendError.message}`);
       return orderId as string;
     },
     onSuccess: async (id) => {
-      setMessage("تم إرسال الطلب للباريستا بنجاح.");
+      setMessage("تم إرسال الطلب للباريستا بنجاح. لو الطاولة كانت مفتوحة، الطلب اتضاف على نفس الفاتورة.");
       setCart([]);
       setDiscount("0");
       setOrderType("dine_in");
