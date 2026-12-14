@@ -165,6 +165,15 @@ function parseOpenTableTicket(error: unknown): OpenTableTicket | null {
   }
 }
 
+/** Thrown when the table already has an open ticket and the cashier must choose. */
+class OpenTableTicketError extends Error {
+  ticket: OpenTableTicket;
+  constructor(ticket: OpenTableTicket) {
+    super("open_table_ticket");
+    this.ticket = ticket;
+  }
+}
+
 const typeLabel = (type: string, table?: string | null) =>
   type === "takeaway" ? "تيك أواي" : type === "delivery" ? "دليفري" : `صالة${table ? ` · طاولة ${table}` : ""}`;
 
@@ -358,6 +367,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [closingBalance, setClosingBalance] = useState("");
   const [closingNote, setClosingNote] = useState("");
   const [closedShiftSummary, setClosedShiftSummary] = useState<ClosedShiftSummary | null>(null);
+  // The table already has an open ticket: the till asks before it adds to it.
+  const [openTablePrompt, setOpenTablePrompt] = useState<OpenTableTicket | null>(null);
+  const appendToOpenTable = useRef(false);
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -939,23 +951,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _append: append,
       });
 
-      let { data: orderId, error } = await createTicket(false);
+      const append = appendToOpenTable.current;
+      let { data: orderId, error } = await createTicket(append);
 
       // The table already has an open ticket. The guest keeps one bill, so the
-      // cashier is offered the addition instead of the till opening a second one.
-      const openTicket = error ? parseOpenTableTicket(error) : null;
-      if (openTicket) {
-        const label = openTicket.tableLabel ?? tableLabel.trim();
-        const amount = openTicket.total == null ? "" : ` بمبلغ ${money(openTicket.total, tenant.currency)}`;
-        const accepted = window.confirm(
-          `الطاولة ${label} عليها فاتورة مفتوحة رقم ${openTicket.orderNumber ?? ""}${amount}.\nتحب نضيف الطلب الجديد على نفس الفاتورة؟`,
-        );
-        if (!accepted) {
-          throw new Error(`الطاولة ${label} عليها فاتورة مفتوحة. اقفلها الأول أو اضغط موافق لتزويد الطلب عليها.`);
-        }
-        ({ data: orderId, error } = await createTicket(true));
+      // cashier is asked whether to add to it instead of the till opening a second.
+      if (error && !append) {
+        const openTicket = parseOpenTableTicket(error);
+        if (openTicket) throw new OpenTableTicketError(openTicket);
       }
       if (error) throw error;
+      appendToOpenTable.current = false;
 
       await saveDeliveryDetails(orderId as string);
 
@@ -977,7 +983,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       setScreen("operations");
       await refreshData();
     },
-    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب."),
+    onError: (error) => {
+      if (error instanceof OpenTableTicketError) {
+        appendToOpenTable.current = false;
+        setOpenTablePrompt(error.ticket);
+        return;
+      }
+      appendToOpenTable.current = false;
+      setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب.");
+    },
   });
 
   const updateOrderMutation = useMutation({
@@ -2261,6 +2275,37 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <div className="flex justify-between"><span>السحوبات النقدية</span><b>{money(closedShiftSummary.withdrawals, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>الإضافات النقدية</span><b>{money(closedShiftSummary.deposits, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>الضريبة المحصلة</span><b>{money(closedShiftSummary.tax, shiftCurrency)}</b></div>
+          </div>
+        </section>
+      )}
+
+      {openTablePrompt && (
+        <section role="alertdialog" aria-label="الطاولة عليها فاتورة مفتوحة" className="mb-4 rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 dark:bg-amber-950/40">
+          <h3 className="text-lg font-black text-amber-900 dark:text-amber-200">الطاولة {openTablePrompt.tableLabel ?? tableLabel} عليها فاتورة مفتوحة</h3>
+          <p className="mt-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
+            فاتورة رقم {openTablePrompt.orderNumber ?? "-"}
+            {openTablePrompt.total != null ? ` بمبلغ ${money(openTablePrompt.total, tenant.currency)}` : ""}
+            . مينفعش تتفتح لها فاتورة تانية بنفس الرقم، والأصناف الجديدة هتتضاف على نفس الفاتورة.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                appendToOpenTable.current = true;
+                setOpenTablePrompt(null);
+                createOrderMutation.mutate();
+              }}
+              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
+            >
+              ضيف على نفس الفاتورة
+            </button>
+            <button
+              type="button"
+              onClick={() => { setOpenTablePrompt(null); setMessage("الطاولة عليها فاتورة مفتوحة. اقفلها الأول أو اضغط «ضيف على نفس الفاتورة»."); }}
+              className="rounded-lg border px-4 py-2 text-sm font-bold"
+            >
+              رجوع
+            </button>
           </div>
         </section>
       )}
