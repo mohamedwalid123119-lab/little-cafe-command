@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Check, Clock3, Flame, Printer, RefreshCw } from "lucide-react";
@@ -9,6 +9,7 @@ import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
+import { buildStationRounds, type StationRound } from "@/lib/table-rounds";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
@@ -41,6 +42,9 @@ type ShishaOrder = {
     line_total?: number | null;
     notes: string | null;
     station?: string | null;
+    round_no?: number | null;
+    sent_to_barista_at?: string | null;
+    barista_ready_at?: string | null;
   }>;
 };
 
@@ -60,6 +64,9 @@ function noteShishaPrint(entry: Record<string, unknown>) {
   }
 }
 
+/** One round of one ticket: what the shisha station prints, works and closes. */
+type ShishaRound = StationRound<ShishaOrder, ShishaOrder["order_items"][number]>;
+
 export const Route = createFileRoute("/_authenticated/app/shisha")({
   head: () => ({ meta: [{ title: "Shisha Station — CAFE OS" }] }),
   component: Page,
@@ -77,7 +84,7 @@ function Page() {
   const printedOrders = useRef<Set<string>>(new Set());
   const seenOrders = useRef<Set<string>>(new Set());
   const autoPrintInitialized = useRef(false);
-  const [printFailures, setPrintFailures] = useState<ShishaOrder[]>([]);
+  const [printFailures, setPrintFailures] = useState<ShishaRound[]>([]);
 
   const tenantId = membership?.tenant_id ?? "";
   const role = membership?.role ?? "";
@@ -133,7 +140,8 @@ function Page() {
           id, order_number, tenant_id, branch_id, cash_session_id, order_type, status,
           payment_status, shisha_status, table_label, notes, total, created_at, shisha_sent_at,
           subtotal, discount, tax, payment_method,
-          order_items(id, product_name, quantity, unit_price, line_total, notes, station)
+          order_items(id, product_name, quantity, unit_price, line_total, notes, station,
+            round_no, sent_to_barista_at, barista_ready_at)
         `)
         .eq("tenant_id", tenantId)
         .eq("status", "pending")
@@ -155,16 +163,20 @@ function Page() {
   });
 
   const orders = ordersQuery.data ?? [];
+  // One ticket carries the additions as rounds; the shisha station works and
+  // prints a round at a time, exactly like the bar.
+  const rounds = useMemo<ShishaRound[]>(() => buildStationRounds<ShishaOrder, ShishaOrder["order_items"][number]>(orders), [orders]);
 
-  function markPrintFailure(order: ShishaOrder) {
-    setPrintFailures((current) => (current.some((entry) => entry.id === order.id) ? current : [...current, order]));
+  function markPrintFailure(round: ShishaRound) {
+    setPrintFailures((current) => (current.some((entry) => entry.key === round.key) ? current : [...current, round]));
   }
 
-  function clearPrintFailure(orderId: string) {
-    setPrintFailures((current) => (current.length ? current.filter((entry) => entry.id !== orderId) : current));
+  function clearPrintFailure(key: string) {
+    setPrintFailures((current) => (current.length ? current.filter((entry) => entry.key !== key) : current));
   }
 
-  async function printShishaTicket(order: ShishaOrder, options?: { reprint?: boolean }) {
+  async function printShishaTicket(round: ShishaRound, options?: { reprint?: boolean }) {
+    const order = round.order;
     const html = buildCafePrintHtml({
       kind: "shisha_ticket",
       cafeName: tenantQuery.data?.name ?? "CAFE OS",
@@ -175,14 +187,14 @@ function Page() {
         orderNumber: order.order_number,
         orderType: order.order_type,
         tableLabel: order.table_label,
-        createdAt: order.created_at,
+        createdAt: round.sentAt ?? order.created_at,
         notes: order.notes,
-        subtotal: Number(order.subtotal ?? 0),
-        discount: Number(order.discount ?? 0),
-        tax: Number(order.tax ?? 0),
-        total: Number(order.total ?? 0),
+        subtotal: round.items.reduce((sum, item) => sum + Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), 0),
+        discount: 0,
+        tax: 0,
+        total: round.items.reduce((sum, item) => sum + Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), 0),
         paymentMethod: order.payment_method ?? null,
-        items: (order.order_items ?? []).map((item) => ({
+        items: round.items.map((item) => ({
           name: item.product_name,
           quantity: Number(item.quantity),
           unitPrice: Number(item.unit_price ?? 0),
@@ -193,24 +205,24 @@ function Page() {
     });
 
     // The audit trail, not a gate: a failed record must never swallow the ticket.
-    const recorded = await recordOrderPrint(order.id, "shisha_ticket");
+    const recorded = await recordOrderPrint(order.id, "shisha_ticket", round.round);
     if (recorded === null) {
-      noteShishaPrint({ order: order.order_number, stage: "record-failed", message: "print record failed" });
+      noteShishaPrint({ order: order.order_number, round: round.round, stage: "record-failed", message: "print record failed" });
     } else if (recorded !== 1) {
-      noteShishaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: recorded });
+      noteShishaPrint({ order: order.order_number, round: round.round, stage: "claimed-elsewhere", count: recorded });
       if (!options?.reprint) return;
     } else {
-      noteShishaPrint({ order: order.order_number, stage: "recorded" });
+      noteShishaPrint({ order: order.order_number, round: round.round, stage: "recorded" });
     }
 
-    const frame = printCafeHtml(html, order.id);
-    noteShishaPrint({ order: order.order_number, stage: frame ? "printed" : "print-failed" });
+    const frame = printCafeHtml(html, round.key);
+    noteShishaPrint({ order: order.order_number, round: round.round, stage: frame ? "printed" : "print-failed" });
     if (!frame) {
-      printedOrders.current.delete(order.id);
-      markPrintFailure(order);
+      printedOrders.current.delete(round.key);
+      markPrintFailure(round);
       toast.error(tr("تعذرت الطباعة التلقائية.", "Automatic printing failed."));
     } else {
-      clearPrintFailure(order.id);
+      clearPrintFailure(round.key);
     }
   }
 
@@ -218,24 +230,35 @@ function Page() {
   // never reprints the queue that is already on screen.
   useEffect(() => {
     if (!ordersQuery.isFetched) return;
-    const ids = orders.map((order) => order.id);
+    const keys = rounds.map((round) => round.key);
     if (!autoPrintInitialized.current) {
-      ids.forEach((id) => seenOrders.current.add(id));
+      keys.forEach((key) => seenOrders.current.add(key));
       autoPrintInitialized.current = true;
       return;
     }
-    const fresh = orders.filter((order) => !seenOrders.current.has(order.id));
-    ids.forEach((id) => seenOrders.current.add(id));
+    const fresh = rounds.filter((round) => !seenOrders.current.has(round.key));
+    keys.forEach((key) => seenOrders.current.add(key));
     if (fresh.length === 0) return;
-    for (const order of fresh) {
-      if (printedOrders.current.has(order.id)) continue;
-      printedOrders.current.add(order.id);
-      void printShishaTicket(order);
+    for (const round of fresh) {
+      if (printedOrders.current.has(round.key)) continue;
+      printedOrders.current.add(round.key);
+      void printShishaTicket(round);
     }
-  }, [ordersQuery.isFetched, orders]);
+  }, [ordersQuery.isFetched, rounds]);
 
   const readyMutation = useMutation({
-    mutationFn: async (order: ShishaOrder) => {
+    mutationFn: async (round: ShishaRound) => {
+      const order = round.order;
+      // The round is the unit: a second round of shisha is its own ticket on this
+      // screen, and the ticket only reads ready when every round is done.
+      const roundCall = await (supabase as any).rpc("mark_shisha_round_ready", {
+        _order: order.id,
+        _round: round.round,
+      });
+      if (!roundCall.error) return;
+      const missing = roundCall.error.code === "PGRST202"
+        || /could not find the function|schema cache/i.test(roundCall.error.message ?? "");
+      if (!missing) throw roundCall.error;
       const { error } = await (supabase as any).rpc("mark_shisha_order_ready", { _order: order.id });
       if (error) throw error;
     },
@@ -317,14 +340,18 @@ function Page() {
           <h2 className="text-lg font-black text-red-800 dark:text-red-200">{tr("تذاكر لم تُطبع", "Tickets that did not print")}</h2>
           <p className="mt-1 text-sm text-red-800 dark:text-red-200">{tr("هذه الطلبات وصلت ولم تخرج لها تذكرة. أعد المحاولة أو اطبعها من نقطة البيع.", "These orders arrived without a ticket. Retry, or print from the POS.")}</p>
           <ul className="mt-3 space-y-2">
-            {printFailures.map((order) => (
-              <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
-                <span className="font-bold">{tr("طلب", "Order")} #{order.order_number} · {orderTypeLabel(order)} · {timeLabel(order.created_at)}</span>
+            {printFailures.map((round) => (
+              <li key={round.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
+                <span className="font-bold">
+                  {tr("طلب", "Order")} #{round.order.order_number}
+                  {round.round > 1 ? ` · ${tr(`دور ${round.round}`, `Round ${round.round}`)}` : ""}
+                  {" · "}{orderTypeLabel(round.order)} · {timeLabel(round.sentAt ?? round.order.created_at)}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
-                    printedOrders.current.delete(order.id);
-                    void printShishaTicket(order);
+                    printedOrders.current.delete(round.key);
+                    void printShishaTicket(round);
                   }}
                   className="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white"
                 >
@@ -340,27 +367,34 @@ function Page() {
         <div className="flex items-center justify-between"><h2 className="text-lg font-black">{tr("طلبات الشيشة", "Shisha orders")}</h2><span className="text-xs text-muted-foreground">{tr("تحديث تلقائي كل 4 ثوانٍ", "Auto-refresh every 4 seconds")}</span></div>
         {ordersQuery.isLoading ? (
           <div className="rounded-xl border bg-card p-8 text-center text-muted-foreground">{tr("جارٍ تحميل الطلبات...", "Loading orders...")}</div>
-        ) : orders.length ? (
+        ) : rounds.length ? (
           <div className="grid gap-3 lg:grid-cols-2">
-            {orders.map((order) => (
-              <article key={order.id} className="rounded-2xl border border-amber-500/50 bg-card p-4 shadow-sm">
+            {rounds.map((round) => {
+              const order = round.order;
+              return (
+              <article key={round.key} className="rounded-2xl border border-amber-500/50 bg-card p-4 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-lg font-black">{tr("طلب", "Order")} #{order.order_number}</span>
+                      {round.round > 1 && (
+                        <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                          {tr(`دور ${round.round}`, `Round ${round.round}`)}
+                        </span>
+                      )}
                       <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold">{orderTypeLabel(order)}</span>
                       <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tr("جديد", "New")}</span>
                       {order.payment_status === "paid" && <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("مدفوع", "Paid")}</span>}
                     </div>
                     <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                      <Clock3 className="size-3.5" /> {timeLabel(order.shisha_sent_at ?? order.created_at)}
+                      <Clock3 className="size-3.5" /> {timeLabel(round.sentAt ?? order.shisha_sent_at ?? order.created_at)}
                     </p>
                   </div>
                   <Flame className="size-5 text-amber-500" />
                 </div>
 
                 <div className="mt-4 divide-y rounded-xl border">
-                  {order.order_items.map((item) => (
+                  {round.items.map((item) => (
                     <div key={item.id} className="flex items-start justify-between gap-3 p-3">
                       <div>
                         <p className="font-bold">{item.product_name}</p>
@@ -380,7 +414,7 @@ function Page() {
                 <button
                   type="button"
                   disabled={readyMutation.isPending}
-                  onClick={() => readyMutation.mutate(order)}
+                  onClick={() => readyMutation.mutate(round)}
                   className="mt-4 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-lg font-black text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   <Check className="size-5" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("جاهز", "Ready")}
@@ -389,15 +423,16 @@ function Page() {
                 <button
                   type="button"
                   onClick={() => {
-                    printedOrders.current.delete(order.id);
-                    void printShishaTicket(order, { reprint: true });
+                    printedOrders.current.delete(round.key);
+                    void printShishaTicket(round, { reprint: true });
                   }}
                   className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold"
                 >
                   <Printer className="size-4" /> {tr("إعادة طباعة التذكرة", "Reprint ticket")}
                 </button>
               </article>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="rounded-xl border border-dashed bg-card p-8 text-center">

@@ -9,6 +9,7 @@ import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
+import { buildStationRounds, type StationRound } from "@/lib/table-rounds";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
@@ -43,12 +44,18 @@ type BaristaOrder = {
     line_total?: number | null;
     notes: string | null;
     station?: string | null;
+    round_no?: number | null;
+    sent_to_barista_at?: string | null;
+    barista_ready_at?: string | null;
   }>;
   /** Shisha lines on this invoice, shown as a note: they are at the shisha station, not here. */
   shisha_line_count?: number;
 };
 
 type Branch = { id: string; name: string; is_main: boolean };
+
+/** One round of one ticket: what the station prints, works and closes. */
+type BaristaRound = StationRound<BaristaOrder, BaristaOrder["order_items"][number]>;
 
 // Support trail: a station that stops printing can be checked in the browser
 // console (window.__cafeosBaristaPrint) without attaching a debugger.
@@ -88,7 +95,7 @@ function Page() {
   const autoPrintInitialized = useRef(false);
   // Paper is the barista's primary channel, so a ticket that did not print has to
   // be visible on the station itself, not only in the console.
-  const [printFailures, setPrintFailures] = useState<BaristaOrder[]>([]);
+  const [printFailures, setPrintFailures] = useState<BaristaRound[]>([]);
 
   const tenantId = membership?.tenant_id ?? "";
   const role = membership?.role ?? "";
@@ -148,7 +155,8 @@ function Page() {
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
           subtotal, discount, tax, payment_method,
-          order_items(id, product_name, quantity, unit_price, line_total, notes, station)
+          order_items(id, product_name, quantity, unit_price, line_total, notes, station,
+            round_no, sent_to_barista_at, barista_ready_at)
         `)
         .eq("tenant_id", tenantId)
         .eq("status", "pending")
@@ -201,9 +209,19 @@ function Page() {
     () => new Set((sessionsQuery.data ?? []).filter((session) => session.status !== "open").map((session) => session.id)),
     [sessionsQuery.data],
   );
-  const newOrders = useMemo(() => orders.filter((order) => order.barista_status === "sent"), [orders]);
-  const preparingOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "preparing"), [orders]);
-  const readyOrders = useMemo(() => orders.filter((order) => order.barista_status === "accepted" && order.barista_preparation_status === "ready"), [orders]);
+  // A table keeps one bill and sends its additions as further rounds, so the
+  // station works a round at a time: the paper, the ready button and the queue
+  // column all belong to the round, never to the whole ticket.
+  const rounds = useMemo<BaristaRound[]>(() => buildStationRounds<BaristaOrder, BaristaOrder["order_items"][number]>(orders), [orders]);
+  const newRounds = useMemo(
+    () => rounds.filter((round) => !round.ready && round.order.barista_status === "sent"),
+    [rounds],
+  );
+  const preparingRounds = useMemo(
+    () => rounds.filter((round) => !round.ready && round.order.barista_status === "accepted"),
+    [rounds],
+  );
+  const readyRounds = useMemo(() => rounds.filter((round) => round.ready), [rounds]);
 
   // 86 list: the barista can stop a sold-out item without leaving the station.
   const catalogQuery = useQuery({ ...q.posCatalog(tenantId), enabled: Boolean(tenantId && canUseStation) });
@@ -267,23 +285,24 @@ function Page() {
 
   useEffect(() => {
     if (!ordersQuery.isFetched) return;
-    const newest = newOrders[newOrders.length - 1]?.id ?? null;
+    const newest = newRounds[newRounds.length - 1]?.key ?? null;
     if (hasInitializedOrders.current && newest && newest !== latestOrderId.current && soundEnabled) {
       playAlert();
     }
     latestOrderId.current = newest;
     hasInitializedOrders.current = true;
-  }, [ordersQuery.isFetched, newOrders, soundEnabled]);
+  }, [ordersQuery.isFetched, newRounds, soundEnabled]);
 
-  function markPrintFailure(order: BaristaOrder) {
-    setPrintFailures((current) => (current.some((entry) => entry.id === order.id) ? current : [...current, order]));
+  function markPrintFailure(round: BaristaRound) {
+    setPrintFailures((current) => (current.some((entry) => entry.key === round.key) ? current : [...current, round]));
   }
 
-  function clearPrintFailure(orderId: string) {
-    setPrintFailures((current) => (current.length ? current.filter((entry) => entry.id !== orderId) : current));
+  function clearPrintFailure(key: string) {
+    setPrintFailures((current) => (current.length ? current.filter((entry) => entry.key !== key) : current));
   }
 
-  async function printBaristaTicket(order: BaristaOrder, options?: { reprint?: boolean }) {
+  async function printBaristaTicket(round: BaristaRound, options?: { reprint?: boolean }) {
+    const order = round.order;
     const html = buildCafePrintHtml({
       kind: "barista_ticket",
       cafeName: tenantQuery.data?.name ?? "CAFE OS",
@@ -294,14 +313,16 @@ function Page() {
         orderNumber: order.order_number,
         orderType: order.order_type,
         tableLabel: order.table_label,
-        createdAt: order.created_at,
+        createdAt: round.sentAt ?? order.created_at,
         notes: order.notes,
-        subtotal: Number(order.subtotal ?? 0),
-        discount: Number(order.discount ?? 0),
-        tax: Number(order.tax ?? 0),
-        total: Number(order.total ?? 0),
+        // A round ticket carries the round's own lines and its own total: the
+        // bar makes what is on the paper, not the whole bill again.
+        subtotal: round.items.reduce((sum, item) => sum + Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), 0),
+        discount: 0,
+        tax: 0,
+        total: round.items.reduce((sum, item) => sum + Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), 0),
         paymentMethod: order.payment_method ?? null,
-        items: (order.order_items ?? []).map((item) => ({
+        items: round.items.map((item) => ({
           name: item.product_name,
           quantity: Number(item.quantity),
           unitPrice: Number(item.unit_price ?? 0),
@@ -312,29 +333,29 @@ function Page() {
     });
 
     // record_order_print writes the print request to order_events and returns how
-    // many times this order has asked for a barista ticket, so a second station
+    // many times this round has asked for a barista ticket, so a second station
     // stays quiet. It is the audit trail, not a gate: a refused or failed call
     // must never swallow the ticket the barista needs, so the ticket prints anyway.
-    const recorded = await recordOrderPrint(order.id, "barista_ticket");
+    const recorded = await recordOrderPrint(order.id, "barista_ticket", round.round);
     if (recorded === null) {
-      noteBaristaPrint({ order: order.order_number, stage: "record-failed", message: "print record failed" });
+      noteBaristaPrint({ order: order.order_number, round: round.round, stage: "record-failed", message: "print record failed" });
     } else if (recorded !== 1) {
-      noteBaristaPrint({ order: order.order_number, stage: "claimed-elsewhere", count: recorded });
+      noteBaristaPrint({ order: order.order_number, round: round.round, stage: "claimed-elsewhere", count: recorded });
       // A deliberate reprint by the barista prints even though another station
       // already claimed the first ticket; the count is the audit trail only.
       if (!options?.reprint) return;
     } else {
-      noteBaristaPrint({ order: order.order_number, stage: "recorded" });
+      noteBaristaPrint({ order: order.order_number, round: round.round, stage: "recorded" });
     }
 
-    const frame = printCafeHtml(html, order.id);
-    noteBaristaPrint({ order: order.order_number, stage: frame ? "printed" : "print-failed" });
+    const frame = printCafeHtml(html, round.key);
+    noteBaristaPrint({ order: order.order_number, round: round.round, stage: frame ? "printed" : "print-failed" });
     if (!frame) {
-      printedOrders.current.delete(order.id);
-      markPrintFailure(order);
+      printedOrders.current.delete(round.key);
+      markPrintFailure(round);
       toast.error(tr("تعذرت الطباعة التلقائية.", "Automatic printing failed."));
     } else {
-      clearPrintFailure(order.id);
+      clearPrintFailure(round.key);
     }
   }
 
@@ -343,21 +364,21 @@ function Page() {
   // in the morning never reprints yesterday's queue.
   useEffect(() => {
     if (!ordersQuery.isFetched) return;
-    const ids = orders.map((order) => order.id);
+    const keys = rounds.map((round) => round.key);
     if (!autoPrintInitialized.current) {
-      ids.forEach((id) => seenOrders.current.add(id));
+      keys.forEach((key) => seenOrders.current.add(key));
       autoPrintInitialized.current = true;
       return;
     }
-    const fresh = orders.filter((order) => !seenOrders.current.has(order.id));
-    ids.forEach((id) => seenOrders.current.add(id));
+    const fresh = rounds.filter((round) => !seenOrders.current.has(round.key));
+    keys.forEach((key) => seenOrders.current.add(key));
     if (fresh.length === 0) return;
-    for (const order of fresh) {
-      if (printedOrders.current.has(order.id)) continue;
-      printedOrders.current.add(order.id);
-      void printBaristaTicket(order);
+    for (const round of fresh) {
+      if (printedOrders.current.has(round.key)) continue;
+      printedOrders.current.add(round.key);
+      void printBaristaTicket(round);
     }
-  }, [ordersQuery.isFetched, orders]);
+  }, [ordersQuery.isFetched, rounds]);
 
   async function enableSound() {
     try {
@@ -400,12 +421,23 @@ function Page() {
   // not exist, so fall back to the old two-step calls rather than throwing on
   // every press.
   const readyMutation = useMutation({
-    mutationFn: async (order: BaristaOrder) => {
+    mutationFn: async (round: BaristaRound) => {
+      const order = round.order;
+      // The round is the unit: pressing ready finishes this round's drinks, and the
+      // ticket only reads ready when every round on it is done.
+      const roundCall = await (supabase as any).rpc("mark_barista_round_ready", {
+        _order: order.id,
+        _round: round.round,
+      });
+      if (!roundCall.error) return "round";
+      const missing = roundCall.error.code === "PGRST202"
+        || /could not find the function|schema cache/i.test(roundCall.error.message ?? "");
+      if (!missing) throw roundCall.error;
       const single = await (supabase as any).rpc("mark_barista_order_ready", { _order: order.id });
       if (!single.error) return "single";
-      const missing = single.error.code === "PGRST202"
+      const singleMissing = single.error.code === "PGRST202"
         || /could not find the function|schema cache/i.test(single.error.message ?? "");
-      if (!missing) throw single.error;
+      if (!singleMissing) throw single.error;
       if (order.barista_status === "sent") {
         const accepted = await (supabase as any).rpc("respond_to_barista_order", {
           _order: order.id,
@@ -482,13 +514,19 @@ function Page() {
   const timeLabel = (value: string) =>
     new Date(value).toLocaleTimeString(ar ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit" });
 
-  function OrderCard({ order, accepted, ready }: { order: BaristaOrder; accepted: boolean; ready: boolean }) {
+  function OrderCard({ round, accepted, ready }: { round: BaristaRound; accepted: boolean; ready: boolean }) {
+    const order = round.order;
     return (
       <article className={`rounded-2xl border bg-card p-4 shadow-sm ${accepted ? "border-emerald-500/40" : "border-amber-500/50"}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-lg font-black">{tr("طلب", "Order")} #{order.order_number}</span>
+              {round.round > 1 && (
+                <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                  {tr(`دور ${round.round}`, `Round ${round.round}`)}
+                </span>
+              )}
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold">{orderTypeLabel(order)}</span>
               {order.payment_status === "paid" && <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("مدفوع", "Paid")}</span>}
               {order.payment_status !== "paid" && order.cash_session_id && closedSessionIds.has(order.cash_session_id) && (
@@ -501,14 +539,14 @@ function Page() {
                   : <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tr("طلب جديد", "New order")}</span>}
             </div>
             <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              <Clock3 className="size-3.5" /> {timeLabel(order.sent_to_barista_at ?? order.created_at)}
+              <Clock3 className="size-3.5" /> {timeLabel(round.sentAt ?? order.sent_to_barista_at ?? order.created_at)}
             </p>
           </div>
           {!accepted && <BellRing className="size-5 text-amber-500" />}
         </div>
 
         <div className="mt-4 divide-y rounded-xl border">
-          {order.order_items?.map((item) => (
+          {round.items.map((item) => (
             <div key={item.id} className="flex items-start justify-between gap-3 p-3">
               <div>
                 <p className="font-bold">{item.product_name}</p>
@@ -535,7 +573,7 @@ function Page() {
           <button
             type="button"
             disabled={readyMutation.isPending}
-            onClick={() => readyMutation.mutate(order)}
+            onClick={() => readyMutation.mutate(round)}
             className="mt-4 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-lg font-black text-white hover:bg-emerald-800 disabled:opacity-50"
           >
             <Check className="size-5" /> {readyMutation.isPending ? tr("جارٍ تحديث الحالة...", "Updating status...") : tr("جاهز", "Ready")}
@@ -556,8 +594,8 @@ function Page() {
         <button
           type="button"
           onClick={() => {
-            printedOrders.current.delete(order.id);
-            void printBaristaTicket(order, { reprint: true });
+            printedOrders.current.delete(round.key);
+            void printBaristaTicket(round, { reprint: true });
           }}
           className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold"
         >
@@ -593,8 +631,8 @@ function Page() {
       </header>
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جديد", "New")}</p><p className="mt-1 text-3xl font-black tabular-nums">{newOrders.length + preparingOrders.length}</p></div>
-        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جاهز للتحصيل", "Ready for collection")}</p><p className="mt-1 text-3xl font-black tabular-nums text-emerald-600">{readyOrders.length}</p></div>
+        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جديد", "New")}</p><p className="mt-1 text-3xl font-black tabular-nums">{newRounds.length + preparingRounds.length}</p></div>
+        <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">{tr("جاهز للتحصيل", "Ready for collection")}</p><p className="mt-1 text-3xl font-black tabular-nums text-emerald-600">{readyRounds.length}</p></div>
       </div>
 
       {ordersQuery.isError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{tr("تعذر تحميل الطلبات:", "Could not load orders:")} {ordersQuery.error.message}</div>}
@@ -608,16 +646,18 @@ function Page() {
             {tr("هذه الطلبات وصلت ولم تخرج لها تذكرة. أعد المحاولة أو اطبعها من نقطة البيع.", "These orders arrived without a ticket. Retry, or print from the POS.")}
           </p>
           <ul className="mt-3 space-y-2">
-            {printFailures.map((order) => (
-              <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
+            {printFailures.map((round) => (
+              <li key={round.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-white p-3 dark:bg-background">
                 <span className="font-bold">
-                  {tr("طلب", "Order")} #{order.order_number} · {orderTypeLabel(order)} · {timeLabel(order.created_at)}
+                  {tr("طلب", "Order")} #{round.order.order_number}
+                  {round.round > 1 ? ` · ${tr(`دور ${round.round}`, `Round ${round.round}`)}` : ""}
+                  {" · "}{orderTypeLabel(round.order)} · {timeLabel(round.sentAt ?? round.order.created_at)}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    printedOrders.current.delete(order.id);
-                    void printBaristaTicket(order);
+                    printedOrders.current.delete(round.key);
+                    void printBaristaTicket(round);
                   }}
                   className="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white"
                 >
@@ -633,8 +673,8 @@ function Page() {
         <div className="flex items-center justify-between"><h2 className="text-lg font-black">{tr("طلبات جديدة", "New orders")}</h2><span className="text-xs text-muted-foreground">{tr("تحديث تلقائي كل 4 ثوانٍ", "Auto-refresh every 4 seconds")}</span></div>
         {ordersQuery.isLoading ? (
           <div className="rounded-xl border bg-card p-8 text-center text-muted-foreground">{tr("جارٍ تحميل الطلبات...", "Loading orders...")}</div>
-        ) : newOrders.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">{newOrders.map((order) => <OrderCard key={order.id} order={order} accepted={false} ready={false} />)}</div>
+        ) : newRounds.length ? (
+          <div className="grid gap-3 lg:grid-cols-2">{newRounds.map((round) => <OrderCard key={round.key} round={round} accepted={false} ready={false} />)}</div>
         ) : (
           <div className="rounded-xl border border-dashed bg-card p-8 text-center">
             <ChefHat className="mx-auto size-9 text-muted-foreground" />
@@ -646,8 +686,8 @@ function Page() {
 
       <section className="space-y-3">
         <h2 className="text-lg font-black">{tr("طلبات قيد التحضير", "Orders being prepared")}</h2>
-        {preparingOrders.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">{preparingOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready={false} />)}</div>
+        {preparingRounds.length ? (
+          <div className="grid gap-3 lg:grid-cols-2">{preparingRounds.map((round) => <OrderCard key={round.key} round={round} accepted ready={false} />)}</div>
         ) : (
           <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات قيد التحضير.", "No orders are being prepared.")}</p>
         )}
@@ -698,8 +738,8 @@ function Page() {
 
       <section className="space-y-3">
         <h2 className="text-lg font-black">{tr("طلبات جاهزة للتحصيل", "Orders ready for collection")}</h2>
-        {readyOrders.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">{readyOrders.map((order) => <OrderCard key={order.id} order={order} accepted ready />)}</div>
+        {readyRounds.length ? (
+          <div className="grid gap-3 lg:grid-cols-2">{readyRounds.map((round) => <OrderCard key={round.key} round={round} accepted ready />)}</div>
         ) : (
           <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{tr("لا توجد طلبات جاهزة للتحصيل.", "No orders are ready for collection.")}</p>
         )}
