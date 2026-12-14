@@ -1,11 +1,17 @@
 
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { authService } from "@/lib/auth/service";
 import { NAV_ITEMS, activeNavItem } from "@/lib/nav";
 import { MODULES } from "@/lib/permissions";
 import { routeTree } from "@/routeTree.gen";
+
+// The entry route reads the saved browser session, so the test controls it directly.
+vi.mock("@/lib/auth/service", () => ({
+  authService: { getSession: vi.fn() },
+}));
 
 describe("App routing", () => {
   const router = createRouter({
@@ -20,15 +26,13 @@ describe("App routing", () => {
     expect(rootRoute.options.beforeLoad).toBeTypeOf("function");
   });
 
-  it("redirects the root route to /auth", () => {
+  async function rootBeforeLoadResult() {
     const beforeLoad = router.routesById["/"].options.beforeLoad;
 
     expect(beforeLoad).toBeTypeOf("function");
 
-    let caughtError: unknown;
-
     try {
-      beforeLoad?.({
+      await beforeLoad?.({
         params: {},
         context: { queryClient: new QueryClient() },
         location: router.buildLocation({ to: "/" }),
@@ -40,17 +44,38 @@ describe("App routing", () => {
         routeId: "/",
         search: {},
       } as never);
+      return null;
     } catch (error) {
-      caughtError = error;
+      return error;
     }
+  }
 
+  function expectRedirect(caughtError: unknown, to: string) {
     expect(caughtError).toBeInstanceOf(Response);
     expect((caughtError as Response).status).toBe(307);
     const redirectResponse = caughtError as Response & {
       options?: { to?: string; replace?: boolean };
     };
-    expect(redirectResponse.options?.to).toBe("/auth");
+    expect(redirectResponse.options?.to).toBe(to);
     expect(redirectResponse.options?.replace).toBe(true);
+  }
+
+  it("sends a visitor with no saved session to the login page", async () => {
+    vi.mocked(authService.getSession).mockResolvedValue({
+      data: { session: null },
+      error: null,
+    } as never);
+
+    expectRedirect(await rootBeforeLoadResult(), "/auth");
+  });
+
+  it("keeps a signed-in visitor signed in and opens the app", async () => {
+    vi.mocked(authService.getSession).mockResolvedValue({
+      data: { session: { user: { id: "user-1" } } },
+      error: null,
+    } as never);
+
+    expectRedirect(await rootBeforeLoadResult(), "/app");
   });
 
   it("keeps the auth page available as the main entry page", () => {

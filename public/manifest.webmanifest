@@ -5,7 +5,7 @@
   "description": "نظام إدارة الكافيهات ونقاط البيع والمخزون.",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "/auth",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
