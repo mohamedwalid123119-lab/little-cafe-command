@@ -4,9 +4,10 @@
 // and must not be capped at a few megabytes or lost to one bad JSON parse.
 
 const DB_NAME = "cafeos-offline";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const SALES_STORE = "sales";
+export const SHIFTS_STORE = "shifts";
 export const CACHE_STORE = "cache";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -21,6 +22,7 @@ function openDb(): Promise<IDBDatabase> {
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(SALES_STORE)) db.createObjectStore(SALES_STORE, { keyPath: "id" });
+        if (!db.objectStoreNames.contains(SHIFTS_STORE)) db.createObjectStore(SHIFTS_STORE, { keyPath: "id" });
         if (!db.objectStoreNames.contains(CACHE_STORE)) db.createObjectStore(CACHE_STORE);
       };
       request.onsuccess = () => resolve(request.result);

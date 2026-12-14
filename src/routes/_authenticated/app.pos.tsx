@@ -26,12 +26,22 @@ import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 import { canAdjustStock, type TenantRole } from "@/lib/permissions";
 import {
-  drainSales,
+  deviceId,
   listSales,
   queueSale,
   removeSale,
   type OfflineSale,
 } from "@/lib/offline-sales";
+import {
+  createLocalShift,
+  currentShift,
+  ensureLocalShift,
+  listShifts,
+  patchShift,
+  pruneShifts,
+  type OfflineShift,
+} from "@/lib/offline-shifts";
+import { syncOutbox } from "@/lib/offline-sync";
 
 export const Route = createFileRoute("/_authenticated/app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — CAFE OS" }] }),
@@ -152,6 +162,46 @@ function shortageName(error: string | null): string | null {
   const name = error.match(/مخزون غير كافٍ:\s*(.+?)\s*—/)?.[1];
   return name ? name.trim() : null;
 }
+
+/** The balance the server said was left, when it said one. */
+function shortageBalance(error: string | null): number | null {
+  if (!error) return null;
+  const value = error.match(/الرصيد المتاح\s*(-?\d+(?:\.\d+)?)/)?.[1];
+  return value ? Number(value) : null;
+}
+
+/**
+ * What happens when a sale blocked by stock is cancelled. The cashier refunds the
+ * customer by default, because the drink was never made: the drawer is right
+ * without a second record. The other choice keeps the cash in the drawer and
+ * records it as a deposit, for a cafe that hands out a replacement instead of money.
+ */
+type ConflictCancelDefault = "refund" | "keep_cash";
+
+function readConflictDefault(): ConflictCancelDefault {
+  try {
+    return window.localStorage.getItem("cafeos-conflict-cancel-default") === "keep_cash" ? "keep_cash" : "refund";
+  } catch {
+    return "refund";
+  }
+}
+
+function writeConflictDefault(value: ConflictCancelDefault) {
+  try {
+    window.localStorage.setItem("cafeos-conflict-cancel-default", value);
+  } catch {
+    // A device that refuses local storage keeps the default; nothing else breaks.
+  }
+}
+
+type ConflictMovementRow = {
+  id: string;
+  movement_type: string;
+  quantity: number;
+  notes: string | null;
+  created_at: string;
+  created_by: string | null;
+};
 
 function Page() {
   const { user } = Route.useRouteContext();
@@ -334,9 +384,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   // the middle of a service does not lose a sale the customer already paid for.
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [queuedSales, setQueuedSales] = useState<OfflineSale[]>([]);
+  // The device's own record of the shifts it opened and closed, including the ones
+  // that have not reached the server yet. A shift is the drawer's unit, so its
+  // open, its sales and its close replay together.
+  const [localShifts, setLocalShifts] = useState<OfflineShift[]>([]);
   const [queueOpen, setQueueOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const syncingRef = useRef(false);
+  const [conflictDefault, setConflictDefault] = useState<ConflictCancelDefault>(() => readConflictDefault());
+  const [conflictBusy, setConflictBusy] = useState<string | null>(null);
   // Fixing the count of the ingredient that blocked a queued sale, without
   // leaving the till screen.
   const [stockFix, setStockFix] = useState<{
@@ -345,6 +401,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     ingredientId: string | null;
     balance: number | null;
     baseUnit: string;
+    /** Why the count is short: the last movements on this ingredient, who and from where. */
+    movements: ConflictMovementRow[];
+    reviewMessage: string | null;
   } | null>(null);
   const [stockFixCount, setStockFixCount] = useState("");
   const [stockFixNote, setStockFixNote] = useState("");
@@ -359,6 +418,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     } catch (error) {
       console.warn("offline queue: read failed", error);
     }
+    try {
+      setLocalShifts(await listShifts());
+    } catch (error) {
+      console.warn("offline shifts: read failed", error);
+    }
   }, []);
 
   const runSync = useCallback(async () => {
@@ -367,13 +431,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     syncingRef.current = true;
     setSyncing(true);
     try {
-      const result = await drainSales(supabase as unknown as {
-        rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-      });
+      const result = await syncOutbox();
       await reloadQueue();
       if (result.sent > 0) {
         setMessage(`تم رفع ${result.sent} بيعة كانت محفوظة على الجهاز.`);
         await refreshData();
+      }
+      if (result.shiftsOpened > 0 || result.shiftsClosed > 0) {
+        await queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] });
+      }
+      if (result.held) {
+        toast.error(result.held);
       }
       if (result.refused > 0) {
         toast.error(`${result.refused} بيعة السيرفر رفضها. افتح «عرض المعلقة» واقرا السبب.`);
@@ -384,7 +452,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       syncingRef.current = false;
       setSyncing(false);
     }
-  }, [reloadQueue]);
+  }, [reloadQueue, queryClient, tenantId, branchId]);
 
   useEffect(() => {
     void reloadQueue();
@@ -405,6 +473,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     };
   }, [reloadQueue, runSync]);
 
+  /**
+   * «راجع المخزون»: the ingredient, its balance now, and the movements that took
+   * it down. Two tills selling the same last unit is invisible in a bare error
+   * message, so the review shows the sale from the other device that emptied it.
+   */
   const openStockFix = useCallback(async (sale: OfflineSale) => {
     const name = shortageName(sale.error);
     setStockFixCount("");
@@ -414,7 +487,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       toast.error("رسالة السيرفر مش موضحة الخامة الناقصة. راجع المخزون من شاشة المخزون.");
       return;
     }
-    setStockFix({ saleId: sale.id, name, ingredientId: null, balance: null, baseUnit: "" });
+    setStockFix({
+      saleId: sale.id,
+      name,
+      ingredientId: null,
+      balance: shortageBalance(sale.error),
+      baseUnit: "",
+      movements: [],
+      reviewMessage: "جارٍ قراءة رصيد الخامة وحركاتها...",
+    });
     try {
       const { data: ingredient } = await (supabase as any)
         .from("ingredients")
@@ -423,26 +504,41 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         .ilike("name", name)
         .maybeSingle();
       if (!ingredient) {
-        setStockFixMessage(`مش لاقي خامة اسمها «${name}» في مخزون الفرع. راجع المخزون.`);
+        setStockFix((current) => current && current.saleId === sale.id
+          ? { ...current, reviewMessage: `مش لاقي خامة اسمها «${name}» في مخزون الفرع. راجع المخزون.` }
+          : current);
         return;
       }
-      const { data: stockRow } = await (supabase as any)
-        .from("v_ingredient_stock")
-        .select("quantity")
-        .eq("tenant_id", tenantId)
-        .eq("branch_id", branchId)
-        .eq("ingredient_id", ingredient.id)
-        .maybeSingle();
+      const [{ data: stockRow }, { data: movements, error: movementError }] = await Promise.all([
+        (supabase as any)
+          .from("v_ingredient_stock")
+          .select("quantity")
+          .eq("tenant_id", tenantId)
+          .eq("branch_id", branchId)
+          .eq("ingredient_id", ingredient.id)
+          .maybeSingle(),
+        (supabase as any)
+          .from("inventory_movements")
+          .select("id, movement_type, quantity, notes, created_at, created_by")
+          .eq("tenant_id", tenantId)
+          .eq("ingredient_id", ingredient.id)
+          .order("created_at", { ascending: false })
+          .limit(6),
+      ]);
       setStockFix({
         saleId: sale.id,
         name: ingredient.name,
         ingredientId: ingredient.id,
         balance: Number(stockRow?.quantity ?? 0),
         baseUnit: ingredient.base_unit ?? "",
+        movements: (movements ?? []) as ConflictMovementRow[],
+        reviewMessage: movementError ? "اتقرأ الرصيد، لكن حركات المخزون مش ظاهرة دلوقتي." : null,
       });
     } catch (error) {
-      console.warn("offline queue: stock fix read failed", error);
-      setStockFixMessage("تعذر قراءة رصيد الخامة. جرب تاني أو راجع المخزون.");
+      console.warn("offline queue: stock review read failed", error);
+      setStockFix((current) => current && current.saleId === sale.id
+        ? { ...current, reviewMessage: "تعذر قراءة رصيد الخامة. جرب تاني أو راجع المخزون." }
+        : current);
     }
   }, [tenantId, branchId]);
 
@@ -506,6 +602,69 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     refetchInterval: 5000,
     refetchIntervalInBackground: true,
   });
+
+  // The shift this till is working under. The server row wins when there is one:
+  // a shift belongs to the branch, so another till may have opened it. With no
+  // connection there is no row to read, and the device's own record is the shift.
+  const deviceShift = useMemo(() => currentShift(localShifts.filter((shift) => shift.branchId === branchId)), [localShifts, branchId]);
+  const shiftOpen = Boolean(session || deviceShift);
+  const shiftOnDevice = !session && Boolean(deviceShift);
+  const shiftOpenedAt = (session as any)?.opened_at ?? deviceShift?.openedAt ?? null;
+  const shiftOpeningBalance = session ? Number((session as any).opening_balance) : (deviceShift?.openingBalance ?? 0);
+  const shiftClosingQueued = Boolean(deviceShift?.closedAt);
+  // With no server row, the expected drawer is worked out on the device from the
+  // cash sales it holds. It is shown as a device figure, never as the drawer of record.
+  const deviceExpectedBalance = useMemo(() => {
+    if (!deviceShift) return null;
+    const cash = queuedSales
+      .filter((sale) => sale.localShiftId === deviceShift.id && sale.method === "cash")
+      .reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+    return Math.round((deviceShift.openingBalance + cash) * 100) / 100;
+  }, [deviceShift, queuedSales]);
+  // What the drawer should hold, from the server when there is a row for it and
+  // from the device's own sales when there is not.
+  const expectedForClose = session
+    ? Number((session as any).expected_balance ?? (session as any).opening_balance)
+    : (deviceExpectedBalance ?? 0);
+
+  /**
+   * The two honest endings for a sale the stock could not cover. Both remove the
+   * sale from the device; they differ in what happens to the cash the customer
+   * already paid, and that difference is the drawer.
+   */
+  const cancelBlockedSale = useCallback(async (sale: OfflineSale, keepCash: boolean) => {
+    setConflictBusy(sale.id);
+    try {
+      if (keepCash) {
+        const sessionForCash = session?.id ?? null;
+        if (!sessionForCash) {
+          toast.error("مفيش وردية مفتوحة على السيرفر. الكاش اللي فضل معاك بيتسجل داخل وردية، افتح وردية الأول.");
+          return;
+        }
+        const { error } = await (supabase as any).from("cash_movements").insert({
+          tenant_id: tenantId,
+          branch_id: branchId,
+          cash_session_id: sessionForCash,
+          movement_type: "deposit",
+          amount: Number(sale.total),
+          reason: `كاش بيعة أوفلاين بدون صنف — ${sale.localNumber} (المخزون خلص وقت الرفع)`,
+        });
+        if (error) throw error;
+        setMessage(`اتسجل ${money(sale.total, (tenant as { currency?: string } | null)?.currency ?? "EGP")} إيداع في الوردية (${sale.localNumber}) والبيعة اتشالت من الجهاز.`);
+      } else {
+        setMessage(`اتلغت البيعة ${sale.localNumber} ورجّعت ${money(sale.total, (tenant as { currency?: string } | null)?.currency ?? "EGP")} للعميل. الدرج زي ما هو.`);
+      }
+      await removeSale(sale.id);
+      setStockFix(null);
+      await reloadQueue();
+      await refreshData();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر إغلاق البيعة المتعارضة.");
+    } finally {
+      setConflictBusy(null);
+    }
+  }, [session, tenantId, branchId, tenant, reloadQueue, refreshData]);
+
 
   const { data: cashMovements = [] } = useQuery<CashMovementRow[]>({
     queryKey: ["pos-cash-movements", tenantId, branchId, session?.id],
@@ -954,22 +1113,33 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تعديل الطلب."),
   });
 
+  /**
+   * Opening a shift writes the device's own record first and lets the outbox put
+   * it on the server. With a connection that happens in the same second; without
+   * one, the till keeps selling and the shift opens on the server later, with the
+   * time it really opened.
+   */
   const openSessionMutation = useMutation({
     mutationFn: async () => {
       const amount = Number(openingBalance);
       if (!Number.isFinite(amount) || amount < 0) throw new Error("رصيد الفتح غير صحيح.");
-      const { error } = await supabase.from("cash_sessions").insert({
-        tenant_id: tenantId,
-        branch_id: branchId,
-        opening_balance: amount,
-        status: "open",
-        opened_by: user.id,
+      await createLocalShift({
+        tenantId,
+        branchId,
+        deviceId: deviceId(),
+        openedAt: new Date().toISOString(),
+        openingBalance: amount,
       });
-      if (error) throw error;
+      await reloadQueue();
+      await runSync();
+      return navigator.onLine;
     },
-    onSuccess: async () => {
-      setMessage("تم فتح الوردية بنجاح.");
+    onSuccess: async (wasOnline: boolean) => {
+      setMessage(wasOnline
+        ? "تم فتح الوردية."
+        : "اتفتحت وردية على الجهاز وهتتسجل على السيرفر أول ما النت يرجع. البيع شغال عادي.");
       setClosingBalance("");
+      await reloadQueue();
       await queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] });
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر فتح الوردية."),
@@ -1022,14 +1192,21 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     if (!frame) toast.error("الوردية اتقفلت، لكن الطباعة اتقفلت. اطبع التقرير من الزرار تحت.");
   }
 
+  /**
+   * Closing a shift is queued on the device and replayed by the outbox, so a
+   * drawer counted with no connection still closes: its sales go up first, then
+   * the close, and the shift ends with the time it really ended. With a
+   * connection the same path runs immediately.
+   */
   const closeSessionMutation = useMutation({
     mutationFn: async () => {
-      if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
       const amount = Number(closingBalance);
       if (!Number.isFinite(amount) || amount < 0 || closingBalance.trim() === "") {
         throw new Error("أدخل رصيد الإغلاق الفعلي بشكل صحيح.");
       }
-      const expected = Number((session as any).expected_balance ?? (session as any).opening_balance);
+      const expected = session
+        ? Number((session as any).expected_balance ?? (session as any).opening_balance)
+        : (deviceExpectedBalance ?? 0);
       const variance = Math.round((amount - expected) * 100) / 100;
       const reason = closingNote.trim();
       if (variance !== 0 && reason.length < 3) {
@@ -1037,17 +1214,40 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           `فرق الخزنة ${variance > 0 ? "زيادة" : "عجز"} ${Math.abs(variance).toFixed(2)} عن المتوقع (${expected.toFixed(2)}). اكتب سبب الفرق قبل إغلاق الوردية.`
         );
       }
-      // Close through the guarded call: a role that may not close a shift is told
-      // why, instead of the row quietly not matching.
-      const { error } = await (supabase as any).rpc("close_cash_session", {
-        _session: session.id,
-        _closing_balance: amount,
-        _notes: variance !== 0 ? `فرق الخزنة: ${variance.toFixed(2)} — ${reason}` : null,
+      const localShift = deviceShift ?? (session
+        ? await ensureLocalShift({
+          tenantId,
+          branchId,
+          deviceId: deviceId(),
+          sessionId: session.id,
+          openedAt: (session as any).opened_at as string,
+          openingBalance: Number((session as any).opening_balance),
+          shifts: localShifts,
+        })
+        : null);
+      if (!localShift) throw new Error("لا توجد وردية مفتوحة.");
+      await patchShift(localShift.id, {
+        state: "closing",
+        closedAt: new Date().toISOString(),
+        closingBalance: amount,
+        closeNotes: variance !== 0 ? `فرق الخزنة: ${variance.toFixed(2)} — ${reason}` : (reason || null),
       });
-      if (error) throw error;
-      return variance;
+      await reloadQueue();
+      await runSync();
+      const after = (await listShifts()).find((row) => row.id === localShift.id);
+      return { variance, closed: after?.state === "closed", held: after?.error ?? null };
     },
-    onSuccess: async (variance: number) => {
+    onSuccess: async (result: { variance: number; closed: boolean; held: string | null }) => {
+      const { variance, closed, held } = result;
+      if (!closed) {
+        // The drawer is counted and safe on the device. It closes on the server as
+        // soon as the sales it holds are accepted, so nothing is lost by waiting.
+        setMessage(held
+          ? `الوردية اتقفلت على الجهاز، لكن قفلها على السيرفر مستني: ${held}`
+          : "الوردية اتقفلت على الجهاز وهتتقفل على السيرفر أول ما بيوعها ترفع.");
+        await queryClient.invalidateQueries({ queryKey: ["pos-open-session", tenantId, branchId] });
+        return;
+      }
       setMessage(
         variance === 0
           ? "تم إغلاق الوردية وحفظ رصيد الخزنة."
@@ -1315,8 +1515,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       toast.error("السلة فارغة.");
       return;
     }
-    if (!session?.id) {
-      toast.error("لا توجد وردية مفتوحة. الوردية تُفتح بوجود اتصال.");
+    if (!shiftOpen) {
+      toast.error("لا توجد وردية مفتوحة. افتح وردية الأول — بتتفتح أوفلاين عادي.");
       return;
     }
     if (paymentMethod !== "cash") {
@@ -1341,7 +1541,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       const sale = await queueSale({
         tenantId,
         branchId,
-        sessionId: session.id,
+        sessionId: session?.id ?? null,
+        localShiftId: deviceShift?.id ?? null,
         orderType,
         tableLabel: tableLabel.trim() || null,
         notes: [notes.trim(), deliveryNote].filter(Boolean).join(" | ") || null,
@@ -1672,13 +1873,22 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     if (unpaid.length) {
       blockers.push(`فيه ${unpaid.length} طلب غير مدفوع لازم يتحصّل أو يتلغي الأول: ${unpaid.map((o) => `#${o.order_number}`).join("، ")}`);
     }
-    // A sale still on this device has not reached the server, so closing here
-    // would settle a drawer that is missing it.
-    if (pendingSales.length > 0) {
-      blockers.push(`فيه ${pendingSales.length} بيعة لسه على الجهاز مستنية الرفع. ارفعها الأول من «عرض المعلقة» فوق، وإلا هتتحصّل على وردية تانية والسجل ما يطابقش الدرج.`);
-    }
     return blockers;
-  }, [closingBalance, sessionOrders, pendingSales]);
+  }, [closingBalance, sessionOrders]);
+
+  // Sales still on the device do not stop the close: the outbox uploads them
+  // before it closes the shift, so the drawer and the report still match. The
+  // cashier is told they are riding along instead of being sent away.
+  const closeShiftNotes = useMemo(() => {
+    const notes: string[] = [];
+    if (pendingSales.length > 0) {
+      notes.push(`فيه ${pendingSales.length} بيعة لسه على الجهاز. هتترفع الأول وبعدها تتقفل الوردية، فالسجل هيطابق الدرج.`);
+    }
+    if (shiftOnDevice) {
+      notes.push("الوردية دي متسجلة على الجهاز وهتتسجل على السيرفر أول ما النت يرجع، بوقتها الحقيقي.");
+    }
+    return notes;
+  }, [pendingSales, shiftOnDevice]);
   // What stands between the cashier and a closed shift, straight from the database.
   // The close itself refuses while any of these is open, so the list has to be on
   // screen with a way out for each one, not only in the error message.
@@ -1810,7 +2020,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </div>
         <div className="flex items-center gap-2">
           <span className={`rounded-lg px-3 py-2 text-xs font-bold ${session ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "bg-amber-100 text-amber-800"}`}>
-            {session ? "الوردية مفتوحة" : sessionLoading ? "جارٍ تحميل الوردية" : "لا توجد وردية"}
+            {shiftOpen
+              ? shiftOnDevice ? "وردية على الجهاز — مستنية الرفع" : "الوردية مفتوحة"
+              : sessionLoading ? "جارٍ تحميل الوردية" : "لا توجد وردية"}
           </span>
           <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="h-10 max-w-40 rounded-lg border bg-background px-3">
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
@@ -1818,7 +2030,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </div>
       </header>
 
-      {canCollect && (!online || pendingSales.length > 0) && (
+      {canCollect && (!online || pendingSales.length > 0 || localShifts.some((shift) => shift.state !== "closed")) && (
         <section
           className={`rounded-xl border-2 p-3 ${pendingSales.length > 0 ? "border-amber-600 bg-amber-50 dark:bg-amber-950/40" : "border-slate-400 bg-slate-50 dark:bg-slate-900/40"}`}
         >
@@ -1828,14 +2040,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               {pendingSales.length > 0 && (
                 <span className="text-amber-800 dark:text-amber-200"> · {pendingSales.length} بيعة مستنية الرفع</span>
               )}
+              {shiftOnDevice && (
+                <span className="text-amber-800 dark:text-amber-200"> · الوردية على الجهاز</span>
+              )}
             </div>
             <div className="flex gap-2">
-              {pendingSales.length > 0 && (
+              {(pendingSales.length > 0 || shiftOnDevice) && (
                 <button type="button" onClick={() => setQueueOpen((open) => !open)} className="rounded-lg border px-3 py-1.5 text-sm font-bold">
                   {queueOpen ? "إخفاء المعلقة" : "عرض المعلقة"}
                 </button>
               )}
-              {online && pendingSales.length > 0 && (
+              {online && (pendingSales.length > 0 || shiftOnDevice) && (
                 <button type="button" onClick={() => void runSync()} disabled={syncing} className="rounded-lg bg-amber-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">
                   {syncing ? "جارٍ الرفع..." : "ارفع الآن"}
                 </button>
@@ -1844,6 +2059,24 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           </div>
           {queueOpen && (
             <ul className="mt-3 space-y-2">
+              {localShifts
+                .filter((shift) => shift.state !== "closed")
+                .map((shift) => (
+                  <li key={shift.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-2 text-sm dark:bg-background">
+                    <span className="font-bold">
+                      وردية · {new Date(shift.openedAt).toLocaleString("ar-EG", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })} · فتح {money(shift.openingBalance, (tenant as { currency?: string } | null)?.currency ?? "EGP")}
+                    </span>
+                    <span className={shift.state === "refused" ? "text-red-700" : "text-muted-foreground"}>
+                      {shift.state === "refused"
+                        ? `مش عارفة ترفع: ${shift.error ?? ""}`
+                        : shift.closedAt
+                          ? `اتقفلت على الجهاز الساعة ${new Date(shift.closedAt).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })} — هتتقفل على السيرفر بعد رفع بيوعها`
+                          : shift.serverSessionId
+                            ? "مفتوحة على السيرفر"
+                            : "مفتوحة على الجهاز — مستنية الرفع"}
+                    </span>
+                  </li>
+                ))}
               {pendingSales.map((sale) => (
                 <li key={sale.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-2 text-sm dark:bg-background">
                   <span className="font-bold">
@@ -1865,9 +2098,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   <div className="flex flex-wrap items-center gap-2">
                     {sale.status === "needs_stock" && (
                       <>
-                        <Link to="/app/inventory" className="rounded border px-2 py-1 text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={() => { void openStockFix(sale); }}
+                          className="rounded border px-2 py-1 text-xs font-bold"
+                        >
                           راجع المخزون
-                        </Link>
+                        </button>
                         {canFixStock && (
                           <button
                             type="button"
@@ -1877,23 +2114,73 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                             عدّل المخزون
                           </button>
                         )}
+                        <Link to="/app/inventory" className="rounded border px-2 py-1 text-xs">
+                          صفحة المخزون
+                        </Link>
                       </>
                     )}
                     {(sale.status === "refused" || sale.status === "needs_stock") && (
-                      <button type="button" onClick={() => { void removeSale(sale.id).then(reloadQueue); }} className="rounded border px-2 py-1 text-xs">
-                        مسحها بعد المراجعة
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={conflictBusy === sale.id}
+                          onClick={() => { void cancelBlockedSale(sale, conflictDefault === "keep_cash"); }}
+                          className="rounded border border-red-500 px-2 py-1 text-xs font-bold text-red-700 disabled:opacity-50"
+                        >
+                          {conflictBusy === sale.id
+                            ? "جارٍ..."
+                            : conflictDefault === "keep_cash"
+                              ? "اقفل البيعة والكاش فضل معانا"
+                              : "اقفل البيعة ورجّع الكاش"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={conflictBusy === sale.id}
+                          onClick={() => { void cancelBlockedSale(sale, conflictDefault !== "keep_cash"); }}
+                          className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+                        >
+                          {conflictDefault === "keep_cash" ? "ورجّع الكاش بدل كده" : "والكاش فضل معانا"}
+                        </button>
+                      </>
                     )}
                   </div>
                   {stockFix?.saleId === sale.id && (
                     <div className="mt-2 w-full rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-sm dark:bg-amber-950/40">
-                      {stockFix.ingredientId ? (
+                      <p className="font-bold">«{stockFix.name}» — الرصيد المسجل دلوقتي: {stockFix.balance ?? "؟"} {stockFix.baseUnit}</p>
+                      {stockFix.movements.length > 0 ? (
+                        <div className="mt-2 overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="text-muted-foreground">
+                                <th className="text-start font-bold">الوقت</th>
+                                <th className="text-start font-bold">الحركة</th>
+                                <th className="text-start font-bold">الكمية</th>
+                                <th className="text-start font-bold">مين</th>
+                                <th className="text-start font-bold">ملاحظة</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {stockFix.movements.map((movement) => (
+                                <tr key={movement.id} className="border-t">
+                                  <td className="py-1">{new Date(movement.created_at).toLocaleString("ar-EG", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}</td>
+                                  <td className="py-1">{movement.movement_type === "sale" ? "بيع" : movement.movement_type === "purchase" ? "شراء" : movement.movement_type === "adjustment" ? "تسوية" : movement.movement_type}</td>
+                                  <td className={`py-1 font-bold ${Number(movement.quantity) < 0 ? "text-red-700" : "text-emerald-700"}`}>{Number(movement.quantity)}</td>
+                                  <td className="py-1">{actorName(movement.created_by)}</td>
+                                  <td className="py-1">{movement.notes ?? "—"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          <p className="mt-1 text-xs text-muted-foreground">لو آخر حركة بيع من جهاز تاني، يبقى آخر كمية اتباعت هناك فعلاً. راجع المخزون أو اقفل البيعة.</p>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs text-muted-foreground">{stockFix.reviewMessage ?? "مفيش حركات مسجلة على الخامة دي."}</p>
+                      )}
+                      {canFixStock && stockFix.ingredientId && (
                         <>
-                          <p className="font-bold">
-                            تعديل رصيد «{stockFix.name}» — المسجل دلوقتي {stockFix.balance} {stockFix.baseUnit}
-                          </p>
+                          <p className="mt-3 font-bold">عدّل الرصيد بعد العد</p>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            اكتب الرصيد الفعلي بعد العد. الزيادة بتتسجل حركة تسوية باسمك، والبيعة بتترفع تاني لوحدها.
+                            الزيادة بتتسجل حركة تسوية باسمك، والبيعة بتترفع تاني لوحدها.
                           </p>
                           <div className="mt-2 flex flex-wrap items-end gap-2">
                             <label className="flex flex-col text-xs font-bold">
@@ -1922,21 +2209,32 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                             >
                               {stockFixBusy ? "جارٍ الحفظ..." : "احفظ وارفع البيعة"}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => { setStockFix(null); setStockFixMessage(""); }}
-                              className="rounded border px-3 py-2 text-sm"
-                            >
-                              إلغاء
-                            </button>
                           </div>
                         </>
-                      ) : (
-                        <p className="font-bold">{stockFixMessage || "جارٍ قراءة رصيد الخامة..."}</p>
                       )}
-                      {stockFix.ingredientId && stockFixMessage && (
-                        <p className="mt-2 font-bold text-red-700">{stockFixMessage}</p>
-                      )}
+                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2">
+                        <span className="text-xs font-bold">الافتراضي عند قفل بيعة متعارضة:</span>
+                        <select
+                          value={conflictDefault}
+                          onChange={(event) => {
+                            const value = event.target.value === "keep_cash" ? "keep_cash" : "refund";
+                            setConflictDefault(value);
+                            writeConflictDefault(value);
+                          }}
+                          className="rounded border px-2 py-1 text-xs"
+                        >
+                          <option value="refund">أرجّع الكاش للعميل</option>
+                          <option value="keep_cash">الكاش يفضل معانا ونسجله إيداع</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => { setStockFix(null); setStockFixMessage(""); }}
+                          className="ms-auto rounded border px-3 py-1 text-xs"
+                        >
+                          إغلاق
+                        </button>
+                      </div>
+                      {stockFixMessage && <p className="mt-2 font-bold text-red-700">{stockFixMessage}</p>}
                     </div>
                   )}
                 </li>
@@ -1971,17 +2269,18 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {canCollect && !sessionLoading && !session && !canOpenShift && (
+      {canCollect && !sessionLoading && !shiftOpen && !canOpenShift && (
         <section className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
           <h3 className="font-black text-foreground">لا توجد وردية مفتوحة</h3>
           <p className="mt-1">فتح الوردية وتسجيل رصيد الخزنة من مهام الكاشير أو المدير. الكابتن يفتح الطلبات ويخدم الطاولات، ولا يفتح وردية ولا يحصّل نقدية.</p>
         </section>
       )}
 
-      {!sessionLoading && !session && canOpenShift && (
+      {!sessionLoading && !shiftOpen && canOpenShift && (
         <section className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
           <h3 className="font-black">فتح وردية جديدة</h3>
           <p className="mt-1">سجّل المبلغ النقدي الموجود في درج الكاشير عند بداية الوردية.</p>
+          {!online && <p className="mt-1 font-semibold">مفيش نت: الوردية بتتفتح على الجهاز دلوقتي وبتتسجل على السيرفر أول ما النت يرجع.</p>}
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="min-w-44 flex-1 font-semibold">رصيد الفتح بالجنيه
               <input type="number" min="0" step="0.01" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} className="mt-1 h-11 w-full rounded-lg border bg-background px-3 text-foreground" />
@@ -1993,23 +2292,38 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </section>
       )}
 
-      {canCollect && session && (
+      {canCollect && shiftOpen && (
         <section className="rounded-xl border bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-black">الوردية الحالية والخزنة</h3>
-              <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(Number((session as any).opening_balance), tenant.currency)}</p>
-              <p className="text-xs text-muted-foreground">الرصيد المتوقع يتحدث تلقائيًا من رصيد الفتح ومبيعات الكاش والإيداعات والسحوبات.</p>
-              <p className="mt-2 text-lg font-black text-primary">الخزنة المتوقعة: {money(Number((session as any).expected_balance ?? (session as any).opening_balance), tenant.currency)}</p>
+              <p className="mt-1 text-sm text-muted-foreground">رصيد بداية الوردية: {money(shiftOpeningBalance, tenant.currency)}</p>
+              <p className="text-xs text-muted-foreground">
+                {shiftOpenedAt ? `بدأت ${new Date(shiftOpenedAt).toLocaleString("ar-EG", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })} · ` : ""}
+                الرصيد المتوقع يتحدث تلقائيًا من رصيد الفتح ومبيعات الكاش والإيداعات والسحوبات.
+              </p>
+              <p className="mt-2 text-lg font-black text-primary">
+                الخزنة المتوقعة: {money(session
+                  ? Number((session as any).expected_balance ?? (session as any).opening_balance)
+                  : (deviceExpectedBalance ?? 0), tenant.currency)}
+                {shiftOnDevice && <span className="ms-2 text-xs font-bold text-amber-700 dark:text-amber-300">(حساب على الجهاز)</span>}
+              </p>
             </div>
-            <span className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">مفتوحة</span>
+            <span className={`rounded-lg px-3 py-2 text-xs font-bold ${shiftOnDevice ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
+              {shiftOnDevice ? "على الجهاز — مستنية الرفع" : "مفتوحة"}
+            </span>
           </div>
+          {shiftClosingQueued && (
+            <p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs font-bold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              الوردية دي اتقفلت على الجهاز وهتتقفل على السيرفر بعد ما بيوعها ترفع.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-end gap-3 border-t pt-3">
             <label className="min-w-44 flex-1 text-sm font-semibold">النقد الفعلي عند الإغلاق بالجنيه
               <input type="number" min="0" step="0.01" value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} placeholder="أدخل المبلغ بعد العد" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
             </label>
             {closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && (() => {
-              const expected = Number((session as any).expected_balance ?? (session as any).opening_balance);
+              const expected = expectedForClose;
               const variance = Math.round((Number(closingBalance) - expected) * 100) / 100;
               if (variance === 0) {
                 return (
@@ -2024,7 +2338,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </p>
               );
             })()}
-            {closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && Math.round((Number(closingBalance) - Number((session as any).expected_balance ?? (session as any).opening_balance)) * 100) / 100 !== 0 && (
+            {closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && Math.round((Number(closingBalance) - expectedForClose) * 100) / 100 !== 0 && (
               <label className="min-w-56 flex-1 text-sm font-semibold">سبب الفرق (إلزامي)
                 <input value={closingNote} onChange={(e) => setClosingNote(e.target.value)} maxLength={200} placeholder="مثال: فكة ناقصة أو سحب غير مسجل" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
               </label>
@@ -2032,6 +2346,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <button disabled={closeSessionMutation.isPending || closeShiftBlockers.length > 0} onClick={() => closeSessionMutation.mutate()} className="h-11 rounded-lg bg-red-700 px-5 font-bold text-white disabled:opacity-50">
               {closeSessionMutation.isPending ? "جارٍ إغلاق الوردية..." : "إغلاق الوردية"}
             </button>
+            {closeShiftNotes.length > 0 && (
+              <ul className="w-full space-y-1 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                {closeShiftNotes.map((note) => <li key={note}>{note}</li>)}
+              </ul>
+            )}
           </div>
           {openShiftTables.length > 0 && (
             <div className="mt-3">

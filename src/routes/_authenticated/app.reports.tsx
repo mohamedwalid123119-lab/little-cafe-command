@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -8,7 +7,13 @@ import { useAppPreferences } from "@/components/app-preferences";
 import { supabase } from "@/integrations/supabase/client";
 import { q } from "@/lib/queries";
 import { Money } from "@/components/money";
-import { ORDER_TYPE_LABELS, PAYMENT_LABELS, presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
+import {
+  ORDER_TYPE_LABELS,
+  PAYMENT_LABELS,
+  presetRange,
+  todayIn,
+  type DashboardData,
+} from "@/lib/dashboard";
 import { csvDownload, localDateTime, money2 } from "@/lib/csv";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
 import { buildShiftReportHtml, printCafeHtml } from "@/lib/printing";
@@ -151,7 +156,8 @@ function Reports({
 }) {
   const { data: tenant } = useSuspenseQuery(q.tenant(tenantId));
   const { data: branches } = useSuspenseQuery(q.branches(tenantId));
-  const tenantTimeZone = (tenant as { timezone?: string | null } | null)?.timezone || "Africa/Cairo";
+  const tenantTimeZone =
+    (tenant as { timezone?: string | null } | null)?.timezone || "Africa/Cairo";
   // A reprint is the till's sheet, so it prints with the cafe's own ticket
   // settings and the language the app is running in, exactly like the close does.
   const { language } = useAppPreferences();
@@ -193,8 +199,12 @@ function Reports({
       const shifted = (day: string, days: number) =>
         new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString();
       const localDay = (iso: string) =>
-        new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
-          .format(new Date(iso));
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: tz,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(iso));
 
       let sessionQuery = supabase
         .from("cash_sessions")
@@ -220,7 +230,10 @@ function Reports({
         .from("orders")
         .select("cash_session_id, total, status, payment_status, deleted_at")
         .eq("tenant_id", tenantId)
-        .in("cash_session_id", rows.map((row) => row.id));
+        .in(
+          "cash_session_id",
+          rows.map((row) => row.id),
+        );
       if (ordersError) throw new Error(ordersError.message);
 
       const totals = new Map<string, { orders: number; sales: number }>();
@@ -263,30 +276,34 @@ function Reports({
 
       if (error) throw new Error(error.message);
       if (!data || typeof data !== "object") {
-        throw new Error("لم تُرجع قاعدة البيانات بيانات تقرير صالحة. أعد المحاولة، وإذا تكرر الخطأ راجع سجل الخادم.");
+        throw new Error(
+          "لم تُرجع قاعدة البيانات بيانات تقرير صالحة. أعد المحاولة، وإذا تكرر الخطأ راجع سجل الخادم.",
+        );
       }
       return data as Report;
     },
     staleTime: 30000,
   });
 
-  const refundsQuery = useQuery<{ count: number; amount: number; restocked_amount: number } | null>({
-    queryKey: ["refunds-summary", tenantId, branch, from, to],
-    enabled: Boolean(from && to && from <= to),
-    staleTime: 30000,
-    queryFn: async () => {
-      const { data: summary, error } = await (supabase as any).rpc("refunds_summary", {
-        _tenant: tenantId,
-        _branch: branch === "all" ? null : branch,
-        _from: from,
-        _to: to,
-      });
-      // The function arrives with the refunds migration; until that is applied the
-      // reports page simply has no returns figure rather than failing to load.
-      if (error) return null;
-      return summary as unknown as { count: number; amount: number; restocked_amount: number };
+  const refundsQuery = useQuery<{ count: number; amount: number; restocked_amount: number } | null>(
+    {
+      queryKey: ["refunds-summary", tenantId, branch, from, to],
+      enabled: Boolean(from && to && from <= to),
+      staleTime: 30000,
+      queryFn: async () => {
+        const { data: summary, error } = await (supabase as any).rpc("refunds_summary", {
+          _tenant: tenantId,
+          _branch: branch === "all" ? null : branch,
+          _from: from,
+          _to: to,
+        });
+        // The function arrives with the refunds migration; until that is applied the
+        // reports page simply has no returns figure rather than failing to load.
+        if (error) return null;
+        return summary as unknown as { count: number; amount: number; restocked_amount: number };
+      },
     },
-  });
+  );
 
   const data = reportQuery.data;
   const daily = dailyQuery.data ?? [];
@@ -358,7 +375,9 @@ function Reports({
         new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString();
       let request = (supabase as any)
         .from("orders")
-        .select("order_number, created_at, order_type, payment_method, subtotal, discount, tax, service, total, refunded_amount, status, payment_status, branch_id, deleted_at")
+        .select(
+          "order_number, created_at, order_type, payment_method, subtotal, discount, tax, service, total, refunded_amount, status, payment_status, branch_id, deleted_at",
+        )
         .eq("tenant_id", tenantId)
         .gte("created_at", shifted(from, -2))
         .lte("created_at", shifted(to, 2))
@@ -368,22 +387,24 @@ function Reports({
       if (error) throw new Error(error.message);
 
       const branchNames = new Map(branches.map((row) => [row.id, row.name]));
-      const rows = ((orderRows ?? []) as {
-        order_number: number | null;
-        created_at: string;
-        order_type: string | null;
-        payment_method: string | null;
-        subtotal: number | null;
-        discount: number | null;
-        tax: number | null;
-        service: number | null;
-        total: number | null;
-        refunded_amount: number | null;
-        status: string | null;
-        payment_status: string | null;
-        branch_id: string | null;
-        deleted_at: string | null;
-      }[])
+      const rows = (
+        (orderRows ?? []) as {
+          order_number: number | null;
+          created_at: string;
+          order_type: string | null;
+          payment_method: string | null;
+          subtotal: number | null;
+          discount: number | null;
+          tax: number | null;
+          service: number | null;
+          total: number | null;
+          refunded_amount: number | null;
+          status: string | null;
+          payment_status: string | null;
+          branch_id: string | null;
+          deleted_at: string | null;
+        }[]
+      )
         .filter((order) => {
           if (order.deleted_at) return false;
           const day = localDateTime(order.created_at, tenantTimeZone).date;
@@ -395,23 +416,42 @@ function Reports({
             order.order_number ?? "",
             date,
             time,
-            order.branch_id ? branchNames.get(order.branch_id) ?? "" : "",
-            order.order_type ? ORDER_TYPE_LABELS[order.order_type] ?? order.order_type : "",
-            order.payment_method ? PAYMENT_LABELS[order.payment_method] ?? order.payment_method : "",
+            order.branch_id ? (branchNames.get(order.branch_id) ?? "") : "",
+            order.order_type ? (ORDER_TYPE_LABELS[order.order_type] ?? order.order_type) : "",
+            order.payment_method
+              ? (PAYMENT_LABELS[order.payment_method] ?? order.payment_method)
+              : "",
             money2(order.subtotal),
             money2(order.discount),
             money2(order.tax),
             money2(order.service),
             money2(order.total),
             money2(order.refunded_amount),
-            order.payment_status ? PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status : "",
-            order.status ? ORDER_STATUS_LABELS[order.status] ?? order.status : "",
+            order.payment_status
+              ? (PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status)
+              : "",
+            order.status ? (ORDER_STATUS_LABELS[order.status] ?? order.status) : "",
           ];
         });
 
       csvDownload(
         `sales-${from}_${to}.csv`,
-        ["رقم الفاتورة", "التاريخ", "الوقت", "الفرع", "نوع الطلب", "طريقة الدفع", "قيمة الأصناف", "الخصم", "الضريبة", "الخدمة", "الإجمالي", "المسترد", "حالة الدفع", "حالة الطلب"],
+        [
+          "رقم الفاتورة",
+          "التاريخ",
+          "الوقت",
+          "الفرع",
+          "نوع الطلب",
+          "طريقة الدفع",
+          "قيمة الأصناف",
+          "الخصم",
+          "الضريبة",
+          "الخدمة",
+          "الإجمالي",
+          "المسترد",
+          "حالة الدفع",
+          "حالة الطلب",
+        ],
         rows,
       );
     } catch (error) {
@@ -433,12 +473,8 @@ function Reports({
   const uncostedItems = Number(data?.costs.uncosted_items ?? 0);
   const uncoveredOrders = Number(data?.costs.uncovered_orders ?? 0);
   const round2 = (value: number) => Math.round(value * 100) / 100;
-  const grossProfit = data
-    ? data.profit.gross_profit ?? round2(netSales - fifoCogs)
-    : null;
-  const netProfit = data
-    ? data.profit.net_profit ?? round2(netSales - expensesTotal)
-    : null;
+  const grossProfit = data ? (data.profit.gross_profit ?? round2(netSales - fifoCogs)) : null;
+  const netProfit = data ? (data.profit.net_profit ?? round2(netSales - expensesTotal)) : null;
   const netAfterWaste = netProfit == null ? null : round2(netProfit - wasteEstimate);
   const profitIsEstimated = Boolean(data && data.profit.net_profit == null);
   const marginIsEstimated = Boolean(data && data.profit.gross_profit == null);
@@ -456,7 +492,9 @@ function Reports({
               ],
               ["إجمالي المصروفات", money(data.expenses.total)],
               [
-                profitIsEstimated ? "الربح قبل الهالك (تقديري)" : "الربح قبل الهالك (المبيعات − المصروفات)",
+                profitIsEstimated
+                  ? "الربح قبل الهالك (تقديري)"
+                  : "الربح قبل الهالك (المبيعات − المصروفات)",
                 money(netProfit),
               ],
               ["تكلفة الهالك التقديرية", money(data.costs.waste_cost_estimate)],
@@ -511,9 +549,13 @@ function Reports({
               className="h-10 w-full rounded-md border bg-background px-3"
             >
               <option value="all">كل الفروع</option>
-              {branches.filter((b) => b.is_active).map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
+              {branches
+                .filter((b) => b.is_active)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
             </select>
           </label>
 
@@ -557,9 +599,7 @@ function Reports({
       {reportQuery.isError && (
         <div className="rounded-xl border border-destructive p-4 text-sm text-destructive">
           تعذر تحميل التقرير: {reportQuery.error.message}
-          <p className="mt-2">
-            تأكد أن Migration التقارير تم تطبيقه على قاعدة البيانات.
-          </p>
+          <p className="mt-2">تأكد أن Migration التقارير تم تطبيقه على قاعدة البيانات.</p>
         </div>
       )}
 
@@ -583,20 +623,26 @@ function Reports({
               {refundsCount > 0 && (
                 <article className="rounded-xl border border-rose-500/30 bg-card p-4">
                   <p className="text-sm text-muted-foreground">المرتجعات ({num(refundsCount)})</p>
-                  <p className="mt-2 text-xl font-bold tabular-nums text-rose-700 dark:text-rose-300">{money(refundsAmount)}</p>
+                  <p className="mt-2 text-xl font-bold tabular-nums text-rose-700 dark:text-rose-300">
+                    {money(refundsAmount)}
+                  </p>
                 </article>
               )}
             </div>
 
             {showCosts && (
               <p className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-                الربح = صافي المبيعات − إجمالي المصروفات. فاتورة الشراء المستلمة بتتحسب مصروف، وتكلفة الخامات معروضة في هامش الربح لوحدها ومش بتتخصم تاني من الربح.
+                الربح = صافي المبيعات − إجمالي المصروفات. فاتورة الشراء المستلمة بتتحسب مصروف،
+                وتكلفة الخامات معروضة في هامش الربح لوحدها ومش بتتخصم تاني من الربح.
               </p>
             )}
 
             {showCosts && marginIsEstimated && (
               <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
-                هامش الربح هنا تقديري: التكلفة ناقصة لـ{uncostedItems} صنف و{uncoveredOrders} طلب، فالتكلفة المسجلة أقل من الحقيقية والهامش المعروض أعلى من الفعلي. الربح نفسه محسوب من المصروفات ومش متأثر بنقص التكلفة. سجّل وصفة أو فاتورة شراء للأصناف الناقصة عشان الرقم يبقى دقيق.
+                هامش الربح هنا تقديري: التكلفة ناقصة لـ{uncostedItems} صنف و{uncoveredOrders} طلب،
+                فالتكلفة المسجلة أقل من الحقيقية والهامش المعروض أعلى من الفعلي. الربح نفسه محسوب من
+                المصروفات ومش متأثر بنقص التكلفة. سجّل وصفة أو فاتورة شراء للأصناف الناقصة عشان
+                الرقم يبقى دقيق.
               </p>
             )}
 
@@ -611,14 +657,14 @@ function Reports({
             <h2 className="mb-3 font-bold">حالة دقة التكلفة والأرباح</h2>
 
             <div className="flex flex-wrap gap-2 text-sm">
-              <span className={`rounded-lg px-3 py-2 ${
-                data.costs.cost_complete
-                  ? "bg-green-100 text-green-800"
-                  : "bg-amber-100 text-amber-800"
-              }`}>
-                {data.costs.cost_complete
-                  ? "تكلفة المخزون مكتملة"
-                  : "توجد بيانات تكلفة ناقصة"}
+              <span
+                className={`rounded-lg px-3 py-2 ${
+                  data.costs.cost_complete
+                    ? "bg-green-100 text-green-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {data.costs.cost_complete ? "تكلفة المخزون مكتملة" : "توجد بيانات تكلفة ناقصة"}
               </span>
               <span className="rounded-lg bg-muted px-3 py-2">
                 حركات FIFO الناقصة: {num(data.costs.incomplete_fifo_movements)}
@@ -652,7 +698,10 @@ function Reports({
               {data.expenses.details.length ? (
                 <div className="space-y-3">
                   {data.expenses.details.map((expense, index) => (
-                    <div key={`${expense.date}-${index}`} className="flex justify-between gap-3 border-b pb-2 last:border-0">
+                    <div
+                      key={`${expense.date}-${index}`}
+                      className="flex justify-between gap-3 border-b pb-2 last:border-0"
+                    >
                       <div>
                         <p className="font-medium">{expense.category}</p>
                         <p className="text-xs text-muted-foreground">
@@ -673,9 +722,7 @@ function Reports({
             <div className="rounded-xl border bg-card p-4">
               <h2 className="mb-3 font-bold">الهالك</h2>
               <p className="text-sm text-muted-foreground">تكلفة الهالك التقديرية</p>
-              <p className="my-2 text-2xl font-bold">
-                {money(data.costs.waste_cost_estimate)}
-              </p>
+              <p className="my-2 text-2xl font-bold">{money(data.costs.waste_cost_estimate)}</p>
               <p className="text-sm text-muted-foreground">
                 عدد حركات الهالك: {num(data.costs.waste_movements)}
               </p>
@@ -717,53 +764,72 @@ function Reports({
               </p>
             )}
             <p className="mt-3 text-xs text-muted-foreground">
-              تكلفة الصنف هي تكلفة طبقات المخزون (FIFO) التي خصمها النظام عند تحصيل الطلب، وليست متوسط سعر الخامة.
+              تكلفة الصنف هي تكلفة طبقات المخزون (FIFO) التي خصمها النظام عند تحصيل الطلب، وليست
+              متوسط سعر الخامة.
             </p>
           </section>
 
           <section className="grid gap-4 lg:grid-cols-2">
             <div className="rounded-xl border bg-card p-4">
               <h2 className="mb-3 font-bold">أنواع الطلبات</h2>
-              {data.order_types.length ? data.order_types.map((item) => (
-                <div key={item.order_type} className="flex justify-between gap-3 border-b py-3 last:border-0">
-                  <div>
-                    <p className="font-medium">
-                      {item.order_type === "dine_in" ? "صالة" :
-                       item.order_type === "takeaway" ? "تيك أواي" :
-                       item.order_type === "delivery" ? "توصيل" : item.order_type}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {num(item.orders_count)} طلب
-                    </p>
+              {data.order_types.length ? (
+                data.order_types.map((item) => (
+                  <div
+                    key={item.order_type}
+                    className="flex justify-between gap-3 border-b py-3 last:border-0"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {item.order_type === "dine_in"
+                          ? "صالة"
+                          : item.order_type === "takeaway"
+                            ? "تيك أواي"
+                            : item.order_type === "delivery"
+                              ? "توصيل"
+                              : item.order_type}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{num(item.orders_count)} طلب</p>
+                    </div>
+                    <b>{money(item.sales)}</b>
                   </div>
-                  <b>{money(item.sales)}</b>
-                </div>
-              )) : (
+                ))
+              ) : (
                 <p className="text-sm text-muted-foreground">لا توجد بيانات.</p>
               )}
             </div>
 
             <div className="rounded-xl border bg-card p-4">
               <h2 className="mb-3 font-bold">وسائل الدفع</h2>
-              {data.payments.length ? data.payments.map((item) => (
-                <div key={item.payment_method} className="flex justify-between gap-3 border-b py-3 last:border-0">
-                  <div>
-                    <p className="font-medium">
-                      {item.payment_method === "cash" ? "كاش" :
-                       item.payment_method === "instapay" ? "إنستا باي" :
-                       item.payment_method === "card" ? "كارت" :
-                       item.payment_method === "wallet" ? "محفظة إلكترونية" :
-                       item.payment_method === "bank_transfer" ? "تحويل بنكي" :
-                       item.payment_method === "other" ? "أخرى" :
-                       item.payment_method === "split" ? "مقسومة على أكتر من طريقة" : item.payment_method}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {num(item.orders_count)} طلب
-                    </p>
+              {data.payments.length ? (
+                data.payments.map((item) => (
+                  <div
+                    key={item.payment_method}
+                    className="flex justify-between gap-3 border-b py-3 last:border-0"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {item.payment_method === "cash"
+                          ? "كاش"
+                          : item.payment_method === "instapay"
+                            ? "إنستا باي"
+                            : item.payment_method === "card"
+                              ? "كارت"
+                              : item.payment_method === "wallet"
+                                ? "محفظة إلكترونية"
+                                : item.payment_method === "bank_transfer"
+                                  ? "تحويل بنكي"
+                                  : item.payment_method === "other"
+                                    ? "أخرى"
+                                    : item.payment_method === "split"
+                                      ? "مقسومة على أكتر من طريقة"
+                                      : item.payment_method}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{num(item.orders_count)} طلب</p>
+                    </div>
+                    <b>{money(item.total)}</b>
                   </div>
-                  <b>{money(item.total)}</b>
-                </div>
-              )) : (
+                ))
+              ) : (
                 <p className="text-sm text-muted-foreground">لا توجد بيانات.</p>
               )}
             </div>
@@ -801,10 +867,13 @@ function Reports({
                 </table>
               </div>
             ) : (
-              <p className="py-5 text-center text-sm text-muted-foreground">لا توجد أيام بها مبيعات في الفترة.</p>
+              <p className="py-5 text-center text-sm text-muted-foreground">
+                لا توجد أيام بها مبيعات في الفترة.
+              </p>
             )}
             <p className="mt-3 text-xs text-muted-foreground">
-              اليوم هنا هو يوم فتح الوردية، مثل لوحة التحكم، فطلب بعد منتصف الليل يتبع الوردية التي بدأ فيها.
+              اليوم هنا هو يوم فتح الوردية، مثل لوحة التحكم، فطلب بعد منتصف الليل يتبع الوردية التي
+              بدأ فيها.
             </p>
           </section>
 
@@ -828,9 +897,10 @@ function Reports({
                   </thead>
                   <tbody>
                     {shifts.map((shift) => {
-                      const difference = shift.closing_balance !== null && shift.expected_balance !== null
-                        ? Number(shift.closing_balance) - Number(shift.expected_balance)
-                        : null;
+                      const difference =
+                        shift.closing_balance !== null && shift.expected_balance !== null
+                          ? Number(shift.closing_balance) - Number(shift.expected_balance)
+                          : null;
                       return (
                         <tr key={shift.id} className="border-b last:border-0">
                           <td className="p-3 font-medium">
@@ -846,7 +916,9 @@ function Reports({
                           <td className="p-3 tabular-nums">{money(shift.opening_balance)}</td>
                           <td className="p-3 tabular-nums">{money(shift.expected_balance)}</td>
                           <td className="p-3 tabular-nums">{money(shift.closing_balance)}</td>
-                          <td className={`p-3 tabular-nums font-bold ${difference !== null && Math.abs(difference) > 0.5 ? "text-red-600" : ""}`}>
+                          <td
+                            className={`p-3 tabular-nums font-bold ${difference !== null && Math.abs(difference) > 0.5 ? "text-red-600" : ""}`}
+                          >
                             {difference === null ? "—" : money(difference)}
                           </td>
                           <td className="p-3">
@@ -871,7 +943,9 @@ function Reports({
                 </table>
               </div>
             ) : (
-              <p className="py-5 text-center text-sm text-muted-foreground">لا توجد ورديات في الفترة.</p>
+              <p className="py-5 text-center text-sm text-muted-foreground">
+                لا توجد ورديات في الفترة.
+              </p>
             )}
             {shiftPrintError && (
               <p className="mt-3 rounded-lg border border-red-300 bg-red-50 p-2 text-xs font-bold text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
@@ -904,8 +978,103 @@ function Reports({
               </div>
             </div>
           </section>
+
+          <OfflineStockConflicts tenantId={tenantId} />
         </>
       )}
     </div>
+  );
+}
+
+type StockConflictRow = {
+  id: string;
+  local_number: string | null;
+  sale_total: number;
+  ingredient_name: string | null;
+  balance: number | null;
+  status: string;
+  created_at: string;
+  device_id: string | null;
+};
+
+/**
+ * Sales two tills fought over: the item ran out on one while the other was still
+ * selling it with no connection. They live on the till that took the cash, so
+ * without this list the owner only hears about them when the drawer does not add
+ * up. A database without the table yet shows nothing instead of an error.
+ */
+function OfflineStockConflicts({ tenantId }: { tenantId: string }) {
+  const { data = [] } = useQuery<StockConflictRow[]>({
+    queryKey: ["offline-stock-conflicts", tenantId],
+    queryFn: async () => {
+      const { data: rows, error } = await (supabase as any)
+        .from("offline_stock_conflicts")
+        .select(
+          "id, local_number, sale_total, ingredient_name, balance, status, created_at, device_id",
+        )
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error) {
+        console.warn("stock conflicts: read failed", error.message);
+        return [];
+      }
+      return (rows ?? []) as StockConflictRow[];
+    },
+  });
+
+  if (data.length === 0) return null;
+
+  return (
+    <section className="rounded-xl border-2 border-amber-500 bg-amber-50 p-4 dark:bg-amber-950/40">
+      <h2 className="font-bold text-amber-900 dark:text-amber-100">
+        تعارضات مخزون من البيع أوفلاين ({data.length})
+      </h2>
+      <p className="mt-1 text-sm text-amber-900 dark:text-amber-100">
+        بيعات اتصادمت مع آخر كمية في المخزون. اتاخد كاشها على جهاز الكاشير، والسطر هنا بيقول اتحلت
+        إزاي.
+      </p>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-amber-900 dark:text-amber-100">
+              <th className="text-start font-bold">الوقت</th>
+              <th className="text-start font-bold">الطلب</th>
+              <th className="text-start font-bold">الخامة</th>
+              <th className="text-start font-bold">الرصيد وقت الرفض</th>
+              <th className="text-start font-bold">القيمة</th>
+              <th className="text-start font-bold">الحالة</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.id} className="border-t border-amber-300/60">
+                <td className="py-1">
+                  {new Date(row.created_at).toLocaleString("ar-EG", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    day: "2-digit",
+                    month: "2-digit",
+                  })}
+                </td>
+                <td className="py-1 font-bold">{row.local_number ?? "—"}</td>
+                <td className="py-1">{row.ingredient_name ?? "—"}</td>
+                <td className="py-1">{row.balance ?? "—"}</td>
+                <td className="py-1">{row.sale_total}</td>
+                <td className="py-1">
+                  {row.status === "adjusted"
+                    ? "اتعدل المخزون واترفعت"
+                    : row.status === "refunded"
+                      ? "اتلغت ورجع الكاش"
+                      : row.status === "cash_kept"
+                        ? "اتلغت والكاش فضل إيداع"
+                        : "مفتوحة — محتاجة قرار"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
