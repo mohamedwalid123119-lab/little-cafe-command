@@ -17,7 +17,7 @@ import {
 import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
 import { groupOpenTableOrders, groupOpenShiftTables, type OpenShiftTable, type OpenShiftTableRow } from "@/lib/table-orders";
 import { ShiftClosePanel } from "@/components/pos/shift-close-panel";
-import { Money } from "@/components/money";
+import { Money, moneyText } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
   type CafePrintOrder, type ShiftReportInput,
@@ -1454,7 +1454,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       setDeliveryPhone("");
       setDeliveryAddress("");
       setReceived("");
-      setMessage(`اتحفظت البيعة ${sale.localNumber} على الجهاز (${money(sale.total, tenant.currency)}). هتترفع لوحدها أول ما النت يرجع.`);
+      setMessage(`اتحفظت البيعة ${sale.localNumber} على الجهاز (${moneyText(sale.total, { currency: tenant.currency })}). هتترفع لوحدها أول ما النت يرجع.`);
       await reloadQueue();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ البيعة على الجهاز.");
@@ -1562,7 +1562,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
     onSuccess: async ({ count, orderIds, method, tableLabel, total }) => {
       const named = paymentLabel[method] ?? method;
-      const line = `اتحصّلت طاولة ${tableLabel}: ${count} طلبات بمبلغ ${money(total, tenant.currency)} — ${named}.`;
+      const line = `اتحصّلت طاولة ${tableLabel}: ${count} طلبات بمبلغ ${moneyText(total, { currency: tenant.currency })} — ${named}.`;
       setMessage(line);
       toast.success(line);
       // Do not leave the previous method selected: the next table must be a
@@ -2284,7 +2284,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           <h3 className="text-lg font-black text-amber-900 dark:text-amber-200">الطاولة {openTablePrompt.tableLabel ?? tableLabel} عليها فاتورة مفتوحة</h3>
           <p className="mt-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
             فاتورة رقم {openTablePrompt.orderNumber ?? "-"}
-            {openTablePrompt.total != null ? ` بمبلغ ${money(openTablePrompt.total, tenant.currency)}` : ""}
+            {openTablePrompt.total != null ? ` بمبلغ ${moneyText(openTablePrompt.total, { currency: tenant.currency })}` : ""}
             . مينفعش تتفتح لها فاتورة تانية بنفس الرقم، والأصناف الجديدة هتتضاف على نفس الفاتورة.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
