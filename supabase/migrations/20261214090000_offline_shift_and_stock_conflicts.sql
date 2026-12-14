@@ -45,6 +45,7 @@ declare
   v_uid uuid := auth.uid();
   v_tenant uuid;
   v_existing public.cash_sessions%rowtype;
+  v_id uuid;
 begin
   if v_uid is null then
     raise exception 'يجب تسجيل الدخول أولاً';
@@ -116,9 +117,9 @@ begin
     coalesce(_opened_at, now()),
     _client_ref
   )
-  returning id into v_existing.id;
+  returning id into v_id;
 
-  return v_existing.id;
+  return v_id;
 end;
 $function$;
 
@@ -187,89 +188,95 @@ revoke all on function public.close_cash_session(uuid, numeric, text, timestampt
 grant execute on function public.close_cash_session(uuid, numeric, text, timestamptz) to authenticated;
 
 -- 4. The guard keeps the offline close time instead of overwriting it.
+--    Body is the current one (multi-method payments, order_payments and
+--    order_refunds); only closed_at and client_ref change.
 create or replace function public.cash_session_guard()
 returns trigger
 language plpgsql
 security definer
 set search_path to ''
 as $function$
-BEGIN
-  IF OLD.status = 'closed' THEN
-    RAISE EXCEPTION 'الوردية مغلقة ولا يمكن تعديلها';
-  END IF;
+declare
+  v_cash_in numeric;
+  v_cash_back numeric;
+begin
+  if old.status = 'closed' then
+    raise exception 'الوردية مغلقة ولا يمكن تعديلها';
+  end if;
 
-  IF NEW.status = 'closed' AND auth.uid() IS NOT NULL
-     AND NOT public.can_perform_action(OLD.tenant_id, 'close_shift') THEN
-    RAISE EXCEPTION 'هذا الإجراء متاح للمالك أو المدير أو الكاشير';
-  END IF;
+  new.tenant_id := old.tenant_id;
+  new.branch_id := old.branch_id;
+  new.opened_by := old.opened_by;
+  new.opened_at := old.opened_at;
+  new.opening_balance := old.opening_balance;
+  new.client_ref := old.client_ref;
 
-  NEW.tenant_id := OLD.tenant_id;
-  NEW.branch_id := OLD.branch_id;
-  NEW.opened_by := OLD.opened_by;
-  NEW.opened_at := OLD.opened_at;
-  NEW.opening_balance := OLD.opening_balance;
-  NEW.client_ref := OLD.client_ref;
+  select coalesce(sum(p.amount), 0)
+    into v_cash_in
+  from public.order_payments p
+  join public.orders o on o.id = p.order_id
+  where p.cash_session_id = old.id
+    and p.tenant_id = old.tenant_id
+    and p.branch_id = old.branch_id
+    and p.method = 'cash'
+    and o.deleted_at is null
+    and o.status not in ('cancelled', 'voided')
+    and not (
+      coalesce(o.payment_status, '') = 'refunded'
+      and not exists (select 1 from public.order_refunds r where r.order_id = o.id)
+    );
 
-  NEW.expected_balance :=
-    OLD.opening_balance
-    + COALESCE((
-        SELECT sum(o.total)
-        FROM public.orders o
-        WHERE o.cash_session_id = OLD.id
-          AND o.tenant_id = OLD.tenant_id
-          AND o.branch_id = OLD.branch_id
-          AND (o.payment_status = 'paid' OR (o.status = 'completed' AND o.payment_status IS NULL))
-          AND o.status NOT IN ('cancelled', 'refunded')
-          AND o.payment_method = 'cash'
-          AND o.deleted_at IS NULL
+  select coalesce(sum(r.amount), 0)
+    into v_cash_back
+  from public.order_refunds r
+  where r.cash_session_id = old.id
+    and r.tenant_id = old.tenant_id
+    and r.branch_id = old.branch_id
+    and r.method = 'cash';
+
+  new.expected_balance :=
+    old.opening_balance
+    + v_cash_in
+    - v_cash_back
+    + coalesce((
+        select sum(cm.amount)
+        from public.cash_movements cm
+        where cm.cash_session_id = old.id
+          and cm.tenant_id = old.tenant_id
+          and cm.branch_id = old.branch_id
+          and cm.movement_type = 'deposit'
       ), 0)
-    - COALESCE((
-        SELECT sum(o.total)
-        FROM public.orders o
-        WHERE o.cash_session_id = OLD.id
-          AND o.tenant_id = OLD.tenant_id
-          AND o.branch_id = OLD.branch_id
-          AND (o.payment_status = 'refunded' OR o.status = 'refunded')
-          AND o.payment_method = 'cash'
-          AND o.deleted_at IS NULL
-      ), 0)
-    + COALESCE((
-        SELECT sum(cm.amount)
-        FROM public.cash_movements cm
-        WHERE cm.cash_session_id = OLD.id
-          AND cm.tenant_id = OLD.tenant_id
-          AND cm.branch_id = OLD.branch_id
-          AND cm.movement_type = 'deposit'
-      ), 0)
-    - COALESCE((
-        SELECT sum(cm.amount)
-        FROM public.cash_movements cm
-        WHERE cm.cash_session_id = OLD.id
-          AND cm.tenant_id = OLD.tenant_id
-          AND cm.branch_id = OLD.branch_id
-          AND cm.movement_type = 'withdrawal'
+    - coalesce((
+        select sum(cm.amount)
+        from public.cash_movements cm
+        where cm.cash_session_id = old.id
+          and cm.tenant_id = old.tenant_id
+          and cm.branch_id = old.branch_id
+          and cm.movement_type = 'withdrawal'
       ), 0);
 
-  IF NEW.status = 'closed' THEN
-    IF NEW.closing_balance IS NULL OR NEW.closing_balance < 0 THEN
-      RAISE EXCEPTION 'يجب إدخال رصيد إغلاق صحيح';
-    END IF;
-    NEW.closed_by := auth.uid();
-    -- A shift closed on a device keeps the time it closed; one closed online
-    -- keeps the old behaviour and is stamped now.
-    NEW.closed_at := COALESCE(NEW.closed_at, now());
-    IF NEW.closed_at < OLD.opened_at THEN
-      RAISE EXCEPTION 'وقت إغلاق الوردية قبل وقت فتحها';
-    END IF;
-  ELSE
-    NEW.closing_balance := NULL;
-    NEW.closed_by := NULL;
-    NEW.closed_at := NULL;
-  END IF;
+  if new.status = 'closed' then
+    if new.closing_balance is null or new.closing_balance < 0 then
+      raise exception 'يجب إدخال رصيد إغلاق صحيح';
+    end if;
+    new.closed_by := auth.uid();
+    -- A shift closed on a device keeps the time it closed; one closed online is
+    -- stamped now, exactly as before.
+    new.closed_at := coalesce(new.closed_at, now());
+    if new.closed_at < old.opened_at then
+      raise exception 'وقت إغلاق الوردية قبل وقت فتحها';
+    end if;
+  else
+    new.closing_balance := null;
+    new.closed_by := null;
+    new.closed_at := null;
+  end if;
 
-  RETURN NEW;
-END;
+  return new;
+end;
 $function$;
+
+revoke all on function public.cash_session_guard() from public, anon, authenticated;
 
 -- 5. The record of a stock conflict, so the owner sees it.
 create table if not exists public.offline_stock_conflicts (
