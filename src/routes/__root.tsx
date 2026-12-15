@@ -15,6 +15,7 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { AppPreferencesProvider } from "@/components/app-preferences";
 import { authService } from "@/lib/auth/service";
+import { forgetCachedScreens } from "@/lib/offline-shell";
 
 import appCss from "../styles.css?url";
 
@@ -170,7 +171,11 @@ function RootComponent() {
 
       router.invalidate();
 
-      if (event !== "SIGNED_OUT") {
+      if (event === "SIGNED_OUT") {
+        // The screens kept for offline use belong to the person who was signed
+        // in, so they go with the session.
+        void forgetCachedScreens();
+      } else {
         queryClient.invalidateQueries();
       }
     });
