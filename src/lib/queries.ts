@@ -106,8 +106,11 @@ export const q = {
   openSession: (t: string, branch: string) =>
     queryOptions({
       queryKey: ["pos-open-session", t, branch],
-      queryFn: () =>
-        run(supabase.from("cash_sessions").select("*").eq("tenant_id", t).eq("branch_id", branch).eq("status", "open").maybeSingle()),
+      // With no connection the till still has to know which shift it is selling
+      // into, or it cannot take a sale at all. The last shift it saw is the
+      // answer until the server says otherwise.
+      queryFn: cachedRead(`open-session:${t}:${branch}`, () =>
+        run(supabase.from("cash_sessions").select("*").eq("tenant_id", t).eq("branch_id", branch).eq("status", "open").maybeSingle())),
     }),
   sessionOrders: (sessionId: string) =>
     queryOptions({
