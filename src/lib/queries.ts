@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { cachedRead } from "./offline-store";
 import type { UnitDef } from "./costing";
 
 export type FifoIngredientCost = {
@@ -23,7 +24,10 @@ export const q = {
   myMemberships: (userId: string) =>
     queryOptions({
       queryKey: ["my-memberships", userId],
-      queryFn: async () => {
+      // The app shell asks who this person is on every route, including the till.
+      // With no connection it answers from the last good answer instead of
+      // throwing, which is what lets the till open on a dead line.
+      queryFn: cachedRead(`memberships:${userId}`, async () => {
         // An active operational support session becomes the current app context.
         // The signed-in user remains the platform admin; no tenant identity is impersonated.
         const { data: support, error: supportError } = await supabase
@@ -77,7 +81,7 @@ export const q = {
         return [...availableMemberships].sort((a, b) =>
           Number(b.tenant_id === selectedTenantId) - Number(a.tenant_id === selectedTenantId)
         );
-      },
+      }),
     }),
   posCatalog: (t: string) =>
     queryOptions({
