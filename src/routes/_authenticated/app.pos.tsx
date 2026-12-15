@@ -423,6 +423,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   // The table already has an open ticket: the till asks before it adds to it.
   const [openTablePrompt, setOpenTablePrompt] = useState<OpenTableTicket | null>(null);
   const appendToOpenTable = useRef(false);
+  /** The open bill on this table the cashier chose to add to, when there is one. */
+  const [appendTarget, setAppendTarget] = useState<string | null>(null);
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -1172,6 +1174,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         if (!deliveryAddress.trim()) throw new Error("اكتب عنوان التوصيل.");
       }
 
+      // The bill the cashier picked, if the table is carrying one: the new lines
+      // join it as the next round instead of the till opening a second ticket.
+      const target = !editingOrderId && appendTarget
+        && openTicketsForTable.some((ticket) => ticket.id === appendTarget)
+        ? appendTarget
+        : null;
       const createTicket = (append: boolean) => (supabase as any).rpc("create_draft_order", {
         _tenant: tenantId,
         _branch: branchId,
@@ -1181,9 +1189,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _discount: Number(discount) || 0,
         _notes: notes.trim() || null,
         _append: append,
+        ...(target ? { _append_order: target } : {}),
       });
 
-      const append = appendToOpenTable.current;
+      const append = appendToOpenTable.current || Boolean(target);
       let { data: orderId, error } = await createTicket(append);
 
       // The table already has an open ticket. The guest keeps one bill, so the
@@ -2022,6 +2031,36 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       return true;
     });
   }, [orders, onlineOrders, search, tab, paymentFilter, discountFilter, dateFilter, filterFrom, filterTo, activeSessionId]);
+
+  /**
+   * The open bills on the table being rung up, on this shift. The server can only
+   * add to a ticket that belongs to the open shift, so the till shows exactly
+   * those and nothing else.
+   */
+  const openTicketsForTable = useMemo(() => {
+    const wanted = tableLabel.trim().replace(/\s+/g, " ");
+    if (!wanted || orderType !== "dine_in") return [];
+    return orders
+      .filter((order) => !order.deleted_at
+        && order.order_type === "dine_in"
+        && (order.status === "draft" || order.status === "pending")
+        && order.payment_status !== "paid"
+        && (order.table_label ?? "").trim().replace(/\s+/g, " ") === wanted
+        && (!session?.id || order.cash_session_id === session.id))
+      .sort((left, right) => left.created_at.localeCompare(right.created_at));
+  }, [orders, tableLabel, orderType, session?.id]);
+
+  // The oldest bill is what the server would pick on its own, so it is the
+  // default; a table carrying two bills lets the cashier say which one.
+  useEffect(() => {
+    if (openTicketsForTable.length === 0) {
+      if (appendTarget !== null) setAppendTarget(null);
+      return;
+    }
+    if (!appendTarget || !openTicketsForTable.some((ticket) => ticket.id === appendTarget)) {
+      setAppendTarget(openTicketsForTable[0]?.id ?? null);
+    }
+  }, [openTicketsForTable, appendTarget]);
 
   const openTableGroups = useMemo(() => {
     if (tab === "online") return [];
@@ -2902,6 +2941,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         setDiscount("0");
                         setOrderType("dine_in");
                         setTableLabel(group.tableLabel);
+                        setAppendTarget(groupOrders[0]?.id ?? null);
                         setNotes("");
                         setMessage("");
                         setScreen("sale");
@@ -3121,6 +3161,36 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 <div className="flex justify-between"><span>الضريبة</span><b>{money(totals.tax, tenant.currency)}</b></div>
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
               </div>
+
+              {!editingOrderId && openTicketsForTable.length > 0 && (
+                <div role="status" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-3 text-sm dark:bg-amber-950/40">
+                  <p className="font-black text-amber-900 dark:text-amber-200">
+                    {openTicketsForTable.length === 1
+                      ? `الطاولة ${tableLabel.trim()} عليها فاتورة مفتوحة — الأصناف هتتضاف عليها كجولة جديدة.`
+                      : `الطاولة ${tableLabel.trim()} عليها ${openTicketsForTable.length} فواتير مفتوحة — اختار الفاتورة اللي هتتضاف عليها.`}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {openTicketsForTable.map((ticket) => (
+                      <li key={ticket.id}>
+                        <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2 py-1.5">
+                          <input
+                            type="radio"
+                            name="append-ticket"
+                            checked={appendTarget === ticket.id}
+                            onChange={() => setAppendTarget(ticket.id)}
+                          />
+                          <span className="font-bold">فاتورة #{ticket.order_number ?? ticket.id.slice(0, 8)}</span>
+                          <span>{money(Number(ticket.total ?? 0), tenant.currency)}</span>
+                          <span className="text-xs text-muted-foreground">{time(ticket.created_at)}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {`اضغط «إرسال الطلب للباريستا» عادي — الأصناف الجديدة هتتضاف على الفاتورة المختارة، مش هتفتح فاتورة تانية.`}
+                  </p>
+                </div>
+              )}
 
               {canCollect && !online && !editingOrderId ? (
                 <button type="button" disabled={!shiftOpen || !cart.length} onClick={() => void checkoutOffline()} className="w-full rounded-xl bg-amber-700 py-3 font-bold text-white disabled:opacity-40">
