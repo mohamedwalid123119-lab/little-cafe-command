@@ -142,3 +142,50 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// Push: the station hears about its own work even when the screen is closed.
+// When the app is already open and visible it is ringing on its own, so the
+// notification is not shown a second time - the page is handed the event and
+// rings instead.
+self.addEventListener("push", (event) => {
+  let message = { title: "Cafe OS", body: "", url: "/app", tag: "cafe-os" };
+  try {
+    if (event.data) message = { ...message, ...event.data.json() };
+  } catch {
+    if (event.data) message.body = event.data.text();
+  }
+
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const visible = windows.find((client) => client.visibilityState === "visible");
+    if (visible) {
+      visible.postMessage({ type: "push", payload: message });
+      return;
+    }
+    await self.registration.showNotification(message.title || "Cafe OS", {
+      body: message.body || "",
+      tag: message.tag || "cafe-os",
+      renotify: true,
+      icon: "/icons/cafe-os.svg",
+      badge: "/icons/cafe-os.svg",
+      data: { url: message.url || "/app" },
+      requireInteraction: true,
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/app";
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if ("focus" in client) {
+        await client.focus();
+        if ("navigate" in client) await client.navigate(target).catch(() => undefined);
+        return;
+      }
+    }
+    await self.clients.openWindow(target);
+  })());
+});

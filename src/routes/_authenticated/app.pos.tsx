@@ -18,6 +18,7 @@ import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
 import { groupOpenTableOrders, groupOpenShiftTables, type OpenShiftTable, type OpenShiftTableRow } from "@/lib/table-orders";
 import { ShiftClosePanel } from "@/components/pos/shift-close-panel";
 import { PosAlerts } from "@/components/pos-alerts";
+import { PushToggle } from "@/components/push-toggle";
 import { Money, moneyText } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
@@ -2202,6 +2203,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="h-10 max-w-40 rounded-lg border bg-background px-3">
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
+          <PushToggle tenantId={tenantId} station="pos" />
         </div>
       </header>
 

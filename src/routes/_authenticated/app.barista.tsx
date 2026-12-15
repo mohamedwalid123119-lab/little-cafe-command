@@ -12,6 +12,7 @@ import { linesForStation } from "@/lib/stations";
 import { buildStationRounds, type StationRound } from "@/lib/table-rounds";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useStationRing } from "@/lib/station-alerts";
+import { PushToggle } from "@/components/push-toggle";
 import { useAppPreferences } from "@/components/app-preferences";
 
 const authRoute = getRouteApi("/_authenticated");
@@ -600,6 +601,7 @@ function Page() {
             {ring.muted || !ring.armed ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
             {!ring.armed ? tr("تفعيل الصوت", "Enable sound") : ring.muted ? tr("الصوت مكتوم", "Sound muted") : tr("الصوت مفعّل", "Sound on")}
           </button>
+          <PushToggle tenantId={tenantId} station="barista" tr={tr} />
         </div>
       </header>
 

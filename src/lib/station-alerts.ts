@@ -120,6 +120,8 @@ export function useStationRing(station: string, options?: { autoArm?: boolean })
         // A device that refuses storage still keeps the choice for this session.
       }
       if (!next) void arm();
+      // A muted station should not hear its phone either.
+      void import("@/lib/push").then((push) => push.syncPushMute(next)).catch(() => undefined);
       return next;
     });
   }, [arm, station]);

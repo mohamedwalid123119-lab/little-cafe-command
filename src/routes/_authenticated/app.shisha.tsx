@@ -11,6 +11,7 @@ import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
 import { buildStationRounds, type StationRound } from "@/lib/table-rounds";
 import { useStationRing } from "@/lib/station-alerts";
+import { PushToggle } from "@/components/push-toggle";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
@@ -347,6 +348,7 @@ function Page() {
             {ring.muted || !ring.armed ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
             {!ring.armed ? tr("تفعيل الصوت", "Enable sound") : ring.muted ? tr("الصوت مكتوم", "Sound muted") : tr("الصوت مفعّل", "Sound on")}
           </button>
+          <PushToggle tenantId={tenantId} station="shisha" tr={tr} />
         </div>
       </header>
 
