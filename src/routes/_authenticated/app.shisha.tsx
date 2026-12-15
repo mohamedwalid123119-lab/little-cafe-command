@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Check, Clock3, Flame, Printer, RefreshCw } from "lucide-react";
+import { Check, Clock3, Flame, Printer, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -10,6 +10,7 @@ import { q } from "@/lib/queries";
 import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
 import { buildStationRounds, type StationRound } from "@/lib/table-rounds";
+import { useStationRing } from "@/lib/station-alerts";
 import { useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 
@@ -81,6 +82,7 @@ function Page() {
   const membership = memberships[0];
   const queryClient = useQueryClient();
   const [selectedBranchId, setSelectedBranchId] = useState("");
+  const ring = useStationRing("shisha");
   const printedOrders = useRef<Set<string>>(new Set());
   const seenOrders = useRef<Set<string>>(new Set());
   const autoPrintInitialized = useRef(false);
@@ -166,6 +168,22 @@ function Page() {
   // One ticket carries the additions as rounds; the shisha station works and
   // prints a round at a time, exactly like the bar.
   const rounds = useMemo<ShishaRound[]>(() => buildStationRounds<ShishaOrder, ShishaOrder["order_items"][number]>(orders), [orders]);
+
+  // A new shisha round rings for thirty seconds, or until this station handles it.
+  const latestRoundKey = useRef<string | null>(null);
+  const seenRounds = useRef(false);
+  useEffect(() => {
+    if (!ordersQuery.isFetched) return;
+    const newest = rounds[rounds.length - 1]?.key ?? null;
+    if (seenRounds.current && newest && newest !== latestRoundKey.current) ring.ring(newest);
+    latestRoundKey.current = newest;
+    seenRounds.current = true;
+  }, [ordersQuery.isFetched, rounds, ring]);
+
+  useEffect(() => {
+    if (!ring.ringing) return;
+    if (!rounds.some((round) => round.key === ring.ringing)) ring.stop();
+  }, [rounds, ring]);
 
   function markPrintFailure(round: ShishaRound) {
     setPrintFailures((current) => (current.some((entry) => entry.key === round.key) ? current : [...current, round]));
@@ -324,6 +342,10 @@ function Page() {
           )}
           <button type="button" onClick={() => void ordersQuery.refetch()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
             <RefreshCw className={`size-4 ${ordersQuery.isFetching ? "animate-spin" : ""}`} /> {tr("تحديث", "Refresh")}
+          </button>
+          <button type="button" onClick={() => (ring.armed ? ring.toggleMute() : void ring.arm())} className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold ${ring.ringing ? "border-amber-500 bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100" : ""}`}>
+            {ring.muted || !ring.armed ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+            {!ring.armed ? tr("تفعيل الصوت", "Enable sound") : ring.muted ? tr("الصوت مكتوم", "Sound muted") : tr("الصوت مفعّل", "Sound on")}
           </button>
         </div>
       </header>

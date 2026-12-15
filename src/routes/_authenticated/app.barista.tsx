@@ -11,6 +11,7 @@ import { buildCafePrintHtml, printCafeHtml } from "@/lib/printing";
 import { linesForStation } from "@/lib/stations";
 import { buildStationRounds, type StationRound } from "@/lib/table-rounds";
 import { useTicketSettings } from "@/lib/ticket-settings";
+import { useStationRing } from "@/lib/station-alerts";
 import { useAppPreferences } from "@/components/app-preferences";
 
 const authRoute = getRouteApi("/_authenticated");
@@ -85,9 +86,8 @@ function Page() {
   const membership = memberships[0];
   const queryClient = useQueryClient();
   const [selectedBranchId, setSelectedBranchId] = useState("");
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const ring = useStationRing("barista");
   const [showStopList, setShowStopList] = useState(false);
-  const audioContext = useRef<AudioContext | null>(null);
   const latestOrderId = useRef<string | null>(null);
   const hasInitializedOrders = useRef(false);
   const printedOrders = useRef<Set<string>>(new Set());
@@ -266,32 +266,22 @@ function Page() {
       ),
   });
 
-  function playAlert() {
-    const context = audioContext.current;
-    if (!context || context.state !== "running") return;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(880, context.currentTime);
-    oscillator.frequency.setValueAtTime(660, context.currentTime + 0.16);
-    gain.gain.setValueAtTime(0.0001, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.16, context.currentTime + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.42);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.44);
-  }
-
+  // A new round rings for thirty seconds, or until this station handles it.
   useEffect(() => {
     if (!ordersQuery.isFetched) return;
     const newest = newRounds[newRounds.length - 1]?.key ?? null;
-    if (hasInitializedOrders.current && newest && newest !== latestOrderId.current && soundEnabled) {
-      playAlert();
+    if (hasInitializedOrders.current && newest && newest !== latestOrderId.current) {
+      ring.ring(newest);
     }
     latestOrderId.current = newest;
     hasInitializedOrders.current = true;
-  }, [ordersQuery.isFetched, newRounds, soundEnabled]);
+  }, [ordersQuery.isFetched, newRounds, ring]);
+
+  useEffect(() => {
+    if (!ring.ringing) return;
+    const stillWaiting = newRounds.some((round) => round.key === ring.ringing);
+    if (!stillWaiting) ring.stop();
+  }, [newRounds, ring]);
 
   function markPrintFailure(round: BaristaRound) {
     setPrintFailures((current) => (current.some((entry) => entry.key === round.key) ? current : [...current, round]));
@@ -379,23 +369,6 @@ function Page() {
       void printBaristaTicket(round);
     }
   }, [ordersQuery.isFetched, rounds]);
-
-  async function enableSound() {
-    try {
-      const AudioContextClass = window.AudioContext;
-      if (!AudioContextClass) {
-        toast.error(tr("المتصفح لا يدعم التنبيه الصوتي.", "This browser does not support audio alerts."));
-        return;
-      }
-      if (!audioContext.current) audioContext.current = new AudioContextClass();
-      await audioContext.current.resume();
-      setSoundEnabled(true);
-      toast.success(tr("تم تفعيل التنبيه الصوتي.", "Audio alerts enabled."));
-      playAlert();
-    } catch {
-      toast.error(tr("تعذر تفعيل الصوت. تحقق من إعدادات المتصفح.", "Could not enable audio. Check your browser settings."));
-    }
-  }
 
   const respondMutation = useMutation({
     mutationFn: async (orderId: string) => {
@@ -623,9 +596,9 @@ function Page() {
           <button type="button" onClick={() => void ordersQuery.refetch()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
             <RefreshCw className={`size-4 ${ordersQuery.isFetching ? "animate-spin" : ""}`} /> {tr("تحديث", "Refresh")}
           </button>
-          <button type="button" onClick={() => soundEnabled ? setSoundEnabled(false) : void enableSound()} className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold">
-            {soundEnabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-            {soundEnabled ? tr("الصوت مفعّل", "Sound on") : tr("تفعيل الصوت", "Enable sound")}
+          <button type="button" onClick={() => (ring.armed ? ring.toggleMute() : void ring.arm())} className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-bold ${ring.ringing ? "border-amber-500 bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100" : ""}`}>
+            {ring.muted || !ring.armed ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+            {!ring.armed ? tr("تفعيل الصوت", "Enable sound") : ring.muted ? tr("الصوت مكتوم", "Sound muted") : tr("الصوت مفعّل", "Sound on")}
           </button>
         </div>
       </header>
