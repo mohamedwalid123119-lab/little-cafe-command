@@ -258,6 +258,9 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
           : Number(shift.late_orders ?? 0);
         const expected = session?.expected_balance ?? shift.expected_balance;
         const counted = session?.closing_balance ?? shift.closing_balance;
+        // Counts arrive as {count,total}; the builder wants both numbers filled in.
+        const pair = (value: { count?: number; total?: number } | null | undefined) =>
+          value ? { count: Number(value.count ?? 0), total: Number(value.total ?? 0) } : null;
         // A busy shift is longer than one Telegram message allows, so the report
         // goes out in parts, in order. If a part fails the row stays unsent and the
         // next tick retries the whole report rather than leaving half of it.
@@ -304,9 +307,9 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
                   sales: Number(member.sales ?? 0),
                 }))
               : [],
-            splitBills: shift.split_bills ?? null,
-            unpaid: shift.unpaid ?? null,
-            refunds: shift.refunds ?? null,
+            splitBills: pair(shift.split_bills),
+            unpaid: pair(shift.unpaid),
+            refunds: pair(shift.refunds),
           }),
         );
         let shiftSent = true;
