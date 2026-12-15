@@ -4,7 +4,7 @@ const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [OFFLINE_URL, "/icons/cafe-os.svg", "/manifest.webmanifest"];
 // How many screens the till keeps. One entry per route the cashier opened, and
 // the oldest goes first, so a week of use cannot fill the device.
-const SCREEN_LIMIT = 12;
+const SCREEN_LIMIT = 40;
 // The screen an offline till falls back to when the one it asked for was never
 // opened: the till itself, which is what a cashier coming back to a dead device
 // is looking for.
@@ -65,7 +65,13 @@ async function cachedScreen(request) {
   const cache = await caches.open(SCREEN_CACHE);
   const asked = await cache.match(screenKey(new URL(request.url).pathname));
   if (asked) return asked;
-  return (await cache.match(screenKey(TILL_PATH))) || null;
+  // The till is what a cashier coming back to a dead device needs; after that,
+  // any screen at all beats the "no connection" page.
+  const till = await cache.match(screenKey(TILL_PATH));
+  if (till) return till;
+  const keys = await cache.keys();
+  if (keys.length) return (await cache.match(keys[keys.length - 1])) || null;
+  return null;
 }
 
 async function offlineAnswer() {
