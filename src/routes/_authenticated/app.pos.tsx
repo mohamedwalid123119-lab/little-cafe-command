@@ -752,9 +752,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           reason: `كاش بيعة أوفلاين بدون صنف — ${sale.localNumber} (المخزون خلص وقت الرفع)`,
         });
         if (error) throw error;
-        setMessage(`اتسجل ${money(sale.total, (tenant as { currency?: string } | null)?.currency ?? "EGP")} إيداع في الوردية (${sale.localNumber}) والبيعة اتشالت من الجهاز.`);
+        setMessage(`اتسجل ${moneyText(sale.total, { currency: (tenant as { currency?: string } | null)?.currency ?? "EGP" })} إيداع في الوردية (${sale.localNumber}) والبيعة اتشالت من الجهاز.`);
       } else {
-        setMessage(`اتلغت البيعة ${sale.localNumber} ورجّعت ${money(sale.total, (tenant as { currency?: string } | null)?.currency ?? "EGP")} للعميل. الدرج زي ما هو.`);
+        setMessage(`اتلغت البيعة ${sale.localNumber} ورجّعت ${moneyText(sale.total, { currency: (tenant as { currency?: string } | null)?.currency ?? "EGP" })} للعميل. الدرج زي ما هو.`);
       }
       // The draft the upload created is still open on the server. Left there it
       // would block closing the shift, so the ending closes it too.
