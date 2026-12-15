@@ -94,9 +94,33 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر إنشاء الكود."),
   });
 
+  const { data: chats } = useQuery<{ id: string; chat_id: number; label: string | null }[]>({
+    queryKey: ["owner-report-chats", tenantId],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("tenant_report_chats")
+        .select("id, chat_id, label")
+        .eq("tenant_id", tenantId)
+        .order("linked_at", { ascending: true });
+      if (error) return [];
+      return (data ?? []) as { id: string; chat_id: number; label: string | null }[];
+    },
+  });
+
+  const removeChatMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await (supabase as any).from("tenant_report_chats").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      toast.success("تم إزالة الشات. مش هيوصله تقرير تاني.");
+      await queryClient.invalidateQueries({ queryKey: ["owner-report-chats", tenantId] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر إزالة الشات."),
+  });
+
   const botUsername = ((import.meta.env as Record<string, string | undefined>)["VITE_TELEGRAM_BOT_USERNAME"]) ?? "";
   const linkCode = settings?.telegram_link_code ?? null;
-  const linked = Boolean(settings?.telegram_linked_at);
 
   return (
     <section className="mt-6 rounded-2xl border bg-card p-5">
@@ -136,16 +160,30 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
 
       <div className="mt-4 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-bold">ربط تليجرام</p>
-          <span className={`text-xs font-bold ${linked ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}>
-            {linked ? "متصل" : "غير متصل"}
+          <p className="text-sm font-bold">شاتات تليجرام</p>
+          <span className="text-xs font-bold text-muted-foreground">
+            {chats && chats.length > 0 ? `${chats.length} شات مربوط` : "مفيش شات مربوط"}
           </span>
         </div>
-        {linked ? (
-          <p className="mt-2 text-sm">الشات مربوط والتقرير هيوصله على تليجرام.</p>
-        ) : linkCode ? (
-          <div className="mt-2 space-y-2 text-sm">
-            <p>ابعت الكود ده للبوت على تليجرام:</p>
+        <p className="mt-1 text-xs text-muted-foreground">التقرير بيوصل لكل الشاتات دي، وشات صاحب الكافيه بيفضل زي ما هو.</p>
+        <ul className="mt-2 space-y-2">
+          {(chats ?? []).map((chat) => (
+            <li key={chat.id} className="flex items-center justify-between rounded-lg bg-background px-3 py-2 text-sm">
+              <span className="font-mono">{chat.chat_id}</span>
+              <button
+                type="button"
+                onClick={() => removeChatMutation.mutate(chat.id)}
+                disabled={removeChatMutation.isPending}
+                className="text-xs font-bold text-red-600 disabled:opacity-50 dark:text-red-400"
+              >
+                إزالة
+              </button>
+            </li>
+          ))}
+        </ul>
+        {linkCode ? (
+          <div className="mt-3 space-y-2 text-sm">
+            <p>ابعت الكود ده للبوت على تليجرام من الشات اللي عايز تضيفه:</p>
             <code className="block rounded-lg bg-background px-3 py-2 text-center font-mono text-base tracking-widest">{linkCode}</code>
             {botUsername ? (
               <a className="block text-center font-bold text-sky-700 underline dark:text-sky-300" href={`https://t.me/${botUsername}?start=${linkCode}`} target="_blank" rel="noreferrer">
@@ -159,8 +197,8 @@ export function OwnerReportSettings({ tenantId }: { tenantId: string }) {
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => codeMutation.mutate()} disabled={codeMutation.isPending} className="mt-2 w-full rounded-lg border border-sky-600 px-3 py-2 text-sm font-bold text-sky-700 disabled:opacity-50 dark:text-sky-300">
-            {codeMutation.isPending ? "جارٍ الإنشاء..." : "إنشاء كود ربط"}
+          <button type="button" onClick={() => codeMutation.mutate()} disabled={codeMutation.isPending} className="mt-3 w-full rounded-lg border border-sky-600 px-3 py-2 text-sm font-bold text-sky-700 disabled:opacity-50 dark:text-sky-300">
+            {codeMutation.isPending ? "جارٍ الإنشاء..." : "إضافة شات تاني"}
           </button>
         )}
       </div>

@@ -63,7 +63,9 @@ type ReportEnv = {
 
 const TELEGRAM_API = "https://api.telegram.org";
 
-async function sendTelegram(token: string, chatId: number | string, text: string): Promise<boolean> {
+type SentMessage = { ok: boolean; messageId: number | null };
+
+async function sendTelegram(token: string, chatId: number | string, text: string): Promise<SentMessage> {
   const response = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -71,8 +73,65 @@ async function sendTelegram(token: string, chatId: number | string, text: string
   });
   if (!response.ok) {
     console.error("telegram send failed", response.status, await response.text());
+    return { ok: false, messageId: null };
   }
-  return response.ok;
+  const answer = (await response.json().catch(() => null)) as { result?: { message_id?: number } } | null;
+  return { ok: true, messageId: answer?.result?.message_id ?? null };
+}
+
+/** Every chat this report goes to. A cafe can have more than one; the first is the owner's. */
+function chatsFor(row: DueReportRow): Array<number | string> {
+  const list = Array.isArray(row.chat_ids) && row.chat_ids.length > 0 ? row.chat_ids : [row.chat_id];
+  const chats: Array<number | string> = [];
+  for (const chat of list) {
+    if (chat == null) continue;
+    if (chats.some((seen) => String(seen) === String(chat))) continue;
+    chats.push(chat);
+  }
+  return chats;
+}
+
+/** What Telegram accepted, per chat, so a report can be traced to a message id later. */
+async function recordDelivery(
+  env: ReportEnv,
+  token: string,
+  row: DueReportRow,
+  chatId: number | string,
+  messageId: number | null,
+): Promise<void> {
+  try {
+    await serviceRpc(env, "telegram_record_delivery", {
+      _token: token,
+      _tenant: row.tenant_id,
+      _outbox: row.outbox_id ?? null,
+      _kind: row.kind ?? "daily",
+      _chat_id: Number(chatId),
+      _message_id: messageId,
+    });
+  } catch (error) {
+    console.error("delivery log failed", row.tenant_id, error);
+  }
+}
+
+/**
+ * Sends the report to every chat the cafe has linked. A report only counts as sent
+ * when all of them took it: a cafe with two chats must not lose one of them because
+ * the other one failed.
+ */
+async function sendToEveryChat(
+  env: ReportEnv,
+  token: string,
+  row: DueReportRow,
+  parts: string[],
+): Promise<boolean> {
+  for (const chat of chatsFor(row)) {
+    for (const part of parts) {
+      const sent = await sendTelegram(token, chat, part);
+      if (!sent.ok) return false;
+      await recordDelivery(env, token, row, chat, sent.messageId);
+    }
+  }
+  return true;
 }
 
 function supabaseBase(env: ReportEnv): { url: string; key: string } {
@@ -198,6 +257,8 @@ type DueReportRow = {
   timezone?: string;
   tenant_id: string;
   chat_id: number | string;
+  /** Every chat the report goes to; chat_id is the first one, for older rows. */
+  chat_ids?: Array<number | string>;
   cafe_name: string;
   currency: string;
   today: string;
@@ -241,7 +302,7 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
             varianceValue: Number(take.variance_value ?? 0),
           }),
         );
-        const takeSent = await sendTelegram(token, row.chat_id, text);
+        const takeSent = await sendToEveryChat(env, token, row, [text]);
         if (takeSent && row.outbox_id) {
           await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
           delivered += 1;
@@ -315,13 +376,7 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
             refunds: pair(shift.refunds),
           }),
         );
-        let shiftSent = true;
-        for (const part of parts) {
-          if (!(await sendTelegram(token, row.chat_id, part))) {
-            shiftSent = false;
-            break;
-          }
-        }
+        const shiftSent = await sendToEveryChat(env, token, row, parts);
         if (shiftSent && row.outbox_id) {
           await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
           delivered += 1;
@@ -348,7 +403,7 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
       };
 
       const text = fitTelegramMessage(buildOwnerReportText(payload));
-      const sent = await sendTelegram(token, row.chat_id, text);
+      const sent = await sendToEveryChat(env, token, row, [text]);
       if (sent) {
         await serviceRpc(env, "telegram_mark_sent", {
           _token: token,
