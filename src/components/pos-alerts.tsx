@@ -102,7 +102,9 @@ export function PosAlerts({
     if (!ready) return;
 
     if (seenOrders.current === null) {
-      // The first look is the state of the floor, not news.
+      // The first look is the state of the floor, not news. It only counts once
+      // both lists have answered: seeding from a list that is still loading would
+      // turn every existing order into an alert.
       seenOrders.current = new Set(live.map((order) => order.id));
       for (const order of live) {
         const rounds = (order.order_items ?? []).map((item) => Number(item.round_no ?? 1));

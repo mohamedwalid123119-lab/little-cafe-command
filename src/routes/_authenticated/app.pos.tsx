@@ -814,7 +814,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
   });
 
-  const { data: orders = [], refetch: refetchOrders, isFetching } = useQuery<OrderRow[]>({
+  const { data: orders = [], refetch: refetchOrders, isFetching, isFetched: ordersFetched } = useQuery<OrderRow[]>({
     queryKey: ["pos-orders-workflow", tenantId, branchId, session?.id],
     // The list is branch-wide so an unpaid ticket stays reachable after its shift
     // closes. Everything shift-scoped below is filtered through sessionOrders.
@@ -2065,7 +2065,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   // What stands between the cashier and a closed shift, straight from the database.
   // The close itself refuses while any of these is open, so the list has to be on
   // screen with a way out for each one, not only in the error message.
-  const { data: openShiftTableRows = [], refetch: refetchOpenShiftTables } = useQuery<OpenShiftTableRow[]>({
+  const { data: openShiftTableRows = [], refetch: refetchOpenShiftTables, isFetched: tablesFetched } = useQuery<OpenShiftTableRow[]>({
     queryKey: ["pos-open-shift-tables", session?.id],
     enabled: Boolean(session?.id),
     refetchInterval: 10000,
@@ -2212,7 +2212,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         userId={user.id}
         canCollect={canCollect}
         refusedAt={refusedAt}
-        ready={Boolean(activeSessionId) || orders.length > 0}
+        ready={ordersFetched && tablesFetched}
       />
 
       {canCollect && (!online || pendingSales.length > 0 || localShifts.some((shift) => shift.state !== "closed")) && (
