@@ -119,7 +119,7 @@ export const q = {
         run(
           supabase
             .from("orders")
-            .select("id, order_number, order_type, status, total, payment_method, created_at, order_items(product_name, quantity)")
+            .select("id, order_number, order_type, status, total, payment_method, created_at, created_by, order_source, online_order_status, barista_status, barista_preparation_status, table_label, order_items(product_name, quantity, station, round_no, barista_ready_at)")
             .eq("cash_session_id", sessionId)
             .order("created_at", { ascending: false })
             .limit(100),

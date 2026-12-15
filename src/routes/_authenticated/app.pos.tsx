@@ -17,6 +17,7 @@ import {
 import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
 import { groupOpenTableOrders, groupOpenShiftTables, type OpenShiftTable, type OpenShiftTableRow } from "@/lib/table-orders";
 import { ShiftClosePanel } from "@/components/pos/shift-close-panel";
+import { PosAlerts } from "@/components/pos-alerts";
 import { Money, moneyText } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
@@ -424,6 +425,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
   const [message, setMessage] = useState("");
+  // Bumped when the server refuses an offline sale, so the till can ring for it.
+  const [refusedAt, setRefusedAt] = useState(0);
 
   // Selling with no connection: the queue lives on the device, so a reload in
   // the middle of a service does not lose a sale the customer already paid for.
@@ -493,6 +496,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       }
       if (result.refused > 0) {
         toast.error(`${result.refused} بيعة السيرفر رفضها. افتح «عرض المعلقة» واقرا السبب.`);
+        setRefusedAt(Date.now());
       }
     } catch (error) {
       console.warn("offline queue: sync failed", error);
@@ -2200,6 +2204,16 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           </select>
         </div>
       </header>
+
+      <PosAlerts
+        orders={orders as never}
+        openTables={openShiftTableRows as never}
+        role={role}
+        userId={user.id}
+        canCollect={canCollect}
+        refusedAt={refusedAt}
+        ready={Boolean(activeSessionId) || orders.length > 0}
+      />
 
       {canCollect && (!online || pendingSales.length > 0 || localShifts.some((shift) => shift.state !== "closed")) && (
         <section
