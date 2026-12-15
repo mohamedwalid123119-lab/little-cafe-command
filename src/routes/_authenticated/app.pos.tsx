@@ -21,7 +21,7 @@ import { PosAlerts } from "@/components/pos-alerts";
 import { PushToggle } from "@/components/push-toggle";
 import { Money, moneyText } from "@/components/money";
 import {
-  buildCafePrintHtml, buildShiftClosePackHtml, buildShiftItemsReportHtml,
+  buildCafePrintHtml, buildShiftClosePackHtml, buildShiftItemsReportHtml, buildShiftReportHtml,
   buildTableCustomerBillHtml, printCafeHtml,
   type CafePrintOrder, type ShiftItemsReportInput, type ShiftReportInput,
 } from "@/lib/printing";
@@ -300,9 +300,13 @@ type ClosedShiftSummary = {
   splitTotal: number;
   lateCount: number;
   lateTotal: number;
-  /** Every item sold in the shift, and who sold it, for the second sheet at close. */
-  items: NonNullable<ShiftSummaryPayload["items"]>;
-  staff: NonNullable<ShiftSummaryPayload["staff"]>;
+  /**
+   * Every item sold in the shift, and who sold it, for the second sheet at
+   * close. Absent when the database never answered, which is not the same as a
+   * shift that sold nothing.
+   */
+  items?: NonNullable<ShiftSummaryPayload["items"]>;
+  staff?: NonNullable<ShiftSummaryPayload["staff"]>;
 };
 
 /** What public.shift_summary returns: the shift's own figures, added up by the database. */
@@ -1451,23 +1455,33 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       lateCount: summary.lateCount,
       lateTotal: summary.lateTotal,
     };
-    const itemsInput: ShiftItemsReportInput = {
-      ...identity,
-      openedAt: summary.openedAt ?? summary.closedAt,
-      closedAt: summary.closedAt,
-      items: summary.items ?? [],
-      staff: summary.staff ?? [],
-      collectedSales: summary.sales,
-    };
+    const itemsInput: ShiftItemsReportInput | null = summary.items == null
+      ? null
+      : {
+        ...identity,
+        openedAt: summary.openedAt ?? summary.closedAt,
+        closedAt: summary.closedAt,
+        items: summary.items,
+        staff: summary.staff ?? [],
+        collectedSales: summary.sales,
+      };
     return { shiftInput, itemsInput };
   }
 
   function printShiftReport(summary: ClosedShiftSummary) {
     const { shiftInput, itemsInput } = shiftCloseSheets(summary);
-    // One print job with a page break between the sheets: the browser refuses a
-    // second print() on the same tab, and the item sheet must not be lost.
     // No order id: a shift report is not a bill, so it is not added to the
     // unprinted-invoice list, which only tracks paid orders.
+    if (!itemsInput) {
+      // The database never answered, so the item lines are unknown. One sheet
+      // now beats a second sheet of zeros the cashier cannot explain.
+      const frame = printCafeHtml(buildShiftReportHtml(shiftInput));
+      if (!frame) toast.error("الوردية اتقفلت، لكن الطباعة اتقفلت. اطبع التقرير من الزرار تحت.");
+      else toast.error("النت كان واقف، فتقرير مبيعات الأصناف هيتطبع من صفحة التقارير.");
+      return;
+    }
+    // One print job with a page break between the sheets: the browser refuses a
+    // second print() on the same tab, and the item sheet must not be lost.
     const frame = printCafeHtml(buildShiftClosePackHtml(shiftInput, itemsInput));
     if (!frame) toast.error("الوردية اتقفلت، لكن الطباعة اتقفلت. اطبع التقرير من الزرار تحت.");
   }
@@ -1475,6 +1489,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   /** The item sheet on its own, for a cashier who only needs the second paper. */
   function printShiftItemsReport(summary: ClosedShiftSummary) {
     const { itemsInput } = shiftCloseSheets(summary);
+    if (!itemsInput) {
+      toast.error("أرقام الأصناف مش موجودة على الجهاز. اطبعها من صفحة التقارير.");
+      return;
+    }
     const frame = printCafeHtml(buildShiftItemsReportHtml(itemsInput));
     if (!frame) toast.error("مقدرناش نفتح الطباعة. جرّب تاني.");
   }
@@ -1524,9 +1542,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       await reloadQueue();
       await runSync();
       const after = (await listShifts()).find((row) => row.id === localShift.id);
-      return { variance, closed: after?.state === "closed", held: after?.error ?? null };
+      return {
+        variance,
+        closed: after?.state === "closed",
+        held: after?.error ?? null,
+        // The device shift knows which server shift it belongs to, and the open
+        // session query can still be empty on the tick the close lands. Without
+        // this id the sheets fall back to what the screen happens to hold.
+        sessionId: after?.serverSessionId ?? localShift.serverSessionId ?? null,
+      };
     },
-    onSuccess: async (result: { variance: number; closed: boolean; held: string | null }) => {
+    onSuccess: async (result: { variance: number; closed: boolean; held: string | null; sessionId: string | null }) => {
       const { variance, closed, held } = result;
       if (!closed) {
         // The drawer is counted and safe on the device. It closes on the server as
@@ -1542,7 +1568,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           ? "تم إغلاق الوردية وحفظ رصيد الخزنة."
           : `تم إغلاق الوردية. فرق الخزنة ${variance > 0 ? "+" : ""}${variance.toFixed(2)} ${tenant.currency} وتم تسجيل السبب.`
       );
-      const shiftId = session?.id ?? null;
+      const shiftId = session?.id ?? result.sessionId ?? null;
       const sessionOpenedAt = (session as unknown as { opened_at?: string } | null)?.opened_at;
       const summary = shiftId ? await loadShiftSummary(shiftId) : null;
       const counted = Number(closingBalance);
@@ -1606,11 +1632,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           splitTotal: 0,
           lateCount: 0,
           lateTotal: 0,
-          // No shift_summary answer came back, so there are no item lines to
-          // print: the item sheet prints from the reports page once the shift
-          // is on the server, and the close sheet still goes out now.
-          items: [],
-          staff: [],
+          // No shift_summary answer came back, so the item lines are unknown.
+          // The close sheet still goes out; the item sheet prints from the
+          // reports page once the shift is on the server, instead of a second
+          // sheet of zeros the cashier would have to explain.
         };
       setClosedShiftSummary(built);
       // Paper at the moment the shift closes, so a busy close never leaves the
