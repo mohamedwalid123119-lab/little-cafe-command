@@ -2382,23 +2382,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     onSettled: () => setBusyTableKey(null),
   });
 
-  const carryShiftTableMutation = useMutation({
-    mutationFn: async (table: OpenShiftTable) => {
-      for (const orderId of table.orderIds) {
-        const { error } = await (supabase as any).rpc("carry_open_table", { _order: orderId, _to_session: null });
-        if (error) throw error;
-      }
-      return table;
-    },
-    onMutate: (table) => { setBusyTableKey(table.key); setShiftTableMessage(null); },
-    onSuccess: async (table) => {
-      setShiftTableMessage(`طاولة ${table.label} هتفضل قاعد، وهتتحصّل على أول وردية تفتح.`);
-      await refreshAfterShiftTableAction();
-    },
-    onError: (error) => setShiftTableMessage(error instanceof Error ? error.message : "تعذر ترحيل الطاولة."),
-    onSettled: () => setBusyTableKey(null),
-  });
-
   const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const taxTotal = paidOrders.reduce((sum, o) => sum + Number(o.tax || 0), 0);
   const discountTotal = paidOrders.reduce((sum, o) => sum + Number(o.discount || 0), 0);
@@ -2821,7 +2804,6 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 onMethodChange={setShiftTableMethod}
                 onSettle={(table) => settleShiftTableMutation.mutate({ table, method: shiftTableMethod })}
                 onVoid={(table, reason) => voidShiftTableMutation.mutate({ table, reason })}
-                onCarry={(table) => carryShiftTableMutation.mutate(table)}
               />
             </div>
           )}

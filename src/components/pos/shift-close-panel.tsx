@@ -24,16 +24,18 @@ export type ShiftClosePanelProps = {
   onMethodChange: (method: PaymentMethod | "") => void;
   onSettle: (table: OpenShiftTable) => void;
   onVoid: (table: OpenShiftTable, reason: string) => void;
-  onCarry: (table: OpenShiftTable) => void;
 };
 
 /**
  * The tables that stand between a cashier and a closed shift.
  *
  * The database refuses the close while any of these is open, so this is not a
- * warning: it is the way out. Each table gets one decision — settle it, void it
- * with a reason, or carry it into the shift that will collect the money — and
- * the drawer stays honest whichever the cashier picks.
+ * warning: it is the way out. Each table gets one decision — settle it, or void
+ * it with a reason — and the drawer stays honest either way.
+ *
+ * Carrying a table into the next shift is not offered here any more: the owner
+ * asked for it to go. carry_open_table stays in the database so bills carried
+ * before it went are still payable.
  */
 export function ShiftClosePanel({
   tables,
@@ -44,7 +46,6 @@ export function ShiftClosePanel({
   onMethodChange,
   onSettle,
   onVoid,
-  onCarry,
 }: ShiftClosePanelProps) {
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -67,7 +68,7 @@ export function ShiftClosePanel({
             {previousShiftCount > 0
               ? `منها ${previousShiftCount} من ورديات سابقة. `
               : ""}
-            لكل طاولة قرار واحد: حصّلها، ألغيها بسبب، أو خليها تكمل على الوردية الجاية.
+            لكل طاولة قرار واحد: حصّلها، أو ألغيها بسبب.
           </p>
         </div>
         <p className="text-lg font-black text-amber-900 dark:text-amber-200">{money(total, currency)}</p>
@@ -200,14 +201,6 @@ export function ShiftClosePanel({
                     className="h-9 rounded-lg border border-red-600 px-4 text-xs font-bold text-red-700 disabled:opacity-50 dark:text-red-300"
                   >
                     ألغي
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onCarry(table)}
-                    className="h-9 rounded-lg border border-amber-600 px-4 text-xs font-bold text-amber-800 disabled:opacity-50 dark:text-amber-300"
-                  >
-                    هيفضل قاعد
                   </button>
                 </div>
               )}
