@@ -10,18 +10,19 @@ import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import {
   addToCart, changeDue, computeTotals, dominantMethod, isPaidOrder, itemCount,
-  PAYMENT_METHOD_LABELS, partsFromFields, partsRemaining, partsTotal, removeLine,
+  PAYMENT_METHOD_LABELS, partsFromFields, partsRemaining, partsTotal, removeLine, SELECTABLE_PAYMENT_METHODS,
   saleItems, setQuantity, type CartLine, type OrderType, type PaymentFields,
   type PaymentMethod, type PaymentPart,
 } from "@/lib/pos";
 import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
 import { groupOpenTableOrders, groupOpenShiftTables, type OpenShiftTable, type OpenShiftTableRow } from "@/lib/table-orders";
 import { ShiftClosePanel } from "@/components/pos/shift-close-panel";
-import { Money } from "@/components/money";
+import { Money, moneyText } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
   type CafePrintOrder, type ShiftReportInput,
 } from "@/lib/printing";
+import { drawerFigures } from "@/lib/shift-report";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 import { canAdjustStock, type TenantRole } from "@/lib/permissions";
@@ -149,6 +150,40 @@ const paymentLabel: Record<string, string> = {
   split: "مقسومة",
 };
 
+/**
+ * The database refuses a second open ticket for a table and names the ticket that
+ * is already open. This reads that refusal so the till can offer to add to it
+ * instead of guessing what the cashier meant.
+ */
+type OpenTableTicket = { orderId: string | null; orderNumber: number | string | null; total: number | null; tableLabel: string | null };
+
+function parseOpenTableTicket(error: unknown): OpenTableTicket | null {
+  const details = (error as { details?: unknown } | null)?.details;
+  const raw = typeof details === "string" ? details : null;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { code?: string; order_id?: string; order_number?: number | string; total?: number | string; table_label?: string };
+    if (parsed?.code !== "open_table_ticket") return null;
+    return {
+      orderId: parsed.order_id ?? null,
+      orderNumber: parsed.order_number ?? null,
+      total: parsed.total == null ? null : Number(parsed.total),
+      tableLabel: parsed.table_label ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Thrown when the table already has an open ticket and the cashier must choose. */
+class OpenTableTicketError extends Error {
+  ticket: OpenTableTicket;
+  constructor(ticket: OpenTableTicket) {
+    super("open_table_ticket");
+    this.ticket = ticket;
+  }
+}
+
 const typeLabel = (type: string, table?: string | null) =>
   type === "takeaway" ? "تيك أواي" : type === "delivery" ? "دليفري" : `صالة${table ? ` · طاولة ${table}` : ""}`;
 
@@ -242,6 +277,8 @@ type ClosedShiftSummary = {
   /** Every method the shift took, biggest first. */
   methods: Array<{ method: string; total: number; orders_count: number }>;
   cashRefunded: number;
+  /** Cash expenses paid out of the drawer during the shift. */
+  cashExpenses: number;
   refundsTotal: number;
   splitCount: number;
   splitTotal: number;
@@ -266,7 +303,7 @@ type ShiftSummaryPayload = {
   discount: number;
   tax: number;
   methods: Array<{ method: string; orders_count: number; total: number }>;
-  drawer: { cash_in: number; outside: number; withdrawals: number; deposits: number; cash_refunded: number };
+  drawer: { cash_in: number; outside: number; withdrawals: number; deposits: number; cash_refunded: number; expenses?: number };
   refunds: { count: number; total: number };
   split_bills: { count: number; total: number };
   late_orders: { count: number; total: number };
@@ -363,7 +400,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
-  const [tablePaymentMethod, setTablePaymentMethod] = useState<PaymentMethod>("cash");
+  // Empty on purpose: a table's payment method is a decision the cashier makes
+  // per table. A pre-filled value is how a cash table once went in as "أخرى".
+  const [tablePaymentMethod, setTablePaymentMethod] = useState<PaymentMethod | "">("");
+  // Settling a table from the close screen is its own decision: it must not
+  // inherit whatever method the last single bill happened to use.
+  const [shiftTableMethod, setShiftTableMethod] = useState<PaymentMethod | "">("");
   const [orderType, setOrderType] = useState<OrderType>("dine_in");
   const [deliveryName, setDeliveryName] = useState("");
   const [deliveryPhone, setDeliveryPhone] = useState("");
@@ -375,6 +417,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [closingBalance, setClosingBalance] = useState("");
   const [closingNote, setClosingNote] = useState("");
   const [closedShiftSummary, setClosedShiftSummary] = useState<ClosedShiftSummary | null>(null);
+  // The table already has an open ticket: the till asks before it adds to it.
+  const [openTablePrompt, setOpenTablePrompt] = useState<OpenTableTicket | null>(null);
+  const appendToOpenTable = useRef(false);
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -723,6 +768,21 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     }
   }, [session, tenantId, branchId, tenant, reloadQueue, refreshData, markConflictResolved]);
 
+
+  // What the open shift has collected, added up by the database: the cash half
+  // and the half that never touches the drawer. The close screen shows both so a
+  // cashier can see where the money went before typing a count.
+  const { data: openShiftSummary } = useQuery<ShiftSummaryPayload | null>({
+    queryKey: ["pos-open-shift-summary", session?.id],
+    enabled: Boolean(session?.id),
+    refetchInterval: 15000,
+    refetchIntervalInBackground: true,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("shift_summary", { _session: session!.id });
+      if (error) return null;
+      return data as ShiftSummaryPayload;
+    },
+  });
 
   const { data: cashMovements = [] } = useQuery<CashMovementRow[]>({
     queryKey: ["pos-cash-movements", tenantId, branchId, session?.id],
@@ -1097,7 +1157,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         if (!deliveryAddress.trim()) throw new Error("اكتب عنوان التوصيل.");
       }
 
-      const { data: orderId, error } = await (supabase as any).rpc("create_draft_order", {
+      const createTicket = (append: boolean) => (supabase as any).rpc("create_draft_order", {
         _tenant: tenantId,
         _branch: branchId,
         _items: saleItems(cart),
@@ -1105,17 +1165,29 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _table_label: tableLabel.trim() || null,
         _discount: Number(discount) || 0,
         _notes: notes.trim() || null,
+        _append: append,
       });
+
+      const append = appendToOpenTable.current;
+      let { data: orderId, error } = await createTicket(append);
+
+      // The table already has an open ticket. The guest keeps one bill, so the
+      // cashier is asked whether to add to it instead of the till opening a second.
+      if (error && !append) {
+        const openTicket = parseOpenTableTicket(error);
+        if (openTicket) throw new OpenTableTicketError(openTicket);
+      }
       if (error) throw error;
+      appendToOpenTable.current = false;
 
       await saveDeliveryDetails(orderId as string);
 
       const { error: sendError } = await (supabase as any).rpc("send_order_to_barista", { _order: orderId });
-      if (sendError) throw new Error(`تم إنشاء الطلب، لكن تعذر إرساله للباريستا: ${sendError.message}`);
+      if (sendError) throw new Error(`تم حفظ الطلب، لكن تعذر إرسال الأصناف الجديدة للباريستا: ${sendError.message}`);
       return orderId as string;
     },
     onSuccess: async (id) => {
-      setMessage("تم إرسال الطلب للباريستا بنجاح.");
+      setMessage("تم إرسال الطلب للباريستا بنجاح. لو الطاولة كانت مفتوحة، الطلب اتضاف على نفس الفاتورة.");
       setCart([]);
       setDiscount("0");
       setOrderType("dine_in");
@@ -1128,7 +1200,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       setScreen("operations");
       await refreshData();
     },
-    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب."),
+    onError: (error) => {
+      if (error instanceof OpenTableTicketError) {
+        appendToOpenTable.current = false;
+        setOpenTablePrompt(error.ticket);
+        return;
+      }
+      appendToOpenTable.current = false;
+      setMessage(error instanceof Error ? error.message : "تعذر إنشاء الطلب.");
+    },
   });
 
   const updateOrderMutation = useMutation({
@@ -1236,6 +1316,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       withdrawals: summary.withdrawals,
       deposits: summary.deposits,
       cashRefunded: summary.cashRefunded,
+      cashExpenses: summary.cashExpenses,
       refundsTotal: summary.refundsTotal,
       unpaidCount: summary.unpaidCount,
       unpaidTotal: summary.unpaidTotal,
@@ -1267,9 +1348,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         : (deviceExpectedBalance ?? 0);
       const variance = Math.round((amount - expected) * 100) / 100;
       const reason = closingNote.trim();
-      if (variance !== 0 && reason.length < 3) {
+      if ((variance !== 0 || expected < 0) && reason.length < 3) {
         throw new Error(
-          `فرق الخزنة ${variance > 0 ? "زيادة" : "عجز"} ${Math.abs(variance).toFixed(2)} عن المتوقع (${expected.toFixed(2)}). اكتب سبب الفرق قبل إغلاق الوردية.`
+          expected < 0 && variance === 0
+            ? `الخزنة المتوقعة بالسالب (${expected.toFixed(2)}). اكتب سبب الفرق قبل إغلاق الوردية.`
+            : `فرق الخزنة ${variance > 0 ? "زيادة" : "عجز"} ${Math.abs(variance).toFixed(2)} عن المتوقع (${expected.toFixed(2)}). اكتب سبب الفرق قبل إغلاق الوردية.`
         );
       }
       const localShift = deviceShift ?? (session
@@ -1342,6 +1425,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             orders_count: Number(row.orders_count),
           })),
           cashRefunded: Number(summary.drawer.cash_refunded),
+          cashExpenses: Number(summary.drawer.expenses ?? 0),
           refundsTotal: Number(summary.refunds.total),
           splitCount: Number(summary.split_bills.count),
           splitTotal: Number(summary.split_bills.total),
@@ -1366,6 +1450,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           deposits,
           methods: methodTotals,
           cashRefunded: 0,
+          cashExpenses: 0,
           refundsTotal: 0,
           splitCount: 0,
           splitTotal: 0,
@@ -1628,7 +1713,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       setDeliveryPhone("");
       setDeliveryAddress("");
       setReceived("");
-      setMessage(`اتحفظت البيعة ${sale.localNumber} على الجهاز (${money(sale.total, tenant.currency)}). هتترفع لوحدها أول ما النت يرجع.`);
+      setMessage(`اتحفظت البيعة ${sale.localNumber} على الجهاز (${moneyText(sale.total, { currency: tenant.currency })}). هتترفع لوحدها أول ما النت يرجع.`);
       await reloadQueue();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ البيعة على الجهاز.");
@@ -1721,21 +1806,27 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   });
 
   const payTableMutation = useMutation({
-    mutationFn: async ({ tableLabel, orderIds }: { tableLabel: string; orderIds: string[] }) => {
-      const method = tablePaymentMethod;
+    mutationFn: async ({ tableLabel, orderIds, method, total }: {
+      tableLabel: string;
+      orderIds: string[];
+      method: PaymentMethod;
+      total: number;
+    }) => {
       const { data, error } = await (supabase as any).rpc("pay_table_orders", {
         _tenant: tenantId, _branch: branchId, _table_label: tableLabel,
         _order_ids: orderIds, _payment_method: method,
       });
       if (error) throw error;
-      return { count: Number(data ?? 0), orderIds, method };
+      return { count: Number(data ?? 0), orderIds, method, tableLabel, total };
     },
-    onSuccess: async ({ count, orderIds, method }) => {
-      setMessage("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
-      toast.success("تم تحصيل " + count + " طلبات الطاولة في معاملة واحدة.");
+    onSuccess: async ({ count, orderIds, method, tableLabel, total }) => {
+      const named = paymentLabel[method] ?? method;
+      const line = `اتحصّلت طاولة ${tableLabel}: ${count} طلبات بمبلغ ${moneyText(total, { currency: tenant.currency })} — ${named}.`;
+      setMessage(line);
+      toast.success(line);
       // Do not leave the previous method selected: the next table must be a
       // deliberate choice, not a carry-over.
-      setTablePaymentMethod("cash");
+      setTablePaymentMethod("");
       if (autoPrintReceipt) {
         // A table settles several orders in one payment, and paper has to match a
         // single-order collection: one receipt per order, staggered so the browser
@@ -1918,6 +2009,17 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       .sort((a, b) => b.total - a.total);
   }, [paidOrders]);
   const cashTotal = paidOrders.filter((o) => o.payment_method === "cash").reduce((sum, o) => sum + Number(o.total || 0), 0);
+  // The database's own split when it has answered; the list on screen only as a
+  // fallback, because a split bill's cash part cannot be read off one column.
+  const expectedDrawer = Number((session as any)?.expected_balance ?? (session as any)?.opening_balance ?? 0);
+  const shiftDrawer = openShiftSummary
+    ? drawerFigures(openShiftSummary)
+    : {
+      cashCollected: cashTotal,
+      outsideCollected: Math.max(0, Math.round((salesTotal - cashTotal) * 100) / 100),
+      expected: expectedDrawer,
+      negativeExpected: expectedDrawer < 0,
+    };
   const unpaidOrders = sessionOrders.filter((o) => !o.deleted_at && o.payment_status !== "paid" && o.online_order_status !== "cancelled" && (o.order_source !== "qr" || o.online_order_status === "sent"));
 
   // Why the shift cannot close yet, in the cashier's own words. The button used to be
@@ -1974,19 +2076,21 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   };
 
   const settleShiftTableMutation = useMutation({
-    mutationFn: async (table: OpenShiftTable) => {
+    mutationFn: async ({ table, method }: { table: OpenShiftTable; method: PaymentMethod }) => {
       for (const orderId of table.orderIds) {
         const { error } = await (supabase as any).rpc("settle_open_table", {
           _order: orderId,
-          _payment_method: paymentMethod,
+          _payment_method: method,
         });
         if (error) throw error;
       }
-      return table;
+      return { table, method };
     },
-    onMutate: (table) => { setBusyTableKey(table.key); setShiftTableMessage(null); },
-    onSuccess: async (table) => {
-      setShiftTableMessage(`اتحصّلت طاولة ${table.label} كاش على الوردية الحالية.`);
+    onMutate: ({ table }) => { setBusyTableKey(table.key); setShiftTableMessage(null); },
+    onSuccess: async ({ table, method }) => {
+      setShiftTableMessage(
+        `اتحصّلت طاولة ${table.label} (${PAYMENT_METHOD_LABELS[method] ?? method}) على الوردية الحالية.`,
+      );
       await refreshAfterShiftTableAction();
     },
     onError: (error) => setShiftTableMessage(error instanceof Error ? error.message : "تعذر تحصيل الطاولة."),
@@ -2361,11 +2465,24 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 الرصيد المتوقع يتحدث تلقائيًا من رصيد الفتح ومبيعات الكاش والإيداعات والسحوبات.
               </p>
               <p className="mt-2 text-lg font-black text-primary">
-                الخزنة المتوقعة: {money(session
-                  ? Number((session as any).expected_balance ?? (session as any).opening_balance)
-                  : (deviceExpectedBalance ?? 0), tenant.currency)}
+                الخزنة المتوقعة: {money(expectedForClose, tenant.currency)}
                 {shiftOnDevice && <span className="ms-2 text-xs font-bold text-amber-700 dark:text-amber-300">(حساب على الجهاز)</span>}
               </p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs font-semibold text-muted-foreground">محصّل كاش (داخل الدرج)</p>
+                  <b className="text-base">{money(shiftDrawer.cashCollected, tenant.currency)}</b>
+                </div>
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs font-semibold text-muted-foreground">محصّل خارج الدرج (بطاقة / محفظة / إنستا باي / أخرى)</p>
+                  <b className="text-base">{money(shiftDrawer.outsideCollected, tenant.currency)}</b>
+                </div>
+              </div>
+              {shiftDrawer.negativeExpected && (
+                <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm font-bold text-red-800 dark:bg-red-950 dark:text-red-200">
+                  الخزنة المتوقعة بالسالب ({money(shiftDrawer.expected, tenant.currency)}): السحوبات أو المصروفات النقدية أكبر من الكاش اللي اتسجل في الدرج، فمفيش عد هيساويها. راجع حركة الخزنة الأول، وأي فرق لازم يتكتب سببه.
+                </p>
+              )}
             </div>
             <span className={`rounded-lg px-3 py-2 text-xs font-bold ${shiftOnDevice ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
               {shiftOnDevice ? "على الجهاز — مستنية الرفع" : "مفتوحة"}
@@ -2396,7 +2513,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </p>
               );
             })()}
-            {closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && Math.round((Number(closingBalance) - expectedForClose) * 100) / 100 !== 0 && (
+            {(shiftDrawer.negativeExpected || (closingBalance.trim() !== "" && Number.isFinite(Number(closingBalance)) && Math.round((Number(closingBalance) - expectedForClose) * 100) / 100 !== 0)) && (
               <label className="min-w-56 flex-1 text-sm font-semibold">سبب الفرق (إلزامي)
                 <input value={closingNote} onChange={(e) => setClosingNote(e.target.value)} maxLength={200} placeholder="مثال: فكة ناقصة أو سحب غير مسجل" className="mt-1 h-11 w-full rounded-lg border bg-background px-3" />
               </label>
@@ -2417,7 +2534,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 currency={shiftCurrency}
                 busyKey={busyTableKey}
                 message={shiftTableMessage}
-                onSettle={(table) => settleShiftTableMutation.mutate(table)}
+                method={shiftTableMethod}
+                onMethodChange={setShiftTableMethod}
+                onSettle={(table) => settleShiftTableMutation.mutate({ table, method: shiftTableMethod })}
                 onVoid={(table, reason) => voidShiftTableMutation.mutate({ table, reason })}
                 onCarry={(table) => carryShiftTableMutation.mutate(table)}
               />
@@ -2512,6 +2631,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               {closedShiftSummary.cashRefunded > 0 && (
                 <div className="flex justify-between"><span>مرتجع نقدي</span><b className="text-foreground">{money(closedShiftSummary.cashRefunded, shiftCurrency)}</b></div>
               )}
+              {closedShiftSummary.cashExpenses > 0 && (
+                <div className="flex justify-between"><span>مصروفات من الدرج</span><b className="text-foreground">{money(closedShiftSummary.cashExpenses, shiftCurrency)}</b></div>
+              )}
               {closedShiftSummary.splitCount > 0 && (
                 <div className="flex justify-between"><span>فواتير مقسومة</span><b className="text-foreground">{closedShiftSummary.splitCount} · {money(closedShiftSummary.splitTotal, shiftCurrency)}</b></div>
               )}
@@ -2528,6 +2650,37 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <div className="flex justify-between"><span>السحوبات النقدية</span><b>{money(closedShiftSummary.withdrawals, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>الإضافات النقدية</span><b>{money(closedShiftSummary.deposits, shiftCurrency)}</b></div>
             <div className="flex justify-between"><span>الضريبة المحصلة</span><b>{money(closedShiftSummary.tax, shiftCurrency)}</b></div>
+          </div>
+        </section>
+      )}
+
+      {openTablePrompt && (
+        <section role="alertdialog" aria-label="الطاولة عليها فاتورة مفتوحة" className="mb-4 rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 dark:bg-amber-950/40">
+          <h3 className="text-lg font-black text-amber-900 dark:text-amber-200">الطاولة {openTablePrompt.tableLabel ?? tableLabel} عليها فاتورة مفتوحة</h3>
+          <p className="mt-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
+            فاتورة رقم {openTablePrompt.orderNumber ?? "-"}
+            {openTablePrompt.total != null ? ` بمبلغ ${moneyText(openTablePrompt.total, { currency: tenant.currency })}` : ""}
+            {" — مينفعش تتفتح لها فاتورة تانية بنفس الرقم، والأصناف الجديدة هتتضاف على نفس الفاتورة."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                appendToOpenTable.current = true;
+                setOpenTablePrompt(null);
+                createOrderMutation.mutate();
+              }}
+              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
+            >
+              ضيف على نفس الفاتورة
+            </button>
+            <button
+              type="button"
+              onClick={() => { setOpenTablePrompt(null); setMessage("الطاولة عليها فاتورة مفتوحة. اقفلها الأول أو اضغط «ضيف على نفس الفاتورة»."); }}
+              className="rounded-lg border px-4 py-2 text-sm font-bold"
+            >
+              رجوع
+            </button>
           </div>
         </section>
       )}
@@ -2686,14 +2839,29 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     </button>
                     {canCollect && <>
                       <label className="min-w-36 flex-1 text-xs font-semibold">طريقة الدفع
-                        <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
-                          {Object.entries(paymentLabel).filter(([key]) => ["cash", "card", "wallet", "other"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                        <select value={tablePaymentMethod} onChange={(event) => setTablePaymentMethod(event.target.value as PaymentMethod | "")} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
+                          <option value="">اختار الطريقة</option>
+                          {SELECTABLE_PAYMENT_METHODS.map((key) => <option key={key} value={key}>{paymentLabel[key] ?? key}</option>)}
                         </select>
                       </label>
-                      <button type="button" disabled={payTableMutation.isPending || groupOrders.length !== group.orders.length}
-                        onClick={() => payTableMutation.mutate({ tableLabel: group.tableLabel, orderIds: group.orders.map((order) => order.id) })}
+                      <button type="button" disabled={payTableMutation.isPending || groupOrders.length !== group.orders.length || !tablePaymentMethod}
+                        onClick={() => {
+                          if (!tablePaymentMethod) return;
+                          payTableMutation.mutate({
+                            tableLabel: group.tableLabel,
+                            orderIds: group.orders.map((order) => order.id),
+                            method: tablePaymentMethod,
+                            total: group.total,
+                          });
+                        }}
                         className="min-h-10 flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
-                        {payTableMutation.isPending ? "جارٍ تحصيل الطاولة..." : groupOrders.length !== group.orders.length ? "جارٍ تحديث فواتير الطاولة..." : "تحصيل الفاتورة المجمعة"}
+                        {payTableMutation.isPending
+                          ? "جارٍ تحصيل الطاولة..."
+                          : groupOrders.length !== group.orders.length
+                            ? "جارٍ تحديث فواتير الطاولة..."
+                            : tablePaymentMethod
+                              ? `تحصيل الفاتورة المجمعة — ${paymentLabel[tablePaymentMethod] ?? tablePaymentMethod}`
+                              : "اختار طريقة الدفع الأول"}
                       </button>
                     </>}
                     {canPrintCustomerBill && <button type="button" title="فاتورة مؤقتة للطاولة" aria-label="فاتورة مؤقتة للطاولة" onClick={() => printTableCustomerBill(group.tableLabel, groupOrders)} className="inline-flex size-10 items-center justify-center rounded-lg border"><Receipt className="size-5" /></button>}

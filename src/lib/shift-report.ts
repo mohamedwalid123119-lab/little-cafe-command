@@ -31,6 +31,8 @@ export type ShiftSummaryPayload = {
     withdrawals: number;
     deposits: number;
     cash_refunded: number;
+    /** Cash expenses paid out of this shift's drawer. */
+    expenses?: number;
   };
   refunds: { count: number; total: number };
   split_bills: { count: number; total: number };
@@ -61,6 +63,33 @@ export function shiftVariance(summary: ShiftSummaryPayload): number | null {
   const expected = summary.session.expected_balance;
   if (counted == null || expected == null) return null;
   return Math.round((Number(counted) - Number(expected)) * 100) / 100;
+}
+
+/**
+ * What a shift collected, split by where the money went, next to the drawer the
+ * database expects.
+ *
+ * Only the cash half can ever be counted in the drawer, so the close screen has
+ * to show both halves together: a cashier who collected 500 on a card and sees
+ * an empty drawer needs to read that the 500 is outside the drawer, not missing.
+ * A negative expectation means money left the drawer that the till never took in
+ * (a withdrawal or a cash expense), and no count can match it.
+ */
+export type DrawerFigures = {
+  cashCollected: number;
+  outsideCollected: number;
+  expected: number;
+  negativeExpected: boolean;
+};
+
+export function drawerFigures(summary: ShiftSummaryPayload): DrawerFigures {
+  const expected = Number(summary?.session?.expected_balance ?? 0);
+  return {
+    cashCollected: Number(summary?.drawer?.cash_in ?? 0),
+    outsideCollected: Number(summary?.drawer?.outside ?? 0),
+    expected,
+    negativeExpected: expected < 0,
+  };
 }
 
 /**
@@ -115,6 +144,7 @@ export function buildShiftReportInput(
     withdrawals: Number(summary.drawer?.withdrawals ?? 0),
     deposits: Number(summary.drawer?.deposits ?? 0),
     cashRefunded: Number(summary.drawer?.cash_refunded ?? 0),
+    cashExpenses: Number(summary.drawer?.expenses ?? 0),
     refundsTotal: Number(summary.refunds?.total ?? 0),
     unpaidCount: Number(summary.unpaid?.count ?? 0),
     unpaidTotal: Number(summary.unpaid?.total ?? 0),

@@ -695,6 +695,8 @@ export type ShiftReportInput = {
   withdrawals: number;
   deposits: number;
   cashRefunded?: number;
+  /** Cash expenses paid out of the drawer during the shift. */
+  cashExpenses?: number;
   refundsTotal?: number;
   unpaidCount: number;
   unpaidTotal: number;
@@ -755,6 +757,9 @@ export function buildShiftReportHtml(input: ShiftReportInput): string {
     [tr("سحوبات نقدية", "Cash withdrawals"), amount(input.withdrawals)],
     [tr("إضافات نقدية", "Cash deposits"), amount(input.deposits)],
     [tr("مرتجع نقدي", "Cash refunded"), amount(input.cashRefunded ?? 0)],
+    ...(Number(input.cashExpenses ?? 0) !== 0
+      ? ([[tr("مصروفات من الدرج", "Paid from the drawer"), amount(input.cashExpenses)]] as Array<[string, string]>)
+      : []),
     [tr("المتوقع في الدرج", "Expected in the drawer"), amount(input.expected)],
   ];
   if (input.counted != null) drawerRows.push([tr("المعدود فعليًا", "Counted"), amount(input.counted)]);

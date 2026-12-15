@@ -44,11 +44,14 @@ export async function ensurePrintSession(): Promise<boolean> {
 export async function recordOrderPrint(
   orderId: string,
   kind: CafePrintRecordKind,
+  round?: number | null,
 ): Promise<number | null> {
+  // One guest bill now carries several rounds, so the claim is per round: the
+  // second round on the same ticket must print once, like the first did.
   const call = () =>
     (supabase as unknown as {
       rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-    }).rpc("record_order_print", { _order: orderId, _print_kind: kind });
+    }).rpc("record_order_print", { _order: orderId, _print_kind: kind, _round: round ?? null });
 
   try {
     await ensurePrintSession();
