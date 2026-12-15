@@ -1,4 +1,10 @@
-import type { CafePrintSettings, ShiftReportInput } from "@/lib/printing";
+import type {
+  CafePrintSettings,
+  ShiftBillDetail,
+  ShiftBillsReportInput,
+  ShiftItemsReportInput,
+  ShiftReportInput,
+} from "@/lib/printing";
 
 /**
  * What public.shift_summary returns: a shift's own figures, added up by the
@@ -38,6 +44,14 @@ export type ShiftSummaryPayload = {
   split_bills: { count: number; total: number };
   late_orders: { count: number; total: number };
   unpaid: { count: number; total: number };
+  /**
+   * Every item sold in the shift, added up by the database from the same bills
+   * the close sheet counts as paid. Absent on an answer from before the item
+   * sheet existed, so the sheet says so instead of printing nothing.
+   */
+  items?: Array<{ category?: string | null; name: string; quantity: number; unit_price: number; total: number }>;
+  /** Who rang up the shift's bills, with the count and value each sold. */
+  staff?: Array<{ user_id?: string | null; name: string; orders_count?: number; items_count: number; sales?: number }>;
 };
 
 /** The cafe's own identity for the sheet: the same values the till prints with. */
@@ -156,4 +170,99 @@ export function buildShiftReportInput(
   };
 
   return { ok: true, input };
+}
+
+/**
+ * A saved shift turned into the second sheet of the close: what was sold, and
+ * who sold it.
+ *
+ * It reads the same shift_summary answer the close sheet reads, so the two
+ * sheets always agree, and it works for a shift that closed days ago on a
+ * device that never saw it. A shift with no item lines is not a reason to
+ * refuse the paper: the sheet prints that nothing was sold, because that is
+ * what the shift says.
+ */
+export function buildShiftItemsReportInput(
+  summary: ShiftSummaryPayload,
+  context: ShiftReportContext,
+): { ok: true; input: ShiftItemsReportInput } | { ok: false; missing: string[] } {
+  const session = summary?.session;
+  if (!session) return { ok: false, missing: ["الوردية نفسها (shift_summary ما رجعش بيانات)"] };
+  const missing: string[] = [];
+  if (session.closed_at == null) missing.push("وقت الإغلاق (closed_at) — الوردية لسه مفتوحة");
+  if (missing.length) return { ok: false, missing };
+
+  return {
+    ok: true,
+    input: {
+      cafeName: context.cafeName,
+      ...(context.branchName ? { branchName: context.branchName } : {}),
+      currency: context.currency,
+      ...(context.language ? { language: context.language } : {}),
+      ...(context.settings ? { settings: context.settings } : {}),
+      openedAt: session.opened_at ?? (session.closed_at as string),
+      closedAt: session.closed_at as string,
+      items: (summary.items ?? []).map((row) => ({
+        category: row.category ?? null,
+        name: String(row.name ?? ""),
+        quantity: Number(row.quantity ?? 0),
+        unit_price: Number(row.unit_price ?? 0),
+        total: Number(row.total ?? 0),
+      })),
+      staff: (summary.staff ?? []).map((row) => ({
+        name: String(row.name ?? ""),
+        orders_count: Number(row.orders_count ?? 0),
+        items_count: Number(row.items_count ?? 0),
+        sales: Number(row.sales ?? 0),
+      })),
+      collectedSales: Number(summary.sales ?? 0),
+      ...(context.printedAt ? { printedAt: context.printedAt } : {}),
+    },
+  };
+}
+
+/** What public.shift_bills returns: every bill of a shift with its lines. */
+export type ShiftBillsPayload = {
+  session: { id: string; branch_id: string; status: string; opened_at: string; closed_at: string | null };
+  bills: ShiftBillDetail[];
+};
+
+/**
+ * A saved shift turned into the bill-by-bill sheet. This is the report the owner
+ * asks for, not one the close prints, so it is built on demand from the shift's
+ * own bills and reads the same way on paper and in a tab.
+ */
+export function buildShiftBillsReportInput(
+  payload: ShiftBillsPayload,
+  context: ShiftReportContext,
+): { ok: true; input: ShiftBillsReportInput } | { ok: false; missing: string[] } {
+  const session = payload?.session;
+  if (!session) return { ok: false, missing: ["الوردية نفسها (shift_bills ما رجعش بيانات)"] };
+  const missing: string[] = [];
+  if (session.closed_at == null) missing.push("وقت الإغلاق (closed_at) — الوردية لسه مفتوحة");
+  if (missing.length) return { ok: false, missing };
+
+  return {
+    ok: true,
+    input: {
+      cafeName: context.cafeName,
+      ...(context.branchName ? { branchName: context.branchName } : {}),
+      currency: context.currency,
+      ...(context.language ? { language: context.language } : {}),
+      ...(context.settings ? { settings: context.settings } : {}),
+      openedAt: session.opened_at,
+      closedAt: session.closed_at as string,
+      bills: (payload.bills ?? []).map((bill) => ({
+        ...bill,
+        items: (bill.items ?? []).map((line) => ({
+          name: String(line.name ?? ""),
+          quantity: Number(line.quantity ?? 0),
+          unit_price: Number(line.unit_price ?? 0),
+          line_total: Number(line.line_total ?? 0),
+          notes: line.notes ?? null,
+        })),
+      })),
+      ...(context.printedAt ? { printedAt: context.printedAt } : {}),
+    },
+  };
 }

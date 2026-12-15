@@ -11,8 +11,14 @@ import { Money } from "@/components/money";
 import { ORDER_TYPE_LABELS, PAYMENT_LABELS, presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
 import { csvDownload, localDateTime, money2 } from "@/lib/csv";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
-import { buildShiftReportHtml, printCafeHtml } from "@/lib/printing";
-import { buildShiftReportInput, type ShiftSummaryPayload } from "@/lib/shift-report";
+import { buildShiftBillsHtml, buildShiftItemsReportHtml, buildShiftReportHtml, printCafeHtml } from "@/lib/printing";
+import {
+  buildShiftBillsReportInput,
+  buildShiftItemsReportInput,
+  buildShiftReportInput,
+  type ShiftBillsPayload,
+  type ShiftSummaryPayload,
+} from "@/lib/shift-report";
 import { resolveTicketSettings, useTicketSettingsRows } from "@/lib/ticket-settings";
 
 export const Route = createFileRoute("/_authenticated/app/reports")({
@@ -303,40 +309,90 @@ function Reports({
 
   const branchNameById = new Map(branches.map((row) => [row.id, row.name]));
 
+  /** The cafe's own identity on every shift sheet: the same values the till prints with. */
+  function shiftSheetContext(shift: ShiftRow) {
+    const branchName = shift.branch_id ? branchNameById.get(shift.branch_id) : undefined;
+    return {
+      cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
+      ...(branchName ? { branchName } : {}),
+      currency,
+      language,
+      settings: resolveTicketSettings(ticketSettingsRows, shift.branch_id),
+    };
+  }
+
+  function refuseOpenShift() {
+    setShiftPrintError("الوردية دي لسه مفتوحة. تقريرها بيتطبع من الكاشير لحظة الإغلاق.");
+  }
+
   /**
    * Reprint a shift that has already closed. The sheet is rebuilt from
    * shift_summary, the same call the till reads at close, so it works days later
    * on a device that never held that shift in memory.
+   *
+   * `kind` picks the sheet: the close report, or the item sales that the till
+   * prints as the second paper at close.
    */
-  async function printSavedShiftReport(shift: ShiftRow) {
+  async function printSavedShiftReport(shift: ShiftRow, kind: "shift" | "items" = "shift") {
     if (shift.status !== "closed") {
-      setShiftPrintError("الوردية دي لسه مفتوحة. تقريرها بيتطبع من الكاشير لحظة الإغلاق.");
+      refuseOpenShift();
       return;
     }
-    setPrintingShift(shift.id);
+    setPrintingShift(`${shift.id}:${kind}`);
     setShiftPrintError("");
     try {
       const { data: summary, error } = await (supabase as any).rpc("shift_summary", {
         _session: shift.id,
       });
       if (error) throw new Error(`تعذر قراءة أرقام الوردية من قاعدة البيانات: ${error.message}`);
-      const branchName = shift.branch_id ? branchNameById.get(shift.branch_id) : undefined;
-      const built = buildShiftReportInput(summary as ShiftSummaryPayload, {
-        cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
-        ...(branchName ? { branchName } : {}),
-        currency,
-        language,
-        settings: resolveTicketSettings(ticketSettingsRows, shift.branch_id),
-      });
-      if (!built.ok) {
-        throw new Error(
-          `الوردية المحفوظة ناقصة ${built.missing.join("، ")}، فمفيش طباعة بأرقام ناقصة.`,
-        );
+      const context = shiftSheetContext(shift);
+      let html: string;
+      if (kind === "items") {
+        const built = buildShiftItemsReportInput(summary as ShiftSummaryPayload, context);
+        if (!built.ok) {
+          throw new Error(`الوردية المحفوظة ناقصة ${built.missing.join("، ")}، فمفيش طباعة بأرقام ناقصة.`);
+        }
+        html = buildShiftItemsReportHtml(built.input);
+      } else {
+        const built = buildShiftReportInput(summary as ShiftSummaryPayload, context);
+        if (!built.ok) {
+          throw new Error(`الوردية المحفوظة ناقصة ${built.missing.join("، ")}، فمفيش طباعة بأرقام ناقصة.`);
+        }
+        html = buildShiftReportHtml(built.input);
       }
-      const frame = printCafeHtml(buildShiftReportHtml(built.input));
+      const frame = printCafeHtml(html);
       if (!frame) throw new Error("المتصفح رفض يفتح نافذة الطباعة. جرّب تاني.");
     } catch (error) {
       setShiftPrintError(error instanceof Error ? error.message : "تعذر طباعة تقرير الوردية.");
+    } finally {
+      setPrintingShift(null);
+    }
+  }
+
+  /**
+   * Every bill of a closed shift, itemized. This one is a page rather than a
+   * straight print: a busy shift runs metres of paper, so it opens in its own
+   * tab to be read, printed on 80mm or saved, and the page carries its own print
+   * button.
+   */
+  async function openSavedShiftBills(shift: ShiftRow) {
+    if (shift.status !== "closed") {
+      refuseOpenShift();
+      return;
+    }
+    setPrintingShift(`${shift.id}:bills`);
+    setShiftPrintError("");
+    try {
+      const { data, error } = await (supabase as any).rpc("shift_bills", { _session: shift.id });
+      if (error) throw new Error(`تعذر قراءة فواتير الوردية من قاعدة البيانات: ${error.message}`);
+      const built = buildShiftBillsReportInput(data as ShiftBillsPayload, shiftSheetContext(shift));
+      if (!built.ok) {
+        throw new Error(`الوردية المحفوظة ناقصة ${built.missing.join("، ")}، فمفيش فواتير بأرقام ناقصة.`);
+      }
+      const page = window.open(URL.createObjectURL(new Blob([buildShiftBillsHtml(built.input)], { type: "text/html;charset=utf-8" })), "_blank");
+      if (!page) throw new Error("المتصفح منع فتح صفحة الفواتير. اسمح بالنوافذ المنبثقة وجرّب تاني.");
+    } catch (error) {
+      setShiftPrintError(error instanceof Error ? error.message : "تعذر فتح فواتير الوردية.");
     } finally {
       setPrintingShift(null);
     }
@@ -850,19 +906,39 @@ function Reports({
                             {difference === null ? "—" : money(difference)}
                           </td>
                           <td className="p-3">
-                            <button
-                              type="button"
-                              onClick={() => void printSavedShiftReport(shift)}
-                              disabled={shift.status !== "closed" || printingShift === shift.id}
-                              title={
-                                shift.status !== "closed"
-                                  ? "الوردية لسه مفتوحة، تقريرها بيتطبع من الكاشير عند الإغلاق"
-                                  : "اطبع نفس تقرير الإغلاق من جديد"
-                              }
-                              className="rounded-lg border bg-card px-3 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {printingShift === shift.id ? "بيطبع…" : "طباعة"}
-                            </button>
+                            <div className="flex flex-wrap gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void printSavedShiftReport(shift, "shift")}
+                                disabled={shift.status !== "closed" || printingShift !== null}
+                                title={
+                                  shift.status !== "closed"
+                                    ? "الوردية لسه مفتوحة، تقريرها بيتطبع من الكاشير عند الإغلاق"
+                                    : "اطبع نفس تقرير الإغلاق من جديد"
+                                }
+                                className="rounded-lg border bg-card px-2 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {printingShift === `${shift.id}:shift` ? "بيطبع…" : "تقرير الوردية"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void printSavedShiftReport(shift, "items")}
+                                disabled={shift.status !== "closed" || printingShift !== null}
+                                title="مبيعات الأصناف في الوردية: العدد والقيمة لكل صنف، وكل موظف باع كام"
+                                className="rounded-lg border bg-card px-2 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {printingShift === `${shift.id}:items` ? "بيطبع…" : "مبيعات الأصناف"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void openSavedShiftBills(shift)}
+                                disabled={shift.status !== "closed" || printingShift !== null}
+                                title="كل فواتير الوردية بالتفصيل، صفحة تتقرأ أو تتطبع أو تتحفظ"
+                                className="rounded-lg border bg-card px-2 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {printingShift === `${shift.id}:bills` ? "بيفتح…" : "الفواتير"}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );

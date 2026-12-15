@@ -21,10 +21,11 @@ import { PosAlerts } from "@/components/pos-alerts";
 import { PushToggle } from "@/components/push-toggle";
 import { Money, moneyText } from "@/components/money";
 import {
-  buildCafePrintHtml, buildShiftReportHtml, buildTableCustomerBillHtml, printCafeHtml,
-  type CafePrintOrder, type ShiftReportInput,
+  buildCafePrintHtml, buildShiftClosePackHtml, buildShiftItemsReportHtml,
+  buildTableCustomerBillHtml, printCafeHtml,
+  type CafePrintOrder, type ShiftItemsReportInput, type ShiftReportInput,
 } from "@/lib/printing";
-import { drawerFigures } from "@/lib/shift-report";
+import { buildShiftItemsReportInput, drawerFigures } from "@/lib/shift-report";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
 import { canAdjustStock, type TenantRole } from "@/lib/permissions";
@@ -299,6 +300,9 @@ type ClosedShiftSummary = {
   splitTotal: number;
   lateCount: number;
   lateTotal: number;
+  /** Every item sold in the shift, and who sold it, for the second sheet at close. */
+  items: NonNullable<ShiftSummaryPayload["items"]>;
+  staff: NonNullable<ShiftSummaryPayload["staff"]>;
 };
 
 /** What public.shift_summary returns: the shift's own figures, added up by the database. */
@@ -323,6 +327,8 @@ type ShiftSummaryPayload = {
   split_bills: { count: number; total: number };
   late_orders: { count: number; total: number };
   unpaid: { count: number; total: number };
+  items?: Array<{ category?: string | null; name: string; quantity: number; unit_price: number; total: number }>;
+  staff?: Array<{ user_id?: string | null; name: string; orders_count?: number; items_count: number; sales?: number }>;
 };
 
 function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: { tenantId: string; preferredBranch: string | null; canCollect: boolean; canOpenShift: boolean; role: TenantRole }) {
@@ -1406,14 +1412,22 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     return data as ShiftSummaryPayload;
   }
 
-  function printShiftReport(summary: ClosedShiftSummary) {
+  /**
+   * The two sheets a shift close hands the printer: the money, then what was
+   * sold and who sold it. Both are built from the shift's own closed figures, so
+   * the item sheet's total is the same money the close sheet collected.
+   */
+  function shiftCloseSheets(summary: ClosedShiftSummary) {
     const branchName = branches.find((branch) => branch.id === branchId)?.name;
-    const html = buildShiftReportHtml({
+    const identity = {
       cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
       ...(branchName ? { branchName } : {}),
       currency: shiftCurrency,
       language,
       settings: ticketSettings,
+    };
+    const shiftInput: ShiftReportInput = {
+      ...identity,
       openedAt: summary.openedAt ?? summary.closedAt,
       closedAt: summary.closedAt,
       ordersCount: summary.paidCount,
@@ -1436,11 +1450,33 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       splitTotal: summary.splitTotal,
       lateCount: summary.lateCount,
       lateTotal: summary.lateTotal,
-    });
+    };
+    const itemsInput: ShiftItemsReportInput = {
+      ...identity,
+      openedAt: summary.openedAt ?? summary.closedAt,
+      closedAt: summary.closedAt,
+      items: summary.items ?? [],
+      staff: summary.staff ?? [],
+      collectedSales: summary.sales,
+    };
+    return { shiftInput, itemsInput };
+  }
+
+  function printShiftReport(summary: ClosedShiftSummary) {
+    const { shiftInput, itemsInput } = shiftCloseSheets(summary);
+    // One print job with a page break between the sheets: the browser refuses a
+    // second print() on the same tab, and the item sheet must not be lost.
     // No order id: a shift report is not a bill, so it is not added to the
     // unprinted-invoice list, which only tracks paid orders.
-    const frame = printCafeHtml(html);
+    const frame = printCafeHtml(buildShiftClosePackHtml(shiftInput, itemsInput));
     if (!frame) toast.error("الوردية اتقفلت، لكن الطباعة اتقفلت. اطبع التقرير من الزرار تحت.");
+  }
+
+  /** The item sheet on its own, for a cashier who only needs the second paper. */
+  function printShiftItemsReport(summary: ClosedShiftSummary) {
+    const { itemsInput } = shiftCloseSheets(summary);
+    const frame = printCafeHtml(buildShiftItemsReportHtml(itemsInput));
+    if (!frame) toast.error("مقدرناش نفتح الطباعة. جرّب تاني.");
   }
 
   /**
@@ -1543,6 +1579,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           splitTotal: Number(summary.split_bills.total),
           lateCount: Number(summary.late_orders.count),
           lateTotal: Number(summary.late_orders.total),
+          items: summary.items ?? [],
+          staff: summary.staff ?? [],
         }
         : {
           closedAt: new Date().toISOString(),
@@ -1568,6 +1606,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           splitTotal: 0,
           lateCount: 0,
           lateTotal: 0,
+          // No shift_summary answer came back, so there are no item lines to
+          // print: the item sheet prints from the reports page once the shift
+          // is on the server, and the close sheet still goes out now.
+          items: [],
+          staff: [],
         };
       setClosedShiftSummary(built);
       // Paper at the moment the shift closes, so a busy close never leaves the
@@ -2807,6 +2850,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <h3 className="text-lg font-black">ملخص الوردية التي أغلقتها</h3>
             <div className="flex gap-2">
               <button type="button" onClick={() => printShiftReport(closedShiftSummary)} className="rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground">اطبع تقرير الوردية</button>
+              <button type="button" onClick={() => printShiftItemsReport(closedShiftSummary)} className="rounded-lg border px-3 py-2 text-sm font-bold">اطبع مبيعات الأصناف</button>
               <button type="button" onClick={() => setClosedShiftSummary(null)} className="rounded-lg border px-3 py-2 text-sm font-bold">إخفاء</button>
             </div>
           </div>

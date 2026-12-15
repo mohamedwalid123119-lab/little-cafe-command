@@ -707,6 +707,121 @@ export type ShiftReportInput = {
   printedAt?: string;
 };
 
+/** The 80mm sheet styles every shift report prints with, the same roll as the tickets. */
+function shiftSheetCss(px: (base: number) => string): string {
+  return `
+  @page { size: 80mm auto; margin: 4mm; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Tajawal", "Cairo", "Segoe UI", Tahoma, sans-serif;
+    color: #111;
+    background: #fff;
+    width: 72mm;
+    font-size: ${px(12)};
+  }
+  .head { text-align: center; border-bottom: 1px dashed #111; padding-bottom: 6px; }
+  .head h1 { margin: 0; font-size: ${px(18)}; letter-spacing: .5px; }
+  .head p { margin: 2px 0 0; font-size: ${px(10)}; color: #333; }
+  .title { text-align: center; margin: 8px 0 4px; font-size: ${px(14)}; font-weight: 800; }
+  .window { text-align: center; font-size: ${px(10)}; color: #333; margin-bottom: 6px; }
+  .big { text-align: center; border: 1px solid #111; border-radius: 6px; padding: 6px; margin: 6px 0; }
+  .big span { display: block; font-size: ${px(10)}; color: #444; }
+  .big b { font-size: ${px(20)}; }
+  .grid { display: flex; gap: 6px; margin: 4px 0 8px; }
+  .grid div { flex: 1; border: 1px solid #ccc; border-radius: 6px; padding: 4px; text-align: center; }
+  .grid span { display: block; font-size: ${px(9)}; color: #555; }
+  .grid b { font-size: ${px(12)}; }
+  h2 { font-size: ${px(11)}; margin: 8px 0 2px; padding-bottom: 2px; border-bottom: 1px solid #111; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 3px 0; font-size: ${px(11)}; border-bottom: 1px dotted #ccc; }
+  td small { color: #666; font-size: ${px(9)}; }
+  td.amount { text-align: left; font-weight: 700; white-space: nowrap; }
+  html[dir="rtl"] td.amount { text-align: left; }
+  tr:last-child td { border-bottom: 0; }
+  .muted { color: #777; text-align: center; }
+  ul { margin: 2px 0 0; padding-inline-start: 14px; }
+  li { font-size: ${px(10)}; margin: 2px 0; }
+  .foot { margin-top: 8px; border-top: 1px dashed #111; padding-top: 4px; text-align: center; font-size: ${px(9)}; color: #444; }
+  .variance { font-weight: 800; }
+`;
+}
+
+/** The extra rules the item-sales sheet needs, kept apart so the close sheet never changes. */
+function shiftItemsExtraCss(px: (base: number) => string): string {
+  return `
+  table.items-table td small.line { display: block; color: #555; }
+  table.totals td { font-weight: 800; border-top: 1px solid #111; border-bottom: 0; }
+  table.totals td.muted { font-weight: 400; }
+  .shift-foot-line { font-size: ${px(9)}; color: #444; }
+`;
+}
+
+/** The extra rules the bill-by-bill sheet needs. */
+function shiftBillsExtraCss(px: (base: number) => string): string {
+  return `
+  .bill { border-bottom: 1px dashed #111; padding: 5px 0; break-inside: avoid; page-break-inside: avoid; }
+  .bill-head { display: flex; justify-content: space-between; gap: 6px; font-size: ${px(12)}; font-weight: 800; }
+  .bill-meta { font-size: ${px(9)}; color: #555; margin: 1px 0 3px; }
+  .bill-total { display: flex; justify-content: space-between; gap: 6px; font-size: ${px(11)}; font-weight: 800; margin-top: 3px; }
+  .bill-total span { font-weight: 400; color: #333; }
+  .bill-note { font-size: ${px(9)}; color: #555; }
+  .sheet-actions { text-align: center; margin: 0 0 10px; }
+  .sheet-actions button { font: inherit; font-weight: 800; padding: 8px 16px; border-radius: 8px; border: 1px solid #111; background: #111; color: #fff; cursor: pointer; }
+  @media print { .sheet-actions { display: none; } }
+  @media screen {
+    body { width: auto; max-width: 720px; margin: 0 auto; padding: 18px; }
+    .bill { padding: 8px 0; }
+  }
+`;
+}
+
+/** One sheet, on the roll or in a tab, from the same head, styles and footer. */
+function shiftSheetDocument(params: { isArabic: boolean; title: string; css: string; body: string }): string {
+  return `<!doctype html>
+<html lang="${params.isArabic ? "ar" : "en"}" dir="${params.isArabic ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8" />
+<title>${params.title}</title>
+<style>${params.css}</style>
+</head>
+<body>${params.body}</body>
+</html>`;
+}
+
+function shiftSheetScale(input: { settings?: CafePrintSettings | null }): (base: number) => string {
+  const scale = input.settings?.font_size === "small" ? 0.92 : input.settings?.font_size === "large" ? 1.15 : 1;
+  return (base: number) => `${Math.round(base * scale * 10) / 10}px`;
+}
+
+/** The cafe's own identity for the sheet: the same values the tickets print with. */
+function shiftSheetIdentity(input: { cafeName: string; branchName?: string; settings?: CafePrintSettings | null }): {
+  headerName: string;
+  headerLines: string[];
+} {
+  const headerName = (input.settings?.header_name ?? "").trim() || input.cafeName;
+  const headerLines = [input.branchName, input.settings?.header_branch, input.settings?.header_phone, input.settings?.header_address]
+    .map((value) => (value ?? "").trim())
+    .filter(Boolean)
+    .filter((value, index, all) => all.indexOf(value) === index);
+  return { headerName, headerLines };
+}
+
+function shiftSheetStamp(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const pad2 = (value: number) => String(value).padStart(2, "0");
+  return `${pad2(at.getDate())}/${pad2(at.getMonth() + 1)}/${at.getFullYear()} ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+}
+
+/** A count on paper: 12 rather than 12.000, and 1.5 when a line was half a portion. */
+function printQuantity(value: number): string {
+  const count = Number(value ?? 0);
+  if (!Number.isFinite(count)) return "0";
+  return Number.isInteger(count) ? String(count) : String(Number(count.toFixed(3)));
+}
+
 /**
  * The shift close on paper. It prints from the same place the tickets do (an
  * off-screen frame handed to the browser's print dialog), on the same 80mm roll,
@@ -716,19 +831,21 @@ export type ShiftReportInput = {
 export function buildShiftReportHtml(input: ShiftReportInput): string {
   const isArabic = input.language !== "en";
   const tr = (ar: string, en: string) => (isArabic ? ar : en);
-  const scale = input.settings?.font_size === "small" ? 0.92 : input.settings?.font_size === "large" ? 1.15 : 1;
-  const px = (base: number) => `${Math.round(base * scale * 10) / 10}px`;
-  const headerName = (input.settings?.header_name ?? "").trim() || input.cafeName;
-  const headerLines = [input.branchName, input.settings?.header_branch, input.settings?.header_phone, input.settings?.header_address]
-    .map((value) => (value ?? "").trim())
-    .filter(Boolean)
-    .filter((value, index, all) => all.indexOf(value) === index);
-  const stamp = (iso: string) => {
-    const at = new Date(iso);
-    if (Number.isNaN(at.getTime())) return "";
-    const pad2 = (value: number) => String(value).padStart(2, "0");
-    return `${pad2(at.getDate())}/${pad2(at.getMonth() + 1)}/${at.getFullYear()} ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
-  };
+  return shiftSheetDocument({
+    isArabic,
+    title: `${escapePrintHtml(tr("تقرير وردية", "Shift report"))} — ${escapePrintHtml(shiftSheetIdentity(input).headerName)}`,
+    css: shiftSheetCss(shiftSheetScale(input)),
+    body: shiftCloseSheetBody(input),
+  });
+}
+
+/** Everything on the close sheet, so the same body can print alone or after the item sheet. */
+function shiftCloseSheetBody(input: ShiftReportInput): string {
+  const isArabic = input.language !== "en";
+  const tr = (ar: string, en: string) => (isArabic ? ar : en);
+  const px = shiftSheetScale(input);
+  const { headerName, headerLines } = shiftSheetIdentity(input);
+  const stamp = shiftSheetStamp;
   const amount = (value: number | null | undefined) => money(Number(value ?? 0), input.currency);
   const methodNames: Record<string, [string, string]> = {
     cash: ["كاش", "Cash"],
@@ -796,50 +913,7 @@ export function buildShiftReportHtml(input: ShiftReportInput): string {
   }
   const printedAt = input.printedAt ?? new Date().toISOString();
 
-  return `<!doctype html>
-<html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
-<head>
-<meta charset="utf-8" />
-<title>${escapePrintHtml(tr("تقرير وردية", "Shift report"))} — ${escapePrintHtml(headerName)}</title>
-<style>
-  @page { size: 80mm auto; margin: 4mm; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 0;
-    font-family: "Tajawal", "Cairo", "Segoe UI", Tahoma, sans-serif;
-    color: #111;
-    background: #fff;
-    width: 72mm;
-    font-size: ${px(12)};
-  }
-  .head { text-align: center; border-bottom: 1px dashed #111; padding-bottom: 6px; }
-  .head h1 { margin: 0; font-size: ${px(18)}; letter-spacing: .5px; }
-  .head p { margin: 2px 0 0; font-size: ${px(10)}; color: #333; }
-  .title { text-align: center; margin: 8px 0 4px; font-size: ${px(14)}; font-weight: 800; }
-  .window { text-align: center; font-size: ${px(10)}; color: #333; margin-bottom: 6px; }
-  .big { text-align: center; border: 1px solid #111; border-radius: 6px; padding: 6px; margin: 6px 0; }
-  .big span { display: block; font-size: ${px(10)}; color: #444; }
-  .big b { font-size: ${px(20)}; }
-  .grid { display: flex; gap: 6px; margin: 4px 0 8px; }
-  .grid div { flex: 1; border: 1px solid #ccc; border-radius: 6px; padding: 4px; text-align: center; }
-  .grid span { display: block; font-size: ${px(9)}; color: #555; }
-  .grid b { font-size: ${px(12)}; }
-  h2 { font-size: ${px(11)}; margin: 8px 0 2px; padding-bottom: 2px; border-bottom: 1px solid #111; }
-  table { width: 100%; border-collapse: collapse; }
-  td { padding: 3px 0; font-size: ${px(11)}; border-bottom: 1px dotted #ccc; }
-  td small { color: #666; font-size: ${px(9)}; }
-  td.amount { text-align: left; font-weight: 700; white-space: nowrap; }
-  html[dir="rtl"] td.amount { text-align: left; }
-  tr:last-child td { border-bottom: 0; }
-  .muted { color: #777; text-align: center; }
-  ul { margin: 2px 0 0; padding-inline-start: 14px; }
-  li { font-size: ${px(10)}; margin: 2px 0; }
-  .foot { margin-top: 8px; border-top: 1px dashed #111; padding-top: 4px; text-align: center; font-size: ${px(9)}; color: #444; }
-  .variance { font-weight: 800; }
-</style>
-</head>
-<body>
+  return `
   <div class="head">
     <h1>${escapePrintHtml(headerName)}</h1>
     ${headerLines.map((line) => `<p>${escapePrintHtml(line)}</p>`).join("")}
@@ -874,6 +948,257 @@ export function buildShiftReportHtml(input: ShiftReportInput): string {
     ${escapePrintHtml(tr("طُبع", "Printed"))}: ${escapePrintHtml(stamp(printedAt))}<br />
     CAFE OS
   </div>
-</body>
-</html>`;
+`;
+}
+
+/** Every item sold in a shift, with the count, the price and the value. */
+export type ShiftItemsReportInput = {
+  cafeName: string;
+  branchName?: string;
+  currency: string;
+  language?: "ar" | "en";
+  settings?: CafePrintSettings | null;
+  openedAt: string;
+  closedAt: string;
+  items: Array<{ category?: string | null; name: string; quantity: number; unit_price: number; total: number }>;
+  /** Who rang up the bills, with the count and value each of them sold. */
+  staff?: Array<{ name: string; orders_count?: number; items_count: number; sales?: number }>;
+  /**
+   * What the shift actually collected. Discounts, tax and service mean the item
+   * value and the collected sales differ, so the sheet says both instead of
+   * leaving the cashier with two numbers that do not match.
+   */
+  collectedSales?: number;
+  printedAt?: string;
+};
+
+/**
+ * The second sheet of a shift close: what was sold, best-selling first, and who
+ * sold it. It reads the same shift_summary answer as the close sheet, so the
+ * item total and the collected sales on the two sheets are the same numbers.
+ */
+export function buildShiftItemsReportHtml(input: ShiftItemsReportInput): string {
+  const isArabic = input.language !== "en";
+  const tr = (ar: string, en: string) => (isArabic ? ar : en);
+  const px = shiftSheetScale(input);
+  return shiftSheetDocument({
+    isArabic,
+    title: `${escapePrintHtml(tr("مبيعات الأصناف", "Item sales"))} — ${escapePrintHtml(shiftSheetIdentity(input).headerName)}`,
+    css: `${shiftSheetCss(px)}${shiftItemsExtraCss(px)}`,
+    body: shiftItemsSheetBody(input),
+  });
+}
+
+function shiftItemsSheetBody(input: ShiftItemsReportInput): string {
+  const isArabic = input.language !== "en";
+  const tr = (ar: string, en: string) => (isArabic ? ar : en);
+  const px = shiftSheetScale(input);
+  const { headerName, headerLines } = shiftSheetIdentity(input);
+  const stamp = shiftSheetStamp;
+  const amount = (value: number | null | undefined) => money(Number(value ?? 0), input.currency);
+
+  const items = (input.items ?? [])
+    .map((row) => ({
+      name: (row.name ?? "").trim() || tr("صنف بدون اسم", "Unnamed item"),
+      category: (row.category ?? "").trim(),
+      quantity: Number(row.quantity ?? 0),
+      unitPrice: Number(row.unit_price ?? 0),
+      total: Number(row.total ?? 0),
+    }))
+    .sort((a, b) => b.quantity - a.quantity || b.total - a.total || a.name.localeCompare(b.name));
+  const totalQuantity = items.reduce((sum, row) => sum + row.quantity, 0);
+  const totalValue = items.reduce((sum, row) => sum + row.total, 0);
+
+  const staff = (input.staff ?? [])
+    .map((row) => ({
+      name: (row.name ?? "").trim() || tr("موظف غير معروف", "Unknown staff"),
+      orders: Number(row.orders_count ?? 0),
+      items: Number(row.items_count ?? 0),
+      sales: Number(row.sales ?? 0),
+    }))
+    .sort((a, b) => b.items - a.items || b.sales - a.sales || a.name.localeCompare(b.name));
+
+  const itemRows = items.length
+    ? items.map((row) => `<tr>
+        <td>${escapePrintHtml(row.name)}<small class="line">${escapePrintHtml(printQuantity(row.quantity))} × ${escapePrintHtml(amount(row.unitPrice))}${row.category ? ` · ${escapePrintHtml(row.category)}` : ""}</small></td>
+        <td class="amount">${escapePrintHtml(amount(row.total))}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="2" class="muted">${tr("مفيش أصناف مباعة في الوردية دي", "No items sold in this shift")}</td></tr>`;
+
+  const staffRows = staff.length
+    ? staff.map((row) => `<tr>
+        <td>${escapePrintHtml(row.name)}<small class="line">${escapePrintHtml(`${printQuantity(row.items)} ${tr("صنف", "items")} · ${printQuantity(row.orders)} ${tr("طلب", "bills")}`)}</small></td>
+        <td class="amount">${escapePrintHtml(amount(row.sales))}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="2" class="muted">${tr("الوردية مش مسجّلة باسم موظف، فمفيش تقسيم بالموظفين", "The shift records no staff, so there is no per-employee split")}</td></tr>`;
+
+  const collected = input.collectedSales == null ? null : Number(input.collectedSales);
+  const reconciliation = collected != null && Math.abs(collected - totalValue) >= 0.01
+    ? `<tr><td class="muted">${escapePrintHtml(tr("المبيعات المحصلة في الوردية", "Collected in the shift"))}</td><td class="amount muted">${escapePrintHtml(amount(collected))}</td></tr>`
+    : "";
+  const printedAt = input.printedAt ?? new Date().toISOString();
+
+  return `
+  <div class="head">
+    <h1>${escapePrintHtml(headerName)}</h1>
+    ${headerLines.map((line) => `<p>${escapePrintHtml(line)}</p>`).join("")}
+  </div>
+
+  <div class="title">${escapePrintHtml(tr("تقرير مبيعات الأصناف", "Item sales report"))}</div>
+  <div class="window">${escapePrintHtml(stamp(input.openedAt))} — ${escapePrintHtml(stamp(input.closedAt))}</div>
+
+  <div class="big">
+    <span>${escapePrintHtml(tr("عدد الأصناف المباعة", "Items sold"))}</span>
+    <b>${escapePrintHtml(printQuantity(totalQuantity))}</b>
+  </div>
+
+  <h2>${escapePrintHtml(tr("الأصناف — الأكثر مبيعًا الأول", "Items — best-selling first"))}</h2>
+  <table class="items-table">${itemRows}</table>
+  <table class="totals">
+    <tr><td>${escapePrintHtml(tr("الإجمالي", "Total"))} · ${escapePrintHtml(printQuantity(totalQuantity))} ${escapePrintHtml(tr("صنف", "items"))}</td><td class="amount">${escapePrintHtml(amount(totalValue))}</td></tr>
+    ${reconciliation}
+  </table>
+
+  <h2>${escapePrintHtml(tr("الموظفين", "Staff"))}</h2>
+  <table class="items-table">${staffRows}</table>
+
+  <div class="foot">
+    ${escapePrintHtml(tr("طُبع", "Printed"))}: ${escapePrintHtml(stamp(printedAt))}<br />
+    CAFE OS
+  </div>
+`;
+}
+
+/**
+ * The close of a shift hands the printer two sheets: the close report, then the
+ * item sales. They go as one print job with a page break between them, because
+ * a second print() call on the same tab is refused by the browser and the
+ * cashier would be left holding one sheet.
+ */
+export function buildShiftClosePackHtml(shift: ShiftReportInput, items: ShiftItemsReportInput): string {
+  const isArabic = shift.language !== "en";
+  const px = shiftSheetScale(shift);
+  const headerName = shiftSheetIdentity(shift).headerName;
+  const title = isArabic ? "تقرير وردية" : "Shift report";
+  return shiftSheetDocument({
+    isArabic,
+    title: `${escapePrintHtml(title)} — ${escapePrintHtml(headerName)}`,
+    css: `${shiftSheetCss(px)}${shiftItemsExtraCss(px)}
+  .sheet-next { break-before: page; page-break-before: always; }
+`,
+    body: `${shiftCloseSheetBody(shift)}
+<div class="sheet-next">${shiftItemsSheetBody(items)}</div>`,
+  });
+}
+
+/** One bill of a shift, its lines and its money, as the detail sheet prints it. */
+export type ShiftBillDetail = {
+  order_number: number | string;
+  table_label?: string | null;
+  order_type?: string | null;
+  created_at: string;
+  paid_at?: string | null;
+  payment_method?: string | null;
+  payment_status?: string | null;
+  status?: string | null;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  service?: number;
+  total: number;
+  refunded_amount?: number;
+  cashier?: string | null;
+  items: Array<{ name: string; quantity: number; unit_price: number; line_total: number; notes?: string | null }>;
+};
+
+export type ShiftBillsReportInput = {
+  cafeName: string;
+  branchName?: string;
+  currency: string;
+  language?: "ar" | "en";
+  settings?: CafePrintSettings | null;
+  openedAt: string;
+  closedAt: string;
+  bills: ShiftBillDetail[];
+  printedAt?: string;
+};
+
+/**
+ * Every bill of a shift in full: number, table, lines and total. This one is not
+ * printed at close, because a busy shift runs metres of paper; it is asked for
+ * from the reports page, and the same document is a page that can be read on
+ * screen or saved, not only a receipt.
+ */
+export function buildShiftBillsHtml(input: ShiftBillsReportInput): string {
+  const isArabic = input.language !== "en";
+  const tr = (ar: string, en: string) => (isArabic ? ar : en);
+  const px = shiftSheetScale(input);
+  const { headerName, headerLines } = shiftSheetIdentity(input);
+  const stamp = shiftSheetStamp;
+  const amount = (value: number | null | undefined) => money(Number(value ?? 0), input.currency);
+  const orderTypeName = (type?: string | null) => {
+    if (!type) return "";
+    const names: Record<string, [string, string]> = {
+      dine_in: ["صالة", "Dine in"],
+      takeaway: ["تيك أواي", "Takeaway"],
+      delivery: ["دليفري", "Delivery"],
+    };
+    const pair = names[type];
+    return pair ? tr(pair[0], pair[1]) : type;
+  };
+  const bills = input.bills ?? [];
+  const billsTotal = bills.reduce((sum, bill) => sum + Number(bill.total ?? 0), 0);
+  const printedAt = input.printedAt ?? new Date().toISOString();
+
+  const billBlocks = bills.length
+    ? bills.map((bill) => {
+      const lines = (bill.items ?? []).map((line) => `<tr>
+        <td>${escapePrintHtml(line.name)}<small class="line">${escapePrintHtml(printQuantity(line.quantity))} × ${escapePrintHtml(amount(line.unit_price))}</small>${line.notes ? `<small class="line bill-note">${escapePrintHtml(line.notes)}</small>` : ""}</td>
+        <td class="amount">${escapePrintHtml(amount(line.line_total))}</td>
+      </tr>`).join("");
+      const money: string[] = [];
+      if (Number(bill.discount ?? 0) !== 0) money.push(`${tr("خصم", "Discount")} ${amount(bill.discount)}`);
+      if (Number(bill.service ?? 0) !== 0) money.push(`${tr("خدمة", "Service")} ${amount(bill.service)}`);
+      if (Number(bill.tax ?? 0) !== 0) money.push(`${tr("ضريبة", "Tax")} ${amount(bill.tax)}`);
+      if (Number(bill.refunded_amount ?? 0) !== 0) money.push(`${tr("مرتجع", "Refunded")} ${amount(bill.refunded_amount)}`);
+      const paid = (bill.payment_status ?? "") === "paid" || (bill.payment_status ?? "") === "refunded";
+      const state = paid ? tr("مدفوعة", "Paid") : tr("غير محصلة", "Uncollected");
+      return `
+  <div class="bill">
+    <div class="bill-head"><span>${escapePrintHtml(tr("فاتورة", "Bill"))} #${escapePrintHtml(bill.order_number)}</span><span>${escapePrintHtml(bill.table_label ? `${tr("طاولة", "Table")} ${bill.table_label}` : orderTypeName(bill.order_type))}</span></div>
+    <div class="bill-meta">${escapePrintHtml(stamp(bill.created_at))} · ${escapePrintHtml(state)}${bill.payment_method ? ` · ${escapePrintHtml(paymentMethodName(bill.payment_method, tr))}` : ""}${bill.cashier ? ` · ${escapePrintHtml(bill.cashier)}` : ""}</div>
+    <table class="items-table">${lines}</table>
+    <div class="bill-total"><span>${escapePrintHtml(tr("الإجمالي", "Total"))}</span><b>${escapePrintHtml(amount(bill.total))}</b></div>
+    ${money.length ? `<div class="bill-meta">${escapePrintHtml(money.join(" · "))}</div>` : ""}
+  </div>`;
+    }).join("")
+    : `<p class="muted">${tr("مفيش فواتير في الوردية دي", "No bills in this shift")}</p>`;
+
+  return shiftSheetDocument({
+    isArabic,
+    title: `${escapePrintHtml(tr("فواتير الوردية", "Shift bills"))} — ${escapePrintHtml(headerName)}`,
+    css: `${shiftSheetCss(px)}${shiftItemsExtraCss(px)}${shiftBillsExtraCss(px)}`,
+    body: `
+  <div class="head">
+    <h1>${escapePrintHtml(headerName)}</h1>
+    ${headerLines.map((line) => `<p>${escapePrintHtml(line)}</p>`).join("")}
+  </div>
+
+  <div class="sheet-actions"><button type="button" onclick="window.print()">${escapePrintHtml(tr("اطبع / احفظ PDF", "Print / save as PDF"))}</button></div>
+
+  <div class="title">${escapePrintHtml(tr("تقرير فواتير الوردية", "Shift bills report"))}</div>
+  <div class="window">${escapePrintHtml(stamp(input.openedAt))} — ${escapePrintHtml(stamp(input.closedAt))}</div>
+
+  <div class="grid">
+    <div><span>${escapePrintHtml(tr("فواتير", "Bills"))}</span><b>${escapePrintHtml(printQuantity(bills.length))}</b></div>
+    <div><span>${escapePrintHtml(tr("الإجمالي", "Total"))}</span><b>${escapePrintHtml(amount(billsTotal))}</b></div>
+  </div>
+${billBlocks}
+
+  <div class="foot">
+    ${escapePrintHtml(tr("طُبع", "Printed"))}: ${escapePrintHtml(stamp(printedAt))}<br />
+    CAFE OS
+  </div>
+`,
+  });
 }
