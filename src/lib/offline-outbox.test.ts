@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { drainOutbox, type OutboxClient, type OutboxStore } from "./offline-outbox";
-import type { OfflineSale } from "./offline-sales";
+import { isAlreadySent, type OfflineSale } from "./offline-sales";
 import type { OfflineShift } from "./offline-shifts";
 
 type Call = { name: string; args: Record<string, unknown> };
@@ -292,5 +292,14 @@ describe("drainOutbox", () => {
 
     expect(result.sent).toBe(0);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("the send step is idempotent", () => {
+  it("treats 'nothing new to send' as already sent, so the real reason survives a retry", () => {
+    // The server answers this on a second send of a ticket that already went to
+    // the barista. Reading it as a failure would overwrite the stock refusal that
+    // actually stopped the sale.
+    expect(isAlreadySent("مفيش أصناف جديدة تتبعت للباريستا")).toBe(true);
   });
 });

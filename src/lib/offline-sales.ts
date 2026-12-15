@@ -132,7 +132,11 @@ export type RpcClient = {
   rpc: (name: string, args: Record<string, unknown>) => Promise<RpcResult>;
 };
 
-const ALREADY_SENT = /مرسل|بالفعل|already/i;
+// The send step is idempotent on the server: a second send of a ticket whose
+// items already went to the barista answers "nothing new to send" rather than
+// failing, and the replay must treat that as sent or it loses the real reason
+// the sale stopped (a stock conflict, most often).
+const ALREADY_SENT = /مرسل|بالفعل|already|أصناف جديدة تتبعت/i;
 const ALREADY_PAID = /مدفوع أو مغلق|بالفعل|already/i;
 // The server refuses a new sale when no shift is open on the till. A queued sale
 // replayed after the shift closed is not a rejection: it waits for the next

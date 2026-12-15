@@ -756,6 +756,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       } else {
         setMessage(`اتلغت البيعة ${sale.localNumber} ورجّعت ${money(sale.total, (tenant as { currency?: string } | null)?.currency ?? "EGP")} للعميل. الدرج زي ما هو.`);
       }
+      // The draft the upload created is still open on the server. Left there it
+      // would block closing the shift, so the ending closes it too.
+      if (sale.serverOrderId) {
+        const { error } = await (supabase as any).rpc("soft_delete_order", {
+          _order: sale.serverOrderId,
+          _reason: `بيعة أوفلاين بدون مخزون — ${sale.localNumber}`,
+        });
+        if (error) console.warn("stock conflict: the draft order was not cancelled", error.message);
+      }
       await markConflictResolved(sale, keepCash ? "cash_kept" : "refunded");
       await removeSale(sale.id);
       setStockFix(null);
