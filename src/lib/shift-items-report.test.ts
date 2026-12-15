@@ -153,3 +153,33 @@ describe("the two sheets a shift close hands the printer", () => {
     expect(pack).toContain(body.trimEnd());
   });
 });
+
+describe("the paper the two sheets print on", () => {
+  const items = built(buildShiftItemsReportInput(summary, context)).input;
+  const shift = built(buildShiftReportInput(summary, context)).input;
+
+  it("is an 80mm roll with a 4mm margin and a 64mm sheet inside it", () => {
+    for (const html of [buildShiftItemsReportHtml(items), buildShiftReportHtml(shift)]) {
+      expect(html).toContain("@page { size: 80mm auto; margin: 4mm; }");
+      // 80mm of paper leaves about 72mm printable; 64mm of text leaves 4mm of
+      // slack on each side, so no letter sits in the printer's dead edge.
+      expect(html).toContain("width: 64mm;");
+      expect(html).toContain("margin: 0 auto;");
+      expect(html).not.toContain("width: 72mm");
+    }
+  });
+
+  it("keeps the value column in its own 34% and never lets it wrap", () => {
+    for (const html of [buildShiftItemsReportHtml(items), buildShiftReportHtml(shift)]) {
+      expect(html).toContain("table-layout: fixed");
+      expect(html).toContain("td.amount { width: 34%; text-align: left; font-weight: 700; white-space: nowrap; }");
+      expect(html).toContain("td + td { padding-inline-start: 2mm; }");
+    }
+  });
+
+  it("sends the two close sheets as one job with a page break between them", () => {
+    const pack = buildShiftClosePackHtml(shift, items);
+    expect(pack).toContain(".sheet-next { break-before: page; page-break-before: always; }");
+    expect(pack.match(/width: 64mm;/g)?.length).toBe(1);
+  });
+});
