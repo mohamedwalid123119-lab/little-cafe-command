@@ -58,6 +58,14 @@ async function cachedScreen(request) {
   return (await cache.match(screenKey(TILL_PATH))) || null;
 }
 
+async function offlineAnswer() {
+  const offline = await caches.match(OFFLINE_URL);
+  return offline || new Response("لا يوجد اتصال بالإنترنت.", {
+    status: 503,
+    headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -78,24 +86,25 @@ self.addEventListener("fetch", (event) => {
     // The screen the till was on is kept so the same screen can open with no
     // connection: the app then runs on the sales, shifts and stock snapshots the
     // device already holds. The network still wins whenever it answers.
+    let release;
+    const keeping = new Promise((resolve) => { release = resolve; });
+    event.waitUntil(keeping);
     event.respondWith(
       (async () => {
         try {
           const response = await fetch(request);
           if (cacheableScreen(url, response)) {
-            event.waitUntil(rememberScreen(request, response).catch(() => undefined));
+            release(rememberScreen(request, response).catch(() => undefined));
+          } else {
+            release();
           }
           return response;
         } catch {
+          release();
           const kept = await cachedScreen(request).catch(() => null);
-          if (kept) return kept;
-          const offline = await caches.match(OFFLINE_URL);
-          return offline || new Response("لا يوجد اتصال بالإنترنت.", {
-            status: 503,
-            headers: { "Content-Type": "text/plain; charset=utf-8" }
-          });
+          return kept || (await offlineAnswer());
         }
-      })()
+      })().catch(() => offlineAnswer())
     );
     return;
   }
