@@ -33,11 +33,13 @@ function screenKey(pathname) {
 }
 
 function cacheableScreen(url, response) {
-  if (!response || !response.ok || response.type !== "basic") return false;
-  // A signed-out bounce must not become the screen the till reopens with.
-  if (response.redirected) return false;
-  if (url.pathname === OFFLINE_URL) return false;
-  if (url.pathname === "/auth" || url.pathname.startsWith("/auth/")) return false;
+  if (!response || !response.ok) return false;
+  // Judge the page that actually answered, so a signed-out bounce to /auth is
+  // never kept as the screen the till reopens with.
+  const finalUrl = new URL(response.url || url.toString());
+  if (finalUrl.origin !== self.location.origin) return false;
+  if (finalUrl.pathname === OFFLINE_URL) return false;
+  if (finalUrl.pathname === "/auth" || finalUrl.pathname.startsWith("/auth/")) return false;
   return true;
 }
 
@@ -96,6 +98,7 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const response = await fetch(request);
+          self.__docResponse = { ok: response.ok, status: response.status, type: response.type, redirected: response.redirected, url: response.url, cacheable: cacheableScreen(url, response) };
           if (cacheableScreen(url, response)) {
             release(rememberScreen(request, response).catch(() => undefined));
           } else {
