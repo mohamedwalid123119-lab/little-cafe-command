@@ -214,9 +214,10 @@ type DueReportRow = {
 // Hourly tick. The database decides who is due, in each tenant's own timezone, and
 // only hands over a tenant whose report has not gone out today. It marks the day
 // sent only after Telegram accepts the message, so a failed send is retried.
-async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
+async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
   const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
-  if (!token) return;
+  if (!token) return 0;
+  let delivered = 0;
 
   const rows = await serviceRpc<DueReportRow[]>(env, "telegram_due_reports", { _token: token });
 
@@ -242,6 +243,7 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
         const takeSent = await sendTelegram(token, row.chat_id, text);
         if (takeSent && row.outbox_id) {
           await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
+          delivered += 1;
         }
         continue;
       }
@@ -321,6 +323,7 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
         }
         if (shiftSent && row.outbox_id) {
           await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
+          delivered += 1;
         }
         continue;
       }
@@ -351,11 +354,14 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
           _tenant: row.tenant_id,
           _day: row.today,
         });
+        delivered += 1;
       }
     } catch (error) {
       console.error("daily owner report failed", row.tenant_id, error);
     }
   }
+
+  return delivered;
 }
 
 
@@ -380,6 +386,35 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+/**
+ * Runs the report sender now, for the case where the Worker's own five-minute
+ * schedule is not firing: the same code the cron calls, so a queued close still
+ * goes out through the real sender instead of being rebuilt somewhere else. The
+ * caller proves itself with the push shared secret, and only rows the database
+ * still has unsent are touched, so calling it twice never sends a report twice.
+ */
+async function handleReportDispatch(request: Request, env: ReportEnv): Promise<Response> {
+  const secret = request.headers.get("x-push-secret") ?? "";
+  try {
+    const targets = await serviceRpc<{ ok?: boolean }>(env, "push_targets", {
+      _secret: secret,
+      _tenant: null,
+      _roles: [],
+    });
+    if (!targets?.ok) return jsonResponse({ error: "forbidden" }, 403);
+  } catch (error) {
+    console.error("report dispatch refused", error);
+    return jsonResponse({ error: "lookup failed" }, 502);
+  }
+
+  try {
+    const sent = await sendDueOwnerReports(env);
+    return jsonResponse({ dispatched: true, sent });
+  } catch (error) {
+    return jsonResponse({ error: String((error as Error)?.message ?? error).slice(0, 200) }, 502);
+  }
 }
 
 /**
@@ -526,6 +561,10 @@ export default {
     if (path === "/api/telegram/webhook") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleTelegramWebhook(request, env as ReportEnv);
+    }
+    if (path === "/api/reports/dispatch") {
+      if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+      return handleReportDispatch(request, env as ReportEnv);
     }
     if (path === "/api/reports/status") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
