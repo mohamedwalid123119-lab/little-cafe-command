@@ -4,6 +4,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { buildOwnerReportText, buildShiftReportText, buildStocktakeReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
+import { sendToDevice, signingKeyFor, type PushDevice, type PushMessage, type Vapid } from "./lib/web-push";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -276,6 +277,106 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
   }
 }
 
+
+type PushEvent = {
+  kind?: string;
+  tenant?: string;
+  roles?: string[];
+  title?: string;
+  body?: string;
+  url?: string;
+  tag?: string;
+};
+
+type PushTargets = {
+  ok?: boolean;
+  subscriptions?: PushDevice[];
+  vapid?: Vapid;
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/**
+ * The station's phone, rung from here.
+ *
+ * The database trigger posts one event; this worker asks the database which
+ * devices that event belongs to and signs the push with the key the database
+ * hands back. The worker holds no key of its own: the shared secret in the
+ * request is what proves the call, and the database checks it.
+ */
+async function handlePushSend(request: Request, env: ReportEnv): Promise<Response> {
+  const secret = request.headers.get("x-push-secret") ?? "";
+  const event = (await request.json().catch(() => null)) as PushEvent | null;
+  if (!event?.tenant || !Array.isArray(event.roles) || event.roles.length === 0) {
+    return jsonResponse({ error: "bad event" }, 400);
+  }
+
+  let targets: PushTargets;
+  try {
+    targets = await serviceRpc<PushTargets>(env, "push_targets", {
+      _secret: secret,
+      _tenant: event.tenant,
+      _roles: event.roles,
+    });
+  } catch (error) {
+    console.error("push targets failed", error);
+    return jsonResponse({ error: "lookup failed" }, 502);
+  }
+  if (!targets?.ok) return jsonResponse({ error: "forbidden" }, 403);
+
+  const devices = targets.subscriptions ?? [];
+  const vapid = targets.vapid;
+  if (devices.length === 0 || !vapid) return jsonResponse({ sent: 0 });
+
+  const message: PushMessage = {
+    title: event.title ?? "Cafe OS",
+    body: event.body ?? "",
+    url: event.url ?? "/app",
+    tag: event.tag ?? event.kind ?? "cafe-os",
+    kind: event.kind ?? "generic",
+  };
+
+  let key: CryptoKey;
+  try {
+    key = await signingKeyFor(vapid);
+  } catch (error) {
+    console.error("push signing key unusable", error);
+    return jsonResponse({ error: "bad key" }, 500);
+  }
+
+  let sent = 0;
+  const dead: string[] = [];
+  const failed: number[] = [];
+  await Promise.all(
+    devices.map(async (device) => {
+      try {
+        const result = await sendToDevice(device, message, key, vapid);
+        if (result.gone) dead.push(device.id);
+        else if (result.status >= 200 && result.status < 300) sent += 1;
+        else failed.push(result.status);
+      } catch (error) {
+        failed.push(0);
+        console.error("push send failed", device.id, error);
+      }
+    }),
+  );
+
+  if (dead.length > 0) {
+    try {
+      await serviceRpc(env, "push_drop", { _secret: secret, _ids: dead });
+    } catch (error) {
+      console.error("push cleanup failed", error);
+    }
+  }
+  if (failed.length > 0) console.error("push failures", JSON.stringify(failed));
+  return jsonResponse({ sent, removed: dead.length, failed: failed.length });
+}
+
 // Hosting compresses every response at the edge. Never compress a body (gzip, brotli,
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
@@ -292,6 +393,11 @@ export default {
     if (path === "/api/telegram/webhook") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleTelegramWebhook(request, env as ReportEnv);
+    }
+    if (path === "/api/push/send") {
+      // A GET is how a station asks whether this sender exists at all.
+      if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+      return handlePushSend(request, env as ReportEnv);
     }
     try {
       const handler = await getServerEntry();

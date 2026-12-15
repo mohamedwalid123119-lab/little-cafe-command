@@ -1,6 +1,1 @@
 project_id = "xswzbuddfoawsabbhbqu"
-
-[functions.push-notify]
-# Called by the database, which carries no user token: the sender proves itself
-# with the shared secret in public.push_config instead.
-verify_jwt = false

@@ -1,14 +1,25 @@
 // The ring a station hears when work lands on it.
 //
-// A short beep is easy to miss across a noisy bar, so a new round rings for
-// thirty seconds - long enough to walk back to the screen - and stops the moment
-// the station handles it. Each station can be muted on its own device, and a
-// muted station still shows the alert, it just does not make a sound.
+// A soft chime disappears under a grinder and a room full of people, so this is
+// deliberately an alarm: three harsh square-wave beeps in a burst, the burst
+// repeating almost every second for thirty seconds - long enough to walk back to
+// the screen - and stopping the moment the station handles it. Each station can
+// be muted on its own device, and a muted station still shows the alert, it just
+// does not make a sound.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const RING_MS = 30000;
-const CHIME_GAP_MS = 1600;
+// One burst almost every second: urgent without becoming a single continuous
+// tone nobody can talk over.
+const CHIME_GAP_MS = 900;
+// Loud on purpose. The old chime peaked at 0.18 of full scale, which a phone
+// speaker in a cafe simply does not carry.
+const RING_PEAK = 0.7;
+const BEEP_SECONDS = 0.11;
+const BEEP_GAP_SECONDS = 0.05;
+// Alternating pitch reads as an alarm; the same note three times reads as a beep.
+const BURST_HZ = [1250, 1650, 1250];
 
 function mutedKey(station: string) {
   return `cafeos-alerts-muted:${station}`;
@@ -67,24 +78,29 @@ export function useStationRing(station: string, options?: { autoArm?: boolean })
   const chime = useCallback(() => {
     const audio = context.current;
     if (!audio || audio.state !== "running" || mutedRef.current) return;
-    const now = audio.currentTime;
+    const start = audio.currentTime;
     const gain = audio.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
     gain.connect(audio.destination);
-    const first = audio.createOscillator();
-    first.type = "sine";
-    first.frequency.setValueAtTime(880, now);
-    first.connect(gain);
-    first.start(now);
-    first.stop(now + 0.45);
-    const second = audio.createOscillator();
-    second.type = "sine";
-    second.frequency.setValueAtTime(1180, now + 0.45);
-    second.connect(gain);
-    second.start(now + 0.45);
-    second.stop(now + 0.92);
+
+    let at = start;
+    for (const hz of BURST_HZ) {
+      const osc = audio.createOscillator();
+      // A square wave is bright and cutting - the point of the whole thing.
+      osc.type = "square";
+      osc.frequency.setValueAtTime(hz, at);
+      osc.connect(gain);
+      osc.start(at);
+      osc.stop(at + BEEP_SECONDS);
+      at += BEEP_SECONDS + BEEP_GAP_SECONDS;
+    }
+
+    // One envelope over the burst: it opens hard on the first beep and closes at
+    // the end of the last one, so the gaps between beeps stay silent.
+    const end = at - BEEP_GAP_SECONDS;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(RING_PEAK, start + 0.01);
+    gain.gain.setValueAtTime(RING_PEAK, Math.max(start + 0.011, end - 0.02));
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
   }, []);
 
   const arm = useCallback(async () => {

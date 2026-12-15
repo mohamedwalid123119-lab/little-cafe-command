@@ -77,16 +77,14 @@ let senderReady: boolean | null = null;
 
 /**
  * Whether the sender is deployed. A station is not offered a switch that would
- * promise alerts nothing can deliver; the probe answers 405 once the function is
- * there and 404 while it is not.
+ * promise alerts nothing can deliver; the sender answers 405 to a GET once it is
+ * there, and the app's own 404 page while it is not.
  */
 export async function pushSenderReady(): Promise<boolean> {
   if (senderReady !== null) return senderReady;
   try {
-    const base = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/+$/, "");
-    if (!base) return false;
-    const response = await fetch(`${base}/functions/v1/push-notify`, { method: "GET" });
-    senderReady = response.status !== 404;
+    const response = await fetch("/api/push/send", { method: "GET" });
+    senderReady = response.status === 405;
   } catch {
     senderReady = false;
   }
