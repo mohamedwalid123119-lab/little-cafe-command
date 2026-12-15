@@ -86,6 +86,26 @@ describe("shift close message", () => {
     expect(text).toContain("· kareem: 2 صنف · 2 طلب · 125.00 EGP");
   });
 
+  it("names what left the drawer, so a wage is not just a withdrawal total", () => {
+    const text = buildShiftReportText({
+      ...shift,
+      drawer: {
+        ...shift.drawer,
+        withdrawals: 1350,
+        lines: [
+          { kind: "withdrawal", amount: 300, label: "يومية محمد عز", who: "محمد عز" },
+          { kind: "withdrawal", amount: 350, label: "يومية تيجا" },
+          { kind: "withdrawal", amount: 350, label: "يومية كريم" },
+          { kind: "withdrawal", amount: 350, label: "يومية علي" },
+        ],
+      },
+    });
+    expect(text).toContain("اللي خرج من الدرج");
+    expect(text).toContain("· يومية محمد عز (محمد عز): 300.00 EGP");
+    expect(text).toContain("· يومية علي: 350.00 EGP");
+    expect(text).toContain("· الإجمالي: 1,350.00 EGP");
+  });
+
   it("splits a busy shift instead of cutting the report off", () => {
     const items = Array.from({ length: 200 }, (_, i) => ({
       name: "صنف " + i,

@@ -33,6 +33,8 @@ export type ShiftSummaryPayload = {
     cash_refunded: number;
     /** Cash expenses paid out of this shift's drawer. */
     expenses?: number;
+    /** The withdrawals and cash expenses line by line, with the reason and who recorded it. */
+    lines?: Array<{ kind?: string | null; amount?: number | null; label?: string | null; at?: string | null; who?: string | null }>;
   };
   refunds: { count: number; total: number };
   split_bills: { count: number; total: number };
@@ -153,6 +155,19 @@ export function buildShiftReportInput(
     deposits: Number(summary.drawer?.deposits ?? 0),
     cashRefunded: Number(summary.drawer?.cash_refunded ?? 0),
     cashExpenses: Number(summary.drawer?.expenses ?? 0),
+    // Only carried when the shift actually has lines, so a shift with nothing
+    // paid out of the drawer keeps the sheet it printed before.
+    ...((summary.drawer?.lines ?? []).length
+      ? {
+          drawerLines: (summary.drawer?.lines ?? []).map((line) => ({
+            kind: line.kind === "expense" ? ("expense" as const) : ("withdrawal" as const),
+            amount: Number(line.amount ?? 0),
+            label: line.label ?? null,
+            at: line.at ?? null,
+            who: line.who ?? null,
+          })),
+        }
+      : {}),
     refundsTotal: Number(summary.refunds?.total ?? 0),
     unpaidCount: Number(summary.unpaid?.count ?? 0),
     unpaidTotal: Number(summary.unpaid?.total ?? 0),

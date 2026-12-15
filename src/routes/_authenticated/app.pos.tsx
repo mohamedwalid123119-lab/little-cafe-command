@@ -23,8 +23,7 @@ import { Money, moneyText } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftClosePackHtml, buildShiftItemsReportHtml, buildShiftReportHtml,
   buildTableCustomerBillHtml, printCafeHtml,
-  type CafePrintOrder, type ShiftItemsReportInput, type ShiftReportInput,
-} from "@/lib/printing";
+  type CafePrintOrder, type ShiftItemsReportInput, type ShiftReportInput, type DrawerOutLine } from "@/lib/printing";
 import { buildShiftItemsReportInput, drawerFigures } from "@/lib/shift-report";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
 import { useAppPreferences } from "@/components/app-preferences";
@@ -295,6 +294,8 @@ type ClosedShiftSummary = {
   cashRefunded: number;
   /** Cash expenses paid out of the drawer during the shift. */
   cashExpenses: number;
+  /** What left the drawer line by line: withdrawals with their reason, and cash expenses. */
+  drawerLines: DrawerOutLine[];
   refundsTotal: number;
   splitCount: number;
   splitTotal: number;
@@ -326,7 +327,15 @@ type ShiftSummaryPayload = {
   discount: number;
   tax: number;
   methods: Array<{ method: string; orders_count: number; total: number }>;
-  drawer: { cash_in: number; outside: number; withdrawals: number; deposits: number; cash_refunded: number; expenses?: number };
+  drawer: {
+    cash_in: number;
+    outside: number;
+    withdrawals: number;
+    deposits: number;
+    cash_refunded: number;
+    expenses?: number;
+    lines?: Array<{ kind?: string | null; amount?: number | null; label?: string | null; at?: string | null; who?: string | null }>;
+  };
   refunds: { count: number; total: number };
   split_bills: { count: number; total: number };
   late_orders: { count: number; total: number };
@@ -1447,6 +1456,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       deposits: summary.deposits,
       cashRefunded: summary.cashRefunded,
       cashExpenses: summary.cashExpenses,
+      drawerLines: summary.drawerLines,
       refundsTotal: summary.refundsTotal,
       unpaidCount: summary.unpaidCount,
       unpaidTotal: summary.unpaidTotal,
@@ -1600,6 +1610,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           })),
           cashRefunded: Number(summary.drawer.cash_refunded),
           cashExpenses: Number(summary.drawer.expenses ?? 0),
+          drawerLines: (summary.drawer.lines ?? []).map((line) => ({
+            kind: line.kind === "expense" ? ("expense" as const) : ("withdrawal" as const),
+            amount: Number(line.amount ?? 0),
+            label: line.label ?? null,
+            at: line.at ?? null,
+            who: line.who ?? null,
+          })),
           refundsTotal: Number(summary.refunds.total),
           splitCount: Number(summary.split_bills.count),
           splitTotal: Number(summary.split_bills.total),
@@ -1627,6 +1644,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           methods: methodTotals,
           cashRefunded: 0,
           cashExpenses: 0,
+          drawerLines: [],
           refundsTotal: 0,
           splitCount: 0,
           splitTotal: 0,

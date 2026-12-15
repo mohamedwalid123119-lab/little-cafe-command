@@ -697,6 +697,8 @@ export type ShiftReportInput = {
   cashRefunded?: number;
   /** Cash expenses paid out of the drawer during the shift. */
   cashExpenses?: number;
+  /** The same money line by line, so the sheet names each one instead of only totalling it. */
+  drawerLines?: DrawerOutLine[];
   refundsTotal?: number;
   unpaidCount: number;
   unpaidTotal: number;
@@ -877,6 +879,17 @@ function shiftCloseSheetBody(input: ShiftReportInput): string {
           : `${tr("زيادة", "Over")} ${amount(input.variance)}`,
     ]);
   }
+  // The drawer table above totals what left the drawer; this names it. A cashier
+  // who paid four wages at the till needs to read the four names on the sheet,
+  // not just the 1,350 they add up to.
+  const drawerLines = (input.drawerLines ?? []).filter((line) => Number(line.amount ?? 0) !== 0);
+  const drawerOutTotal = drawerLines.reduce((sum, line) => sum + Number(line.amount ?? 0), 0);
+  const drawerLineRows = drawerLines
+    .map((line) => `<tr>
+        <td>${escapePrintHtml(String(line.label ?? "").trim() || tr("سحب من الدرج", "Cash out"))}${line.who ? `<small> · ${escapePrintHtml(line.who)}</small>` : ""}</td>
+        <td class="amount">${escapePrintHtml(amount(line.amount))}</td>
+      </tr>`)
+    .join("");
   const outside = input.methods
     .filter((row) => row.method !== "cash")
     .reduce((sum, row) => sum + Number(row.total ?? 0), 0);
@@ -927,6 +940,14 @@ function shiftCloseSheetBody(input: ShiftReportInput): string {
     ${drawerRows.map(([label, value]) => `<tr><td>${escapePrintHtml(label)}</td><td class="amount">${escapePrintHtml(value)}</td></tr>`).join("")}
   </table>
 
+  ${drawerLines.length
+    ? `<h2>${escapePrintHtml(tr("اللي خرج من الدرج", "Money out of the drawer"))}</h2>
+  <table>
+    ${drawerLineRows}
+    <tr><td><b>${escapePrintHtml(tr("الإجمالي", "Total"))}</b></td><td class="amount"><b>${escapePrintHtml(amount(drawerOutTotal))}</b></td></tr>
+  </table>`
+    : ""}
+
   ${notes.length ? `<h2>${escapePrintHtml(tr("ملاحظات", "Notes"))}</h2><ul>${notes.map((note) => `<li>${escapePrintHtml(note)}</li>`).join("")}</ul>` : ""}
 
   <div class="foot">
@@ -935,6 +956,21 @@ function shiftCloseSheetBody(input: ShiftReportInput): string {
   </div>
 `;
 }
+
+/**
+ * One line of money that left the drawer during a shift, as the till recorded
+ * it: a cash withdrawal with the reason that was typed, or a cash expense saved
+ * in the expenses ledger against that shift.
+ */
+export type DrawerOutLine = {
+  kind: "withdrawal" | "expense";
+  amount: number;
+  /** What it was for: the reason typed at the till, or the expense's description. */
+  label?: string | null;
+  at?: string | null;
+  /** Who recorded it, when the name is known. */
+  who?: string | null;
+};
 
 /** Every item sold in a shift, with the count, the price and the value. */
 export type ShiftItemsReportInput = {

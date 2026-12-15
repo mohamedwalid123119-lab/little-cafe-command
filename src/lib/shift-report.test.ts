@@ -168,6 +168,32 @@ describe("a shift report rebuilt from saved data", () => {
     ).toBe(-9.99);
   });
 
+  it("names every line that left the drawer, with its total", () => {
+    const withWages: ShiftSummaryPayload = {
+      ...summary,
+      drawer: {
+        ...summary.drawer,
+        withdrawals: 1350,
+        lines: [
+          { kind: "withdrawal", amount: 300, label: "يومية محمد عز", who: "محمد عز" },
+          { kind: "withdrawal", amount: 350, label: "يومية تيجا" },
+          { kind: "withdrawal", amount: 350, label: "يومية كريم" },
+          { kind: "withdrawal", amount: 350, label: "يومية علي" },
+          { kind: "expense", amount: 60, label: "بن" },
+        ],
+      },
+    };
+    const built = buildShiftReportInput(withWages, context);
+    if (!built.ok) throw new Error("the saved shift should build");
+    const html = buildShiftReportHtml(built.input);
+    expect(html).toContain("يومية محمد عز");
+    expect(html).toContain("يومية علي");
+    expect(html).toContain("بن");
+    expect(html).toContain("اللي خرج من الدرج");
+    expect(html).toContain("الإجمالي");
+    expect(html).toContain("1,410 EGP");
+  });
+
   it("prints the cash expense the drawer paid out instead of hiding it in the gap", () => {
     const withExpense: ShiftSummaryPayload = {
       ...summary,

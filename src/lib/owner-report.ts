@@ -104,6 +104,19 @@ export type ShiftReportStaff = {
   sales: number;
 };
 
+/**
+ * One line of money that left the drawer, as the till recorded it: a cash
+ * withdrawal with the reason that was typed, or a cash expense saved in the
+ * expenses ledger against that shift.
+ */
+export type ShiftDrawerLine = {
+  kind?: string | null;
+  amount?: number | null;
+  label?: string | null;
+  at?: string | null;
+  who?: string | null;
+};
+
 export type ShiftReportPayload = {
   cafeName: string;
   currency: string;
@@ -129,6 +142,8 @@ export type ShiftReportPayload = {
     deposits?: number;
     cash_refunded?: number;
     expenses?: number;
+    /** The withdrawals and cash expenses line by line, with the reason. */
+    lines?: ShiftDrawerLine[] | null;
   } | null;
   /** What was sold in the shift, best-selling first. */
   items?: ShiftReportItem[];
@@ -236,6 +251,21 @@ export function buildShiftReportText(payload: ShiftReportPayload): string {
         `· الفرق: ${variance === 0 ? "مطابق" : variance < 0 ? `عجز ${sheetMoney(Math.abs(variance), currency)}` : `زيادة ${sheetMoney(variance, currency)}`}`,
       );
     }
+  }
+
+  // The drawer block totals what left the drawer; this names it, so the owner can
+  // read four wages by name instead of one withdrawal figure.
+  const drawerLines = (drawer.lines ?? []).filter((line) => Number(line.amount ?? 0) !== 0);
+  if (drawerLines.length > 0) {
+    const outTotal = drawerLines.reduce((sum, line) => sum + Number(line.amount ?? 0), 0);
+    lines.push("");
+    lines.push("اللي خرج من الدرج");
+    for (const line of drawerLines) {
+      const label = String(line.label ?? "").trim() || "سحب من الدرج";
+      const who = line.who ? ` (${line.who})` : "";
+      lines.push(`· ${label}${who}: ${sheetMoney(line.amount, currency)}`);
+    }
+    lines.push(`· الإجمالي: ${sheetMoney(outTotal, currency)}`);
   }
 
   const outside = Number(drawer.outside ?? methods.filter((row) => row.method !== "cash").reduce((sum, row) => sum + Number(row.total ?? 0), 0));

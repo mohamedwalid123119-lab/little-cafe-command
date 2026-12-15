@@ -172,6 +172,7 @@ type ShiftPayload = {
     deposits?: number;
     cash_refunded?: number;
     expenses?: number;
+    lines?: Array<{ kind?: string | null; amount?: number | null; label?: string | null; at?: string | null; who?: string | null }> | null;
   } | null;
   items?: Array<{ name: string; quantity: number; unit_price: number; total: number; category?: string | null }>;
   staff?: Array<{ name: string; orders_count: number; items_count: number; sales: number }>;
