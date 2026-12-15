@@ -141,6 +141,9 @@ describe("drainOutbox", () => {
       "pay_order",
       "close_cash_session",
     ]);
+    const draft = calls[1]!;
+    // Without this the call matches both database overloads and is refused.
+    expect(draft.args["_append"]).toBe(false);
     const open = calls[0]!;
     expect(open.args["_opened_at"]).toBe("2026-12-13T18:00:00.000Z");
     expect(open.args["_client_ref"]).toBe("shift-1");

@@ -97,6 +97,10 @@ async function replaySale(
         _table_label: sale.tableLabel,
         _discount: sale.discount,
         _notes: sale.notes,
+        // A queued sale is its own ticket. The database also has an overload
+        // that appends to a table's open ticket, and leaving the flag out makes
+        // the call ambiguous - the server refuses it outright.
+        _append: false,
       });
       if (error) throw error;
       serverOrderId = data as string;
