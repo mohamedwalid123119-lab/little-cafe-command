@@ -31,6 +31,7 @@ import { canAdjustStock, type TenantRole } from "@/lib/permissions";
 import {
   deviceId,
   listSales,
+  patchSale,
   queueSale,
   removeSale,
   type OfflineSale,
@@ -1715,9 +1716,19 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           quantity: line.quantity,
           unitPrice: line.unitPrice,
           notes: line.notes ?? null,
+          station: line.station ?? "barista",
         })),
       });
       printOfflineTicket(sale);
+      // The barista station is on the server, and the server has not heard of this
+      // sale yet. The till's own printer is the only way the paper gets made now.
+      if (printOfflineBaristaTicket(sale)) {
+        // Remember it, so the station does not print the same round when the queue
+        // replays. A print the browser blocked leaves this unset and the station
+        // prints instead: one paper, never none.
+        await patchSale(sale.id, { baristaTicketRounds: [1] });
+        await reloadQueue();
+      }
       setCart([]);
       setDiscount("0");
       setOrderType("dine_in");
@@ -1765,6 +1776,40 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     if (!frame) {
       toast.error("البيعة اتحفظت، لكن الطباعة اتقفلت. اطبعها من قائمة المعلقة.");
     }
+  }
+
+  /** The barista's copy of an offline sale, printed at the till. */
+  function printOfflineBaristaTicket(sale: OfflineSale): boolean {
+    const lines = sale.items.filter((item) => (item.station ?? "barista") !== "shisha");
+    if (lines.length === 0) return false;
+    const total = lines.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+    const html = buildCafePrintHtml({
+      kind: "barista_ticket",
+      language,
+      settings: ticketSettings,
+      cafeName: (tenant as { name?: string } | null)?.name ?? "CAFE OS",
+      currency: (tenant as { currency?: string } | null)?.currency ?? "EGP",
+      order: {
+        orderNumber: sale.localNumber,
+        orderType: sale.orderType,
+        tableLabel: sale.tableLabel,
+        createdAt: sale.createdAt,
+        notes: [sale.notes, "أوفلاين — رقم مؤقت، هيتحول لرقم الطلب لما النت يرجع"].filter(Boolean).join(" | "),
+        subtotal: Math.round(total * 100) / 100,
+        discount: 0,
+        tax: 0,
+        total: Math.round(total * 100) / 100,
+        paymentMethod: sale.method,
+        items: lines.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: Math.round(item.quantity * item.unitPrice * 100) / 100,
+          notes: item.notes ?? null,
+        })),
+      },
+    });
+    return Boolean(printCafeHtml(html, `${sale.id}-barista`));
   }
 
   const payMutation = useMutation({
@@ -2157,8 +2202,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       toast.error(`«${product.name}» نفدت كميته ومش هينفع يتباع.`);
       return;
     }
+    // The station comes from the category the item was picked under: it decides
+    // whether the till prints this line on the barista's paper.
+    const station = (catalog.categories as Array<{ id: string; station?: string | null }>)
+      .find((category) => category.id === categoryId)?.station ?? "barista";
     setCart((current) => addToCart(current, {
-      variantId: product.id, name: product.name, unitPrice: product.price,
+      variantId: product.id, name: product.name, unitPrice: product.price, station,
     }));
   }
 

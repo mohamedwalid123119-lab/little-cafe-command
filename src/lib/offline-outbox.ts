@@ -106,11 +106,24 @@ async function replaySale(
       serverOrderId = data as string;
       // The bill was taken before this shift opened: say so, so the shift report
       // can show it as late instead of pretending it happened just now.
-      const stamped = await client.rpc("mark_order_offline_origin", {
+      // The rounds this till already printed for the barista travel with the sale,
+      // so the station knows the paper is out and does not print it again.
+      const rounds = sale.baristaTicketRounds ?? [];
+      let stamped = await client.rpc("mark_order_offline_origin", {
         _order: serverOrderId,
         _captured_at: sale.createdAt,
         _device: sale.deviceId,
+        _barista_rounds: rounds,
       });
+      if (stamped.error && MISSING_FUNCTION.test(stamped.error.message)) {
+        // A database without the fourth argument yet still takes the sale; only
+        // the printed-round mark is missing.
+        stamped = await client.rpc("mark_order_offline_origin", {
+          _order: serverOrderId,
+          _captured_at: sale.createdAt,
+          _device: sale.deviceId,
+        });
+      }
       if (stamped.error) {
         // A database without the column yet keeps the sale; only the "late" mark
         // is missing, and that is not worth blocking a real sale over.
@@ -125,6 +138,16 @@ async function replaySale(
       if (error && !isAlreadySent(error.message)) throw error;
       status = "sent";
       await store.saveSale(sale.id, { status });
+      // The paper already went out at the till. Recording the print keeps the
+      // order's own trail honest and makes the station's print count agree.
+      for (const round of sale.baristaTicketRounds ?? []) {
+        const printed = await client.rpc("record_order_print", {
+          _order: serverOrderId,
+          _print_kind: "barista_ticket",
+          _round: round,
+        });
+        if (printed.error) console.warn("till print not recorded", printed.error.message);
+      }
     }
 
     const { error: payError } = await client.rpc("pay_order", {

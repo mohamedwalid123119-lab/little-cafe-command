@@ -7,6 +7,8 @@ export interface CartLine {
   unitPrice: number;
   quantity: number;
   notes?: string;
+  /** "barista" or "shisha", from the category the item was picked under. */
+  station?: string | null;
 }
 
 /**

@@ -17,6 +17,8 @@ export interface OfflineSaleItem {
   quantity: number;
   unitPrice: number;
   notes?: string | null;
+  /** Which station makes it: the till prints the barista lines on its own paper. */
+  station?: string | null;
 }
 
 export interface OfflineSale {
@@ -39,6 +41,11 @@ export interface OfflineSale {
   items: OfflineSaleItem[];
   /** The number printed on the paper ticket while the server has not named it yet. */
   localNumber: string;
+  /**
+   * Rounds whose barista ticket this till printed while it was offline. The
+   * station is told, so the same round is not printed twice.
+   */
+  baristaTicketRounds?: number[];
   status: OfflineSaleStatus;
   serverOrderId: string | null;
   attempts: number;

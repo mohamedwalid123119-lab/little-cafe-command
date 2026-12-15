@@ -52,6 +52,8 @@ type BaristaOrder = {
   }>;
   /** Shisha lines on this invoice, shown as a note: they are at the shisha station, not here. */
   shisha_line_count?: number;
+  /** Rounds the till already printed while it was offline. Never printed again here. */
+  offline_barista_ticket_rounds?: number[] | null;
 };
 
 type Branch = { id: string; name: string; is_main: boolean };
@@ -155,7 +157,7 @@ function Page() {
           id, order_number, tenant_id, branch_id, cash_session_id, order_type, status,
           payment_status, barista_status, barista_preparation_status, table_label, notes, total,
           created_at, sent_to_barista_at, barista_rejection_reason,
-          subtotal, discount, tax, payment_method,
+          subtotal, discount, tax, payment_method, offline_barista_ticket_rounds,
           order_items(id, product_name, quantity, unit_price, line_total, notes, station,
             round_no, sent_to_barista_at, barista_ready_at)
         `)
@@ -367,6 +369,12 @@ function Page() {
     for (const round of fresh) {
       if (printedOrders.current.has(round.key)) continue;
       printedOrders.current.add(round.key);
+      // The till printed this round on its own paper while it was offline. The
+      // round still shows here - the barista works it - it just does not print twice.
+      if (round.order.offline_barista_ticket_rounds?.includes(round.round)) {
+        noteBaristaPrint({ order: round.order.order_number, round: round.round, stage: "printed-at-till" });
+        continue;
+      }
       void printBaristaTicket(round);
     }
   }, [ordersQuery.isFetched, rounds]);
@@ -503,6 +511,9 @@ function Page() {
               )}
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold">{orderTypeLabel(order)}</span>
               {order.payment_status === "paid" && <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr("مدفوع", "Paid")}</span>}
+              {order.offline_barista_ticket_rounds?.includes(round.round) && (
+                <span className="rounded-full bg-slate-500/10 px-3 py-1 text-xs font-bold text-slate-700 dark:text-slate-300">{tr("التذكرة اتطبع من الكاشير", "Ticket printed at the till")}</span>
+              )}
               {order.payment_status !== "paid" && order.cash_session_id && closedSessionIds.has(order.cash_session_id) && (
                 <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tr("وردية مقفولة · غير محصّلة", "Shift closed · unpaid")}</span>
               )}

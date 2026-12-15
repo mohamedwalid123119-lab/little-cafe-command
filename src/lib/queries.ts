@@ -88,7 +88,7 @@ export const q = {
       queryKey: ["pos-catalog", t],
       queryFn: cachedRead(`pos-catalog:${t}`, async () => {
         const [categories, products] = await Promise.all([
-          run(supabase.from("categories").select("id, name").eq("tenant_id", t).is("deleted_at", null).eq("is_active", true).order("sort_order").order("name")),
+          run(supabase.from("categories").select("id, name, station").eq("tenant_id", t).is("deleted_at", null).eq("is_active", true).order("sort_order").order("name")),
           run(
             supabase
               .from("products")
