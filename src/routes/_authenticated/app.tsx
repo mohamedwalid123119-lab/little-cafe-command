@@ -8,6 +8,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { useAppPreferences } from "@/components/app-preferences";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { OfflineBanner } from "@/components/offline-banner";
 import { supabase } from "@/integrations/supabase/client";
 import { authService } from "@/lib/auth/service";
 import { activeNavItem, NAV_ITEMS } from "@/lib/nav";
@@ -209,6 +210,7 @@ function AppLayout() {
       <AppSidebar items={localizedItems} onSignOut={signOut} />
 
       <SidebarInset>
+        <OfflineBanner />
         {supportSession && (
           <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/40 bg-amber-500/10 px-4 py-3">
             <div className="min-w-0">
