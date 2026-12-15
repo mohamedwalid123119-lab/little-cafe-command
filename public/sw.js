@@ -100,7 +100,8 @@ self.addEventListener("fetch", (event) => {
           const response = await fetch(request);
           self.__docResponse = { ok: response.ok, status: response.status, type: response.type, redirected: response.redirected, url: response.url, cacheable: cacheableScreen(url, response) };
           if (cacheableScreen(url, response)) {
-            release(rememberScreen(request, response).catch(() => undefined));
+            self.__keepHeaders = [...response.headers.entries()];
+            release(rememberScreen(request, response).catch((error) => { self.__keepError = String(error && error.message ? error.message : error); }));
           } else {
             release();
           }
