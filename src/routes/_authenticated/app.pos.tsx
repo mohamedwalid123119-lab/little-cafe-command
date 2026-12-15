@@ -160,13 +160,13 @@ const paymentLabel: Record<string, string> = {
  */
 type OpenTableTicket = { orderId: string | null; orderNumber: number | string | null; total: number | null; tableLabel: string | null };
 
-function parseOpenTableTicket(error: unknown): OpenTableTicket | null {
+function parseTicketConflict(error: unknown, code: "open_table_ticket" | "target_table_has_ticket"): OpenTableTicket | null {
   const details = (error as { details?: unknown } | null)?.details;
   const raw = typeof details === "string" ? details : null;
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as { code?: string; order_id?: string; order_number?: number | string; total?: number | string; table_label?: string };
-    if (parsed?.code !== "open_table_ticket") return null;
+    if (parsed?.code !== code) return null;
     return {
       orderId: parsed.order_id ?? null,
       orderNumber: parsed.order_number ?? null,
@@ -176,6 +176,18 @@ function parseOpenTableTicket(error: unknown): OpenTableTicket | null {
   } catch {
     return null;
   }
+}
+
+function parseOpenTableTicket(error: unknown): OpenTableTicket | null {
+  return parseTicketConflict(error, "open_table_ticket");
+}
+
+/**
+ * The table a ticket is being moved to already carries an open bill. The server
+ * names that bill instead of merging the two, so the cashier decides.
+ */
+function parseTargetTableTicket(error: unknown): OpenTableTicket | null {
+  return parseTicketConflict(error, "target_table_has_ticket");
 }
 
 /** Thrown when the table already has an open ticket and the cashier must choose. */
@@ -425,6 +437,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const appendToOpenTable = useRef(false);
   /** The open bill on this table the cashier chose to add to, when there is one. */
   const [appendTarget, setAppendTarget] = useState<string | null>(null);
+  // Moving an open ticket to another table, and taking one line off it. Both used
+  // to be done by hand on the database at a live cafe, so the till does them now.
+  const [moveTableOpen, setMoveTableOpen] = useState(false);
+  const [moveTableTarget, setMoveTableTarget] = useState("");
+  const [moveTableConflict, setMoveTableConflict] = useState<OpenTableTicket | null>(null);
+  const [removeLineTarget, setRemoveLineTarget] = useState<{ id: string; name: string } | null>(null);
+  const [removeLineReason, setRemoveLineReason] = useState("");
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -1136,6 +1155,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     item_added: "إضافة صنف",
     item_updated: "تعديل صنف",
     item_removed: "حذف صنف",
+    table_moved: "نقل الطاولة",
   };
 
   const totals = useMemo(
@@ -1273,6 +1293,74 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       await refreshData();
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : "تعذر تعديل الطلب."),
+  });
+
+  /**
+   * A ticket the drawer is showing has just changed on the server: read it again so
+   * the totals and the lines on screen are the ones the database now holds.
+   */
+  async function reloadSelectedOrder(orderId: string) {
+    const { data } = await refetchOrders();
+    const updated = ((data ?? []) as OrderRow[]).find((row) => row.id === orderId);
+    if (updated) setSelectedOrder(updated);
+  }
+
+  /**
+   * Moving a guest to another table. A table number is only a label on the ticket,
+   * so the whole open bill moves together. A table that already carries an open
+   * ticket is never merged: the server names that ticket and the cashier chooses
+   * whether the two share the table or the move is dropped.
+   */
+  const moveTableMutation = useMutation({
+    mutationFn: async (input: { order: OrderRow; table: string; allowShared: boolean }) => {
+      const { error } = await (supabase as any).rpc("move_order_table", {
+        _order: input.order.id,
+        _table_label: input.table,
+        _allow_shared: input.allowShared,
+      });
+      if (error) throw error;
+      return input;
+    },
+    onSuccess: async ({ order, table }) => {
+      toast.success(`الفاتورة #${order.order_number ?? order.id.slice(0, 8)} اتنقلت من طاولة ${order.table_label ?? "—"} لطاولة ${table}.`);
+      setMoveTableOpen(false);
+      setMoveTableConflict(null);
+      setMoveTableTarget("");
+      await refreshData();
+      await reloadSelectedOrder(order.id);
+    },
+    onError: (error) => {
+      const ticket = parseTargetTableTicket(error);
+      if (ticket) {
+        setMoveTableConflict(ticket);
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : "تعذر نقل الفاتورة.");
+    },
+  });
+
+  /**
+   * Taking one line off an open ticket, even after the bar accepted it. The server
+   * recomputes the bill with the till's own formula and logs who removed what.
+   */
+  const removeTicketLineMutation = useMutation({
+    mutationFn: async (input: { orderId: string; itemId: string; reason: string }) => {
+      const { error } = await (supabase as any).rpc("remove_order_item", {
+        _order: input.orderId,
+        _item_id: input.itemId,
+        _reason: input.reason.trim() || null,
+      });
+      if (error) throw error;
+      return input;
+    },
+    onSuccess: async ({ orderId }) => {
+      toast.success("الصنف اتشال من الفاتورة، والإجمالي اتحسب من جديد.");
+      setRemoveLineTarget(null);
+      setRemoveLineReason("");
+      await refreshData();
+      await reloadSelectedOrder(orderId);
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر مسح الصنف."),
   });
 
   /**
@@ -1923,6 +2011,11 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     if (payMutation.isPending) return;
     setSelectedOrder(null);
     payMutation.reset();
+    setMoveTableOpen(false);
+    setMoveTableTarget("");
+    setMoveTableConflict(null);
+    setRemoveLineTarget(null);
+    setRemoveLineReason("");
   }
 
   async function saveDeliveryDetails(orderId: string) {
@@ -1988,6 +2081,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   }
 
   const activeSessionId: string | null = (session as { id?: string } | null)?.id ?? null;
+
+  // Lines can come off a ticket while it is open and unpaid, even after the bar
+  // took it. The last line stays: an empty ticket is not a ticket.
+  const canEditSelectedLines = canCollect
+    && Boolean(selectedOrder)
+    && !selectedOrder?.deleted_at
+    && ["draft", "pending"].includes(selectedOrder?.status ?? "")
+    && selectedOrder?.payment_status !== "paid"
+    && (selectedOrder?.order_items?.length ?? 0) > 1;
 
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -2925,11 +3027,28 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   </div>
                   <div className="mt-3 space-y-2 border-t pt-3">
                     {groupOrders.map((order) => (
-                      <button key={order.id} onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
-                        <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
-                        <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
-                        <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
-                      </button>
+                      <div key={order.id} className="flex items-stretch gap-2">
+                        <button onClick={() => setSelectedOrder(order)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right hover:border-primary">
+                          <span className="text-sm font-semibold">{group.orders.find((item) => item.id === order.id)?.additionNumber === 1 ? "الطلب الأساسي" : "إضافة #" + group.orders.find((item) => item.id === order.id)?.additionNumber} · فاتورة #{order.order_number ?? order.id.slice(0, 8)}</span>
+                          <span className="text-sm font-bold">{money(Number(order.total), tenant.currency)}</span>
+                          <span className="w-full text-xs text-muted-foreground">{statusText(order)} · {time(order.created_at)} · أضافها: {actorName(order.created_by)}</span>
+                        </button>
+                        {canCollect && (
+                          <button
+                            type="button"
+                            title={`نقل فاتورة #${order.order_number ?? order.id.slice(0, 8)} لطاولة تانية`}
+                            onClick={() => {
+                              setSelectedOrder(order);
+                              setMoveTableOpen(true);
+                              setMoveTableTarget("");
+                              setMoveTableConflict(null);
+                            }}
+                            className="shrink-0 self-center rounded-lg border border-primary/40 px-3 py-2 text-xs font-bold text-primary"
+                          >
+                            نقل طاولة
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                   <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
@@ -3255,6 +3374,31 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         </div>
       )}
 
+      {removeLineTarget && selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3" onClick={() => { if (!removeTicketLineMutation.isPending) setRemoveLineTarget(null); }}>
+          <section role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <h3 className="text-lg font-black">مسح صنف من الفاتورة</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              هيتشال «{removeLineTarget.name}» من الفاتورة #{selectedOrder.order_number ?? selectedOrder.id.slice(0, 8)}، والإجمالي هيتحسب من جديد. الفاتورة هتفضل مفتوحة.
+            </p>
+            <label className="mt-4 block text-sm font-semibold">سبب المسح (اختياري)
+              <textarea value={removeLineReason} onChange={(event) => setRemoveLineReason(event.target.value)} maxLength={300} rows={2} placeholder="مثال: العميل غير الطلب" className="mt-2 w-full rounded-xl border bg-background p-3" />
+            </label>
+            <div className="mt-4 flex gap-2">
+              <button type="button" disabled={removeTicketLineMutation.isPending} onClick={() => setRemoveLineTarget(null)} className="min-h-11 flex-1 rounded-xl border px-4 font-bold disabled:opacity-50">رجوع</button>
+              <button
+                type="button"
+                disabled={removeTicketLineMutation.isPending}
+                onClick={() => removeTicketLineMutation.mutate({ orderId: selectedOrder.id, itemId: removeLineTarget.id, reason: removeLineReason })}
+                className="min-h-11 flex-1 rounded-xl bg-red-700 px-4 font-bold text-white disabled:opacity-50"
+              >
+                {removeTicketLineMutation.isPending ? "جارٍ المسح..." : "تأكيد المسح"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {selectedOrder && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" onClick={closeOrderDetails}>
           <section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -3281,9 +3425,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               <div className="rounded-xl bg-muted/50 p-3"><p className="text-muted-foreground">الدفع</p><b>{paymentLabel[selectedOrder.payment_method ?? ""] ?? "لم يتم الدفع"}</b></div>
             </div>
             <div className="mt-4 overflow-hidden rounded-xl border">
-              <div className="grid grid-cols-[1fr_auto_auto] gap-2 bg-muted p-3 text-xs font-bold"><span>الصنف</span><span>الكمية</span><span>الإجمالي</span></div>
+              <div className={`grid ${canEditSelectedLines ? "grid-cols-[1fr_auto_auto_auto]" : "grid-cols-[1fr_auto_auto]"} gap-2 bg-muted p-3 text-xs font-bold`}><span>الصنف</span><span>الكمية</span><span>الإجمالي</span>{canEditSelectedLines && <span>مسح</span>}</div>
               {(selectedOrder.order_items ?? []).map((item, i) => (
-                <div key={i} className="grid grid-cols-[1fr_auto_auto] gap-2 border-t p-3 text-sm">
+                <div key={i} className={`grid ${canEditSelectedLines ? "grid-cols-[1fr_auto_auto_auto]" : "grid-cols-[1fr_auto_auto]"} items-start gap-2 border-t p-3 text-sm`}>
                   <div>{item.product_name}{item.notes && <p className="mt-1 whitespace-pre-wrap rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"><b>تعليق الباريستا:</b> {item.notes}</p>}
                     {Number(item.refunded_quantity ?? 0) > 0 && (
                       <p className="mt-1 rounded-md bg-rose-500/10 p-2 text-xs font-bold text-rose-700 dark:text-rose-300">
@@ -3294,6 +3438,16 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                   </div>
                   <span>{item.quantity}</span>
                   <b>{money(Number(item.line_total ?? Number(item.unit_price ?? 0) * item.quantity), tenant.currency)}</b>
+                  {canEditSelectedLines && (item.id ? (
+                    <button
+                      type="button"
+                      title={`مسح «${item.product_name}» من الفاتورة`}
+                      onClick={() => { setRemoveLineTarget({ id: item.id as string, name: item.product_name }); setRemoveLineReason(""); }}
+                      className="rounded-lg border border-red-500/40 px-2 py-1 text-xs font-bold text-red-700 dark:text-red-300"
+                    >
+                      مسح
+                    </button>
+                  ) : <span />)}
                 </div>
               ))}
             </div>
@@ -3310,6 +3464,61 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </>
               )}
             </div>
+            {canCollect && !selectedOrder.deleted_at && ["draft", "pending"].includes(selectedOrder.status) && selectedOrder.payment_status !== "paid" && (
+              <div className="mt-4 rounded-xl border border-primary/30 p-3">
+                <h4 className="font-bold">تعديل الفاتورة</h4>
+                {selectedOrder.order_type !== "dine_in" ? (
+                  <p className="mt-1 text-xs text-muted-foreground">نقل الطاولة متاح لطلبات الصالة بس. لمسح صنف استخدم زر «مسح» جنب الصنف.</p>
+                ) : moveTableOpen ? (
+                  <div className="mt-2 space-y-2">
+                    <label className="block text-sm font-semibold">الطاولة الجديدة
+                      <select
+                        value={moveTableTarget}
+                        onChange={(event) => { setMoveTableTarget(event.target.value); setMoveTableConflict(null); }}
+                        className="mt-1 h-10 w-full rounded-lg border bg-background px-3"
+                      >
+                        <option value="">اختار رقم الطاولة</option>
+                        {Array.from({ length: 100 }, (_, index) => String(index + 1))
+                          .filter((table) => table !== (selectedOrder.table_label ?? "").trim())
+                          .map((table) => (
+                            <option key={table} value={table}>{table}</option>
+                          ))}
+                      </select>
+                    </label>
+                    {moveTableConflict && (
+                      <div role="alertdialog" aria-label="الطاولة عليها فاتورة مفتوحة" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-3 text-sm dark:bg-amber-950/40">
+                        <p className="font-black text-amber-900 dark:text-amber-200">
+                          الطاولة {moveTableConflict.tableLabel} عليها فاتورة مفتوحة رقم #{moveTableConflict.orderNumber ?? "—"} بمبلغ {money(Number(moveTableConflict.total ?? 0), tenant.currency)}
+                        </p>
+                        <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
+                          لو نقلت، الفاتورتين هيبقوا على نفس الطاولة، كل واحدة بذمتها. مش هيتدمجوا ومش هيتلغوا.
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" disabled={moveTableMutation.isPending} onClick={() => moveTableMutation.mutate({ order: selectedOrder, table: moveTableTarget, allowShared: true })} className="min-h-10 flex-1 rounded-lg bg-amber-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+                            {moveTableMutation.isPending ? "جارٍ النقل..." : "انقل برضه"}
+                          </button>
+                          <button type="button" disabled={moveTableMutation.isPending} onClick={() => setMoveTableConflict(null)} className="min-h-10 flex-1 rounded-lg border px-3 py-2 text-sm font-bold disabled:opacity-50">
+                            إلغاء
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={!moveTableTarget || moveTableMutation.isPending} onClick={() => moveTableMutation.mutate({ order: selectedOrder, table: moveTableTarget, allowShared: false })} className="min-h-10 flex-1 rounded-lg border border-primary px-3 py-2 text-sm font-bold text-primary disabled:opacity-40">
+                        {moveTableMutation.isPending ? "جارٍ النقل..." : `نقل الفاتورة لطاولة ${moveTableTarget || "..."}`}
+                      </button>
+                      <button type="button" onClick={() => { setMoveTableOpen(false); setMoveTableTarget(""); setMoveTableConflict(null); }} className="min-h-10 rounded-lg border px-3 py-2 text-sm font-bold">
+                        رجوع
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => { setMoveTableOpen(true); setMoveTableTarget(""); setMoveTableConflict(null); }} className="mt-2 w-full rounded-xl border border-primary py-3 font-bold text-primary">
+                    نقل الفاتورة لطاولة تانية
+                  </button>
+                )}
+              </div>
+            )}
             {selectedOrder.notes && <p className="mt-3 rounded-xl bg-muted p-3 text-sm">ملاحظات الطلب / العميل: {selectedOrder.notes}</p>}
             {orderDelivery && (
               <div className="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-sm">
@@ -3428,8 +3637,15 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                       {event.event_type === "item_added" || event.event_type === "item_removed" ? (
                         <p className="mt-1 text-xs text-muted-foreground">
                           {String(event.details.product_name ?? "")} · كمية {String(event.details.quantity ?? "")}
+                          {typeof event.details.reason === "string" && event.details.reason ? ` · السبب: ${event.details.reason}` : ""}
                         </p>
                       ) : null}
+                      {event.event_type === "table_moved" && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          من طاولة {String(event.details.from_table ?? "—")} لطاولة {String(event.details.to_table ?? "—")}
+                          {typeof event.details.shared_with === "string" && event.details.shared_with ? ` · مع فاتورة ${event.details.shared_with}` : ""}
+                        </p>
+                      )}
                       {event.event_type === "item_updated" && (
                         <p className="mt-1 text-xs text-muted-foreground">
                           {String(event.details.old_quantity ?? "")} ← {String(event.details.new_quantity ?? "")} · {String(event.details.new_product_name ?? event.details.old_product_name ?? "")}
