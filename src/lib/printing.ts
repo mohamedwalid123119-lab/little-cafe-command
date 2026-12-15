@@ -712,32 +712,36 @@ function shiftSheetCss(px: (base: number) => string): string {
   return `
   @page { size: 80mm auto; margin: 4mm; }
   * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
   body {
-    margin: 0;
-    padding: 0;
     font-family: "Tajawal", "Cairo", "Segoe UI", Tahoma, sans-serif;
     color: #111;
-    background: #fff;
-    width: 72mm;
+    /* 80mm of paper leaves about 72mm the head can actually print. The sheet is
+       64mm wide and centred in that, so no letter ever sits in the printer's
+       non-printing edge, whatever the driver adds. */
+    width: 64mm;
+    margin: 0 auto;
     font-size: ${px(12)};
+    overflow-wrap: anywhere;
   }
   .head { text-align: center; border-bottom: 1px dashed #111; padding-bottom: 6px; }
-  .head h1 { margin: 0; font-size: ${px(18)}; letter-spacing: .5px; }
+  .head h1 { margin: 0; font-size: ${px(16)}; line-height: 1.2; }
   .head p { margin: 2px 0 0; font-size: ${px(10)}; color: #333; }
-  .title { text-align: center; margin: 8px 0 4px; font-size: ${px(14)}; font-weight: 800; }
+  .title { text-align: center; margin: 8px 0 4px; font-size: ${px(13)}; font-weight: 800; }
   .window { text-align: center; font-size: ${px(10)}; color: #333; margin-bottom: 6px; }
-  .big { text-align: center; border: 1px solid #111; border-radius: 6px; padding: 6px; margin: 6px 0; }
+  .big { text-align: center; border: 1px solid #111; border-radius: 6px; padding: 6px 4px; margin: 6px 0; }
   .big span { display: block; font-size: ${px(10)}; color: #444; }
-  .big b { font-size: ${px(20)}; }
-  .grid { display: flex; gap: 6px; margin: 4px 0 8px; }
-  .grid div { flex: 1; border: 1px solid #ccc; border-radius: 6px; padding: 4px; text-align: center; }
+  .big b { font-size: ${px(18)}; }
+  .grid { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+  .grid div { flex: 1 1 calc(50% - 2px); min-width: 0; border: 1px solid #ccc; border-radius: 6px; padding: 3px; text-align: center; }
   .grid span { display: block; font-size: ${px(9)}; color: #555; }
-  .grid b { font-size: ${px(12)}; }
+  .grid b { font-size: ${px(11)}; }
   h2 { font-size: ${px(11)}; margin: 8px 0 2px; padding-bottom: 2px; border-bottom: 1px solid #111; }
-  table { width: 100%; border-collapse: collapse; }
-  td { padding: 3px 0; font-size: ${px(11)}; border-bottom: 1px dotted #ccc; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td { padding: 3px 0; font-size: ${px(11)}; border-bottom: 1px dotted #ccc; vertical-align: top; overflow-wrap: anywhere; }
+  td + td { padding-inline-start: 2mm; }
   td small { color: #666; font-size: ${px(9)}; }
-  td.amount { text-align: left; font-weight: 700; white-space: nowrap; }
+  td.amount { width: 34%; text-align: left; font-weight: 700; white-space: nowrap; }
   html[dir="rtl"] td.amount { text-align: left; }
   tr:last-child td { border-bottom: 0; }
   .muted { color: #777; text-align: center; }
