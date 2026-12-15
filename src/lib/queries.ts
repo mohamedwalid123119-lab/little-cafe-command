@@ -86,7 +86,7 @@ export const q = {
   posCatalog: (t: string) =>
     queryOptions({
       queryKey: ["pos-catalog", t],
-      queryFn: async () => {
+      queryFn: cachedRead(`pos-catalog:${t}`, async () => {
         const [categories, products] = await Promise.all([
           run(supabase.from("categories").select("id, name").eq("tenant_id", t).is("deleted_at", null).eq("is_active", true).order("sort_order").order("name")),
           run(
@@ -101,7 +101,7 @@ export const q = {
           ),
         ]);
         return { categories, products };
-      },
+      }),
     }),
   openSession: (t: string, branch: string) =>
     queryOptions({
@@ -131,7 +131,9 @@ export const q = {
   tenant: (t: string) =>
     queryOptions({
       queryKey: ["tenant", t],
-      queryFn: () => run(supabase.from("tenants").select("*").eq("id", t).single()),
+      // The till draws itself from these three even with no connection, so each
+      // answers from the last good snapshot instead of failing.
+      queryFn: cachedRead(`tenant:${t}`, () => run(supabase.from("tenants").select("*").eq("id", t).single())),
     }),
   ingredients: (t: string) =>
     queryOptions({
@@ -220,7 +222,7 @@ export const q = {
   branches: (t: string) =>
     queryOptions({
       queryKey: ["branches", t],
-      queryFn: () => run(supabase.from("branches").select("*").eq("tenant_id", t).order("is_main", { ascending: false }).order("name")),
+      queryFn: cachedRead(`branches:${t}`, () => run(supabase.from("branches").select("*").eq("tenant_id", t).order("is_main", { ascending: false }).order("name"))),
     }),
   subscription: (t: string) =>
     queryOptions({
