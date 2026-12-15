@@ -82,7 +82,10 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/api/")
   ) return;
 
-  if (request.mode === "navigate") {
+  const isDocument = request.mode === "navigate" || request.destination === "document";
+  self.__docProbe = { url: request.url, mode: request.mode, destination: request.destination, isDocument, at: Date.now() };
+
+  if (isDocument) {
     // The screen the till was on is kept so the same screen can open with no
     // connection: the app then runs on the sales, shifts and stock snapshots the
     // device already holds. The network still wins whenever it answers.
