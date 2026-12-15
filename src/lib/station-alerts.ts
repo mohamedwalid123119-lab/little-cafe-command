@@ -1,25 +1,21 @@
 // The ring a station hears when work lands on it.
 //
-// A soft chime disappears under a grinder and a room full of people, so this is
-// deliberately an alarm: three harsh square-wave beeps in a burst, the burst
-// repeating almost every second for thirty seconds - long enough to walk back to
-// the screen - and stopping the moment the station handles it. Each station can
-// be muted on its own device, and a muted station still shows the alert, it just
-// does not make a sound.
+// One ring for every station, because this is the one the cafe picked out: a
+// square wave warbling between 880 Hz and 1250 Hz, switching every fifth of a
+// second, at almost full amplitude. It is deliberately unpleasant - it has to
+// cut through a grinder and a full room - and it runs for thirty seconds, or
+// until the station handles the ticket, whichever comes first. Each station can
+// be muted on its own device, and a muted station still shows the alert on
+// screen.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const RING_MS = 30000;
-// One burst almost every second: urgent without becoming a single continuous
-// tone nobody can talk over.
-const CHIME_GAP_MS = 900;
-// Loud on purpose. The old chime peaked at 0.18 of full scale, which a phone
-// speaker in a cafe simply does not carry.
-const RING_PEAK = 0.7;
-const BEEP_SECONDS = 0.11;
-const BEEP_GAP_SECONDS = 0.05;
-// Alternating pitch reads as an alarm; the same note three times reads as a beep.
-const BURST_HZ = [1250, 1650, 1250];
+/** How long each of the two notes holds before the other takes over. */
+const NOTE_SECONDS = 0.2;
+const LOW_HZ = 880;
+const HIGH_HZ = 1250;
+const RING_PEAK = 0.95;
 
 function mutedKey(station: string) {
   return `cafeos-alerts-muted:${station}`;
@@ -51,7 +47,8 @@ export function useStationRing(station: string, options?: { autoArm?: boolean })
   const [muted, setMuted] = useState(() => readMuted(station));
   const [ringing, setRinging] = useState<string | null>(null);
   const context = useRef<AudioContext | null>(null);
-  const chimeTimer = useRef<number | null>(null);
+  const oscillator = useRef<OscillatorNode | null>(null);
+  const amplifier = useRef<GainNode | null>(null);
   const stopTimer = useRef<number | null>(null);
   const mutedRef = useRef(muted);
 
@@ -59,49 +56,40 @@ export function useStationRing(station: string, options?: { autoArm?: boolean })
     mutedRef.current = muted;
   }, [muted]);
 
-  const clearTimers = useCallback(() => {
-    if (chimeTimer.current !== null) {
-      window.clearInterval(chimeTimer.current);
-      chimeTimer.current = null;
-    }
+  /** Silences whatever is ringing now, without waiting for the 30 seconds. */
+  const silence = useCallback(() => {
     if (stopTimer.current !== null) {
       window.clearTimeout(stopTimer.current);
       stopTimer.current = null;
     }
+    const audio = context.current;
+    const gain = amplifier.current;
+    const osc = oscillator.current;
+    amplifier.current = null;
+    oscillator.current = null;
+    if (audio && gain) {
+      const now = audio.currentTime;
+      try {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+      } catch {
+        // A gain already ramping is left to finish; the oscillator stops anyway.
+      }
+    }
+    if (osc) {
+      try {
+        osc.stop((audio?.currentTime ?? 0) + 0.03);
+      } catch {
+        // Already stopped.
+      }
+    }
   }, []);
 
   const stop = useCallback(() => {
-    clearTimers();
+    silence();
     setRinging(null);
-  }, [clearTimers]);
-
-  const chime = useCallback(() => {
-    const audio = context.current;
-    if (!audio || audio.state !== "running" || mutedRef.current) return;
-    const start = audio.currentTime;
-    const gain = audio.createGain();
-    gain.connect(audio.destination);
-
-    let at = start;
-    for (const hz of BURST_HZ) {
-      const osc = audio.createOscillator();
-      // A square wave is bright and cutting - the point of the whole thing.
-      osc.type = "square";
-      osc.frequency.setValueAtTime(hz, at);
-      osc.connect(gain);
-      osc.start(at);
-      osc.stop(at + BEEP_SECONDS);
-      at += BEEP_SECONDS + BEEP_GAP_SECONDS;
-    }
-
-    // One envelope over the burst: it opens hard on the first beep and closes at
-    // the end of the last one, so the gaps between beeps stay silent.
-    const end = at - BEEP_GAP_SECONDS;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(RING_PEAK, start + 0.01);
-    gain.gain.setValueAtTime(RING_PEAK, Math.max(start + 0.011, end - 0.02));
-    gain.gain.exponentialRampToValueAtTime(0.0001, end);
-  }, []);
+  }, [silence]);
 
   const arm = useCallback(async () => {
     try {
@@ -110,22 +98,58 @@ export function useStationRing(station: string, options?: { autoArm?: boolean })
       if (!context.current) context.current = new AudioContextClass();
       await context.current.resume();
       setArmed(true);
-      chime();
     } catch {
       // A browser that refuses audio still shows the alert on screen.
     }
-  }, [chime]);
+  }, []);
 
   const ring = useCallback((key: string) => {
     setRinging((current) => (current === key ? current : key));
-    if (chimeTimer.current !== null) return;
-    chime();
-    chimeTimer.current = window.setInterval(chime, CHIME_GAP_MS);
+    if (stopTimer.current !== null) return; // already ringing
+
+    const audio = context.current;
+    if (!audio || audio.state !== "running" || mutedRef.current) {
+      // Still show it for the full thirty seconds; only the sound is missing.
+      stopTimer.current = window.setTimeout(() => {
+        stopTimer.current = null;
+        setRinging(null);
+      }, RING_MS);
+      return;
+    }
+
+    const start = audio.currentTime;
+    const end = start + RING_MS / 1000;
+
+    const gain = audio.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(RING_PEAK, start + 0.01);
+    gain.connect(audio.destination);
+
+    const osc = audio.createOscillator();
+    // A square wave is bright and cutting, which is the whole point.
+    osc.type = "square";
+    // The two notes alternate for the entire ring, one schedule, no gaps: a
+    // chain of separate beeps leaves silent seams a noisy bar swallows.
+    let at = start;
+    let index = 0;
+    while (at < end) {
+      osc.frequency.setValueAtTime(index % 2 === 0 ? LOW_HZ : HIGH_HZ, at);
+      at += NOTE_SECONDS;
+      index += 1;
+    }
+    osc.connect(gain);
+    osc.start(start);
+    osc.stop(end);
+
+    oscillator.current = osc;
+    amplifier.current = gain;
     stopTimer.current = window.setTimeout(() => {
-      clearTimers();
+      stopTimer.current = null;
+      amplifier.current = null;
+      oscillator.current = null;
       setRinging(null);
     }, RING_MS);
-  }, [chime, clearTimers]);
+  }, []);
 
   const toggleMute = useCallback(() => {
     setMuted((current) => {
@@ -135,15 +159,16 @@ export function useStationRing(station: string, options?: { autoArm?: boolean })
       } catch {
         // A device that refuses storage still keeps the choice for this session.
       }
-      if (!next) void arm();
+      if (next) silence();
+      else void arm();
       // A muted station should not hear its phone either.
       void import("@/lib/push").then((push) => push.syncPushMute(next)).catch(() => undefined);
       return next;
     });
-  }, [arm, station]);
+  }, [arm, silence, station]);
 
-  // A browser tab that was hidden when the ring started keeps the timers honest.
-  useEffect(() => () => clearTimers(), [clearTimers]);
+  // A tab that closes mid-ring must not leave an oscillator running.
+  useEffect(() => () => silence(), [silence]);
 
   useEffect(() => {
     if (!options?.autoArm) return;
