@@ -383,6 +383,58 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /**
+ * A read-only probe for the report sender, for when a close produces no message:
+ * does this Worker hold the bot token, does the database accept it, is anything
+ * queued, and does Telegram still know the bot? It never returns the token and
+ * never sends a message. The caller proves itself with the push shared secret,
+ * the same one the station uses, and the database checks it.
+ */
+async function handleReportStatus(request: Request, env: ReportEnv): Promise<Response> {
+  const secret = request.headers.get("x-push-secret") ?? "";
+  try {
+    const targets = await serviceRpc<{ ok?: boolean }>(env, "push_targets", {
+      _secret: secret,
+      _tenant: null,
+      _roles: [],
+    });
+    if (!targets?.ok) return jsonResponse({ error: "forbidden" }, 403);
+  } catch (error) {
+    console.error("report status probe failed", error);
+    return jsonResponse({ error: "lookup failed" }, 502);
+  }
+
+  const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
+  const status: Record<string, unknown> = {
+    token_present: token.length > 0,
+    token_length: token.length,
+    database_accepts_token: false,
+    queued_rows: 0,
+    bot: null,
+  };
+  if (!token) return jsonResponse(status);
+
+  try {
+    const rows = await serviceRpc<unknown[]>(env, "telegram_due_reports", { _token: token });
+    status.database_accepts_token = true;
+    status.queued_rows = Array.isArray(rows) ? rows.length : 0;
+  } catch (error) {
+    status.database_accepts_token = false;
+    status.database_error = String((error as Error)?.message ?? error).slice(0, 200);
+  }
+
+  try {
+    const answer = (await fetch(`${TELEGRAM_API}/bot${token}/getMe`).then((response) => response.json())) as {
+      ok?: boolean;
+      result?: { username?: string };
+    };
+    status.bot = answer?.ok ? (answer.result?.username ?? null) : "rejected";
+  } catch {
+    status.bot = "unreachable";
+  }
+  return jsonResponse(status);
+}
+
+/**
  * The station's phone, rung from here.
  *
  * The database trigger posts one event; this worker asks the database which
@@ -474,6 +526,10 @@ export default {
     if (path === "/api/telegram/webhook") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleTelegramWebhook(request, env as ReportEnv);
+    }
+    if (path === "/api/reports/status") {
+      if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+      return handleReportStatus(request, env as ReportEnv);
     }
     if (path === "/api/push/send") {
       // A GET is how a station asks whether this sender exists at all.
