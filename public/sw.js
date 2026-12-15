@@ -34,8 +34,8 @@ function screenKey(pathname) {
 
 function cacheableScreen(url, response) {
   if (!response || !response.ok) return false;
-  // Judge the page that actually answered, so a signed-out bounce to /auth is
-  // never kept as the screen the till reopens with.
+  // Judge the page that actually answered, so a signed-out bounce to the sign-in
+  // page is never kept as the screen the till reopens with.
   const finalUrl = new URL(response.url || url.toString());
   if (finalUrl.origin !== self.location.origin) return false;
   if (finalUrl.pathname === OFFLINE_URL) return false;
@@ -43,14 +43,22 @@ function cacheableScreen(url, response) {
   return true;
 }
 
-async function rememberScreen(request, response) {
-  const cache = await caches.open(SCREEN_CACHE);
-  await cache.put(screenKey(new URL(request.url).pathname), response.clone());
-  const keys = await cache.keys();
-  const overflow = keys.length - SCREEN_LIMIT;
-  for (let index = 0; index < overflow; index += 1) {
-    await cache.delete(keys[index]);
-  }
+/**
+ * Keeps a copy of the screen. The copy has to be taken before the page is handed
+ * the response: once it starts reading the body, cloning it throws.
+ */
+function rememberScreen(request, response) {
+  const key = screenKey(new URL(request.url).pathname);
+  const copy = response.clone();
+  return (async () => {
+    const cache = await caches.open(SCREEN_CACHE);
+    await cache.put(key, copy);
+    const keys = await cache.keys();
+    const overflow = keys.length - SCREEN_LIMIT;
+    for (let index = 0; index < overflow; index += 1) {
+      await cache.delete(keys[index]);
+    }
+  })();
 }
 
 async function cachedScreen(request) {
@@ -85,7 +93,6 @@ self.addEventListener("fetch", (event) => {
   ) return;
 
   const isDocument = request.mode === "navigate" || request.destination === "document";
-  self.__docProbe = { url: request.url, mode: request.mode, destination: request.destination, isDocument, at: Date.now() };
 
   if (isDocument) {
     // The screen the till was on is kept so the same screen can open with no
@@ -98,10 +105,8 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const response = await fetch(request);
-          self.__docResponse = { ok: response.ok, status: response.status, type: response.type, redirected: response.redirected, url: response.url, cacheable: cacheableScreen(url, response) };
           if (cacheableScreen(url, response)) {
-            self.__keepHeaders = [...response.headers.entries()];
-            release(rememberScreen(request, response).catch((error) => { self.__keepError = String(error && error.message ? error.message : error); }));
+            release(rememberScreen(request, response).catch(() => undefined));
           } else {
             release();
           }
