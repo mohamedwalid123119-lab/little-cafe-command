@@ -1,10 +1,4 @@
-import type {
-  CafePrintSettings,
-  ShiftBillDetail,
-  ShiftBillsReportInput,
-  ShiftItemsReportInput,
-  ShiftReportInput,
-} from "@/lib/printing";
+import type { CafePrintSettings, ShiftItemsReportInput, ShiftReportInput } from "@/lib/printing";
 
 /**
  * What public.shift_summary returns: a shift's own figures, added up by the
@@ -216,52 +210,6 @@ export function buildShiftItemsReportInput(
         sales: Number(row.sales ?? 0),
       })),
       collectedSales: Number(summary.sales ?? 0),
-      ...(context.printedAt ? { printedAt: context.printedAt } : {}),
-    },
-  };
-}
-
-/** What public.shift_bills returns: every bill of a shift with its lines. */
-export type ShiftBillsPayload = {
-  session: { id: string; branch_id: string; status: string; opened_at: string; closed_at: string | null };
-  bills: ShiftBillDetail[];
-};
-
-/**
- * A saved shift turned into the bill-by-bill sheet. This is the report the owner
- * asks for, not one the close prints, so it is built on demand from the shift's
- * own bills and reads the same way on paper and in a tab.
- */
-export function buildShiftBillsReportInput(
-  payload: ShiftBillsPayload,
-  context: ShiftReportContext,
-): { ok: true; input: ShiftBillsReportInput } | { ok: false; missing: string[] } {
-  const session = payload?.session;
-  if (!session) return { ok: false, missing: ["الوردية نفسها (shift_bills ما رجعش بيانات)"] };
-  const missing: string[] = [];
-  if (session.closed_at == null) missing.push("وقت الإغلاق (closed_at) — الوردية لسه مفتوحة");
-  if (missing.length) return { ok: false, missing };
-
-  return {
-    ok: true,
-    input: {
-      cafeName: context.cafeName,
-      ...(context.branchName ? { branchName: context.branchName } : {}),
-      currency: context.currency,
-      ...(context.language ? { language: context.language } : {}),
-      ...(context.settings ? { settings: context.settings } : {}),
-      openedAt: session.opened_at,
-      closedAt: session.closed_at as string,
-      bills: (payload.bills ?? []).map((bill) => ({
-        ...bill,
-        items: (bill.items ?? []).map((line) => ({
-          name: String(line.name ?? ""),
-          quantity: Number(line.quantity ?? 0),
-          unit_price: Number(line.unit_price ?? 0),
-          line_total: Number(line.line_total ?? 0),
-          notes: line.notes ?? null,
-        })),
-      })),
       ...(context.printedAt ? { printedAt: context.printedAt } : {}),
     },
   };

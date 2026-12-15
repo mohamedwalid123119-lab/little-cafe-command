@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildShiftBillsHtml,
   buildShiftClosePackHtml,
   buildShiftItemsReportHtml,
   buildShiftReportHtml,
   type ShiftReportInput,
 } from "./printing";
 import {
-  buildShiftBillsReportInput,
   buildShiftItemsReportInput,
   buildShiftReportInput,
-  type ShiftBillsPayload,
   type ShiftSummaryPayload,
 } from "./shift-report";
 
@@ -154,76 +151,5 @@ describe("the two sheets a shift close hands the printer", () => {
     // Every line of the standalone close sheet is in the pack, in order.
     const body = alone.slice(alone.indexOf("<body>") + 6, alone.indexOf("</body>"));
     expect(pack).toContain(body.trimEnd());
-  });
-});
-
-describe("the bill-by-bill sheet asked for from the reports page", () => {
-  const payload: ShiftBillsPayload = {
-    session: { id: "s-1", branch_id: "b-1", status: "closed", opened_at: "2026-12-15T16:00:00.000Z", closed_at: "2026-12-15T23:30:00.000Z" },
-    bills: [
-      {
-        order_number: 141,
-        table_label: "24",
-        order_type: "dine_in",
-        created_at: "2026-12-15T19:15:00.000Z",
-        paid_at: "2026-12-15T19:40:00.000Z",
-        payment_method: "cash",
-        payment_status: "paid",
-        status: "completed",
-        subtotal: 370,
-        discount: 0,
-        tax: 0,
-        service: 0,
-        total: 370,
-        refunded_amount: 0,
-        cashier: "أحمد",
-        items: [
-          { name: "كابتشينو - عادي", quantity: 2, unit_price: 80, line_total: 160, notes: "سكر زيادة" },
-          { name: "مياه صغيرة", quantity: 1, unit_price: 15, line_total: 15, notes: null },
-        ],
-      },
-      {
-        order_number: 142,
-        table_label: null,
-        order_type: "takeaway",
-        created_at: "2026-12-15T20:00:00.000Z",
-        paid_at: null,
-        payment_method: null,
-        payment_status: "unpaid",
-        status: "pending",
-        subtotal: 25,
-        discount: 0,
-        tax: 0,
-        service: 0,
-        total: 25,
-        refunded_amount: 0,
-        cashier: "منى",
-        items: [{ name: "مياه صغيرة", quantity: 1, unit_price: 25, line_total: 25, notes: null }],
-      },
-    ],
-  };
-
-  it("prints every bill with its number, table, lines and total", () => {
-    const html = buildShiftBillsHtml(built(buildShiftBillsReportInput(payload, context)).input);
-    expect(html).toContain("فاتورة #141");
-    expect(html).toContain("طاولة 24");
-    expect(html).toContain("2 × 80 EGP");
-    expect(html).toContain("سكر زيادة");
-    expect(html).toContain("370 EGP");
-    expect(html).toContain("فاتورة #142");
-    expect(html).toContain("غير محصلة");
-    expect(html).toContain("أحمد");
-  });
-
-  it("is a page he can read and print, not only a receipt", () => {
-    const html = buildShiftBillsHtml(built(buildShiftBillsReportInput(payload, context)).input);
-    expect(html).toContain("@media screen");
-    expect(html).toContain("اطبع / احفظ PDF");
-    expect(html).toContain("@media print { .sheet-actions { display: none; } }");
-  });
-
-  it("refuses an open shift, like the other sheets", () => {
-    const open: ShiftBillsPayload = { ...payload, session: { ...payload.session, closed_at: null } };
-    expect(buildShiftBillsReportInput(open, context).ok).toBe(false);
   });
 });

@@ -11,12 +11,10 @@ import { Money } from "@/components/money";
 import { ORDER_TYPE_LABELS, PAYMENT_LABELS, presetRange, todayIn, type DashboardData } from "@/lib/dashboard";
 import { csvDownload, localDateTime, money2 } from "@/lib/csv";
 import { canSeeCosts, type TenantRole } from "@/lib/permissions";
-import { buildShiftBillsHtml, buildShiftItemsReportHtml, buildShiftReportHtml, printCafeHtml } from "@/lib/printing";
+import { buildShiftItemsReportHtml, buildShiftReportHtml, printCafeHtml } from "@/lib/printing";
 import {
-  buildShiftBillsReportInput,
   buildShiftItemsReportInput,
   buildShiftReportInput,
-  type ShiftBillsPayload,
   type ShiftSummaryPayload,
 } from "@/lib/shift-report";
 import { resolveTicketSettings, useTicketSettingsRows } from "@/lib/ticket-settings";
@@ -364,35 +362,6 @@ function Reports({
       if (!frame) throw new Error("المتصفح رفض يفتح نافذة الطباعة. جرّب تاني.");
     } catch (error) {
       setShiftPrintError(error instanceof Error ? error.message : "تعذر طباعة تقرير الوردية.");
-    } finally {
-      setPrintingShift(null);
-    }
-  }
-
-  /**
-   * Every bill of a closed shift, itemized. This one is a page rather than a
-   * straight print: a busy shift runs metres of paper, so it opens in its own
-   * tab to be read, printed on 80mm or saved, and the page carries its own print
-   * button.
-   */
-  async function openSavedShiftBills(shift: ShiftRow) {
-    if (shift.status !== "closed") {
-      refuseOpenShift();
-      return;
-    }
-    setPrintingShift(`${shift.id}:bills`);
-    setShiftPrintError("");
-    try {
-      const { data, error } = await (supabase as any).rpc("shift_bills", { _session: shift.id });
-      if (error) throw new Error(`تعذر قراءة فواتير الوردية من قاعدة البيانات: ${error.message}`);
-      const built = buildShiftBillsReportInput(data as ShiftBillsPayload, shiftSheetContext(shift));
-      if (!built.ok) {
-        throw new Error(`الوردية المحفوظة ناقصة ${built.missing.join("، ")}، فمفيش فواتير بأرقام ناقصة.`);
-      }
-      const page = window.open(URL.createObjectURL(new Blob([buildShiftBillsHtml(built.input)], { type: "text/html;charset=utf-8" })), "_blank");
-      if (!page) throw new Error("المتصفح منع فتح صفحة الفواتير. اسمح بالنوافذ المنبثقة وجرّب تاني.");
-    } catch (error) {
-      setShiftPrintError(error instanceof Error ? error.message : "تعذر فتح فواتير الوردية.");
     } finally {
       setPrintingShift(null);
     }
@@ -928,15 +897,6 @@ function Reports({
                                 className="rounded-lg border bg-card px-2 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 {printingShift === `${shift.id}:items` ? "بيطبع…" : "مبيعات الأصناف"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void openSavedShiftBills(shift)}
-                                disabled={shift.status !== "closed" || printingShift !== null}
-                                title="كل فواتير الوردية بالتفصيل، صفحة تتقرأ أو تتطبع أو تتحفظ"
-                                className="rounded-lg border bg-card px-2 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {printingShift === `${shift.id}:bills` ? "بيفتح…" : "الفواتير"}
                               </button>
                             </div>
                           </td>
