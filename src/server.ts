@@ -2,7 +2,14 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { buildOwnerReportText, buildShiftReportText, buildStocktakeReportText, fitTelegramMessage, type OwnerReportPayload } from "./lib/owner-report";
+import {
+  buildOwnerReportText,
+  buildShiftReportText,
+  buildStocktakeReportText,
+  fitTelegramMessage,
+  splitTelegramMessage,
+  type OwnerReportPayload,
+} from "./lib/owner-report";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
 import { sendToDevice, signingKeyFor, type PushDevice, type PushMessage, type Vapid } from "./lib/web-push";
 
@@ -135,18 +142,42 @@ async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<
 }
 
 type ShiftPayload = {
-  opened_at: string;
-  closed_at: string;
-  opening_balance: number | null;
-  expected_balance: number | null;
-  closing_balance: number | null;
+  /** The session the report is about. Older rows carry the same fields at the top level. */
+  session?: {
+    opened_at: string;
+    closed_at: string | null;
+    opening_balance: number | null;
+    expected_balance: number | null;
+    closing_balance: number | null;
+  } | null;
+  opened_at?: string;
+  closed_at?: string | null;
+  opening_balance?: number | null;
+  expected_balance?: number | null;
+  closing_balance?: number | null;
   orders_count: number;
   sales: number;
-  cash_sales: number;
-  card_sales: number;
-  wallet_sales: number;
-  methods?: Array<{ method: string; total: number }>;
-  late_orders?: number;
+  cash_sales?: number;
+  card_sales?: number;
+  wallet_sales?: number;
+  methods?: Array<{ method: string; total: number; orders_count?: number }>;
+  late_orders?: number | { count?: number; total?: number } | null;
+  discount?: number | null;
+  tax?: number | null;
+  service?: number | null;
+  drawer?: {
+    cash_in?: number;
+    outside?: number;
+    withdrawals?: number;
+    deposits?: number;
+    cash_refunded?: number;
+    expenses?: number;
+  } | null;
+  items?: Array<{ name: string; quantity: number; unit_price: number; total: number; category?: string | null }>;
+  staff?: Array<{ name: string; orders_count: number; items_count: number; sales: number }>;
+  split_bills?: { count?: number; total?: number } | null;
+  unpaid?: { count?: number; total?: number } | null;
+  refunds?: { count?: number; total?: number } | null;
 };
 
 type StocktakePayload = {
@@ -218,26 +249,73 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<void> {
       if (row.kind === "shift") {
         const shift = row.payload as ShiftPayload | undefined;
         if (!shift) continue;
-        const text = fitTelegramMessage(
+        const session = shift.session ?? null;
+        const openedAt = session?.opened_at ?? shift.opened_at;
+        const closedAt = session?.closed_at ?? shift.closed_at;
+        if (!openedAt || !closedAt) continue;
+        const lateOrders = typeof shift.late_orders === "object" && shift.late_orders !== null
+          ? Number(shift.late_orders.count ?? 0)
+          : Number(shift.late_orders ?? 0);
+        const expected = session?.expected_balance ?? shift.expected_balance;
+        const counted = session?.closing_balance ?? shift.closing_balance;
+        // A busy shift is longer than one Telegram message allows, so the report
+        // goes out in parts, in order. If a part fails the row stays unsent and the
+        // next tick retries the whole report rather than leaving half of it.
+        const parts = splitTelegramMessage(
           buildShiftReportText({
             cafeName: row.cafe_name ?? "CAFE OS",
             currency: row.currency ?? "EGP",
             timeZone: row.timezone ?? "Africa/Cairo",
-            openedAt: shift.opened_at,
-            closedAt: shift.closed_at,
+            openedAt,
+            closedAt,
             ordersCount: Number(shift.orders_count ?? 0),
             sales: Number(shift.sales ?? 0),
-            cashSales: Number(shift.cash_sales ?? 0),
-            cardSales: Number(shift.card_sales ?? 0),
-            walletSales: Number(shift.wallet_sales ?? 0),
-            ...(Array.isArray(shift.methods) ? { methods: shift.methods } : {}),
-            lateOrders: Number(shift.late_orders ?? 0),
-            openingBalance: Number(shift.opening_balance ?? 0),
-            expectedBalance: shift.expected_balance == null ? null : Number(shift.expected_balance),
-            closingBalance: shift.closing_balance == null ? null : Number(shift.closing_balance),
+            ...(Array.isArray(shift.methods)
+              ? {
+                  methods: shift.methods.map((method) => ({
+                    method: method.method,
+                    total: Number(method.total ?? 0),
+                    ordersCount: Number(method.orders_count ?? 0),
+                  })),
+                }
+              : {}),
+            lateOrders,
+            openingBalance: Number(session?.opening_balance ?? shift.opening_balance ?? 0),
+            expectedBalance: expected == null ? null : Number(expected),
+            closingBalance: counted == null ? null : Number(counted),
+            discount: shift.discount ?? null,
+            tax: shift.tax ?? null,
+            service: shift.service ?? null,
+            drawer: shift.drawer ?? null,
+            items: Array.isArray(shift.items)
+              ? shift.items.map((item) => ({
+                  name: String(item.name ?? ""),
+                  quantity: Number(item.quantity ?? 0),
+                  unit_price: Number(item.unit_price ?? 0),
+                  total: Number(item.total ?? 0),
+                  category: item.category ?? null,
+                }))
+              : [],
+            staff: Array.isArray(shift.staff)
+              ? shift.staff.map((member) => ({
+                  name: String(member.name ?? ""),
+                  orders_count: Number(member.orders_count ?? 0),
+                  items_count: Number(member.items_count ?? 0),
+                  sales: Number(member.sales ?? 0),
+                }))
+              : [],
+            splitBills: shift.split_bills ?? null,
+            unpaid: shift.unpaid ?? null,
+            refunds: shift.refunds ?? null,
           }),
         );
-        const shiftSent = await sendTelegram(token, row.chat_id, text);
+        let shiftSent = true;
+        for (const part of parts) {
+          if (!(await sendTelegram(token, row.chat_id, part))) {
+            shiftSent = false;
+            break;
+          }
+        }
         if (shiftSent && row.outbox_id) {
           await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
         }

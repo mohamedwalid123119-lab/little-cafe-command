@@ -89,6 +89,21 @@ function localStamp(iso: string, timeZone: string): string {
   return `${date} ${time}`;
 }
 
+export type ShiftReportItem = {
+  name: string;
+  quantity: number;
+  unit_price: number;
+  total: number;
+  category?: string | null;
+};
+
+export type ShiftReportStaff = {
+  name: string;
+  orders_count: number;
+  items_count: number;
+  sales: number;
+};
+
 export type ShiftReportPayload = {
   cafeName: string;
   currency: string;
@@ -97,61 +112,206 @@ export type ShiftReportPayload = {
   closedAt: string;
   ordersCount: number;
   sales: number;
-  cashSales: number;
-  cardSales: number;
-  walletSales: number;
-  /** Every method the shift took. When present it replaces the three fixed ones. */
-  methods?: Array<{ method: string; total: number }>;
+  /** Every method the shift took, with how many bills paid each way. */
+  methods?: Array<{ method: string; total: number; ordersCount?: number }>;
   /** Offline bills that reached the server after the shift they were taken in closed. */
   lateOrders?: number;
-  openingBalance: number;
+  openingBalance?: number | null;
   expectedBalance: number | null;
   closingBalance: number | null;
+  discount?: number | null;
+  tax?: number | null;
+  service?: number | null;
+  drawer?: {
+    cash_in?: number;
+    outside?: number;
+    withdrawals?: number;
+    deposits?: number;
+    cash_refunded?: number;
+    expenses?: number;
+  } | null;
+  /** What was sold in the shift, best-selling first. */
+  items?: ShiftReportItem[];
+  /** Who rang the bills up, with what each of them sold. */
+  staff?: ShiftReportStaff[];
+  splitBills?: { count: number; total: number } | null;
+  unpaid?: { count: number; total: number } | null;
+  refunds?: { count: number; total: number } | null;
+};
+
+/** Money as the paper shows it: two decimals, Latin digits, the cafe's currency. */
+const sheetMoney = (value: number | null | undefined, currency: string) =>
+  `${Number(value ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+
+/** A count on paper: 12 rather than 12.000, and 1.5 when a line was half a portion. */
+const sheetQuantity = (value: number | null | undefined) => {
+  const count = Number(value ?? 0);
+  if (!Number.isFinite(count)) return "0";
+  return Number.isInteger(count) ? String(count) : String(Number(count.toFixed(3)));
+};
+
+/** The shift window, in the tenant's own clock, with digits an Egyptian reader expects. */
+function sheetStamp(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const date = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(at);
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(at);
+  return `${date} ${time}`;
+}
+
+const SHIFT_METHOD_NAMES: Record<string, string> = {
+  cash: "كاش",
+  instapay: "إنستا باي",
+  card: "بطاقة",
+  wallet: "محفظة",
+  bank_transfer: "تحويل بنكي",
+  other: "أخرى",
 };
 
 /**
- * One message per closed shift, headed with the cafe and the shift window, so it
- * cannot be mistaken for the daily report or for another shift.
+ * One message per closed shift, carrying what the two printed sheets carry: the
+ * collected sales and the drawer, then the items best-selling first and who sold
+ * them. It is built from the same shift figures the sheets read, so the owner can
+ * check the message against the paper without reconciling two sets of numbers.
  */
 export function buildShiftReportText(payload: ShiftReportPayload): string {
+  const currency = payload.currency;
   const lines: string[] = [];
-  lines.push(`تقرير وردية ${payload.cafeName}`);
-  lines.push(`${localStamp(payload.openedAt, payload.timeZone)} — ${localStamp(payload.closedAt, payload.timeZone)}`);
+  lines.push(`تقرير تقفيل الوردية — ${payload.cafeName}`);
+  lines.push(`${sheetStamp(payload.openedAt, payload.timeZone)} — ${sheetStamp(payload.closedAt, payload.timeZone)}`);
   lines.push("");
-  lines.push(`المبيعات: ${money(payload.sales, payload.currency)} من ${payload.ordersCount} طلب`);
-  if (payload.methods && payload.methods.length > 0) {
-    const names: Record<string, string> = {
-      cash: "كاش",
-      instapay: "إنستا باي",
-      card: "كارت",
-      wallet: "محفظة",
-      bank_transfer: "تحويل بنكي",
-      other: "أخرى",
-    };
-    lines.push(payload.methods
-      .filter((row) => Number(row.total) !== 0)
-      .map((row) => `${names[row.method] ?? row.method}: ${money(row.total, payload.currency)}`)
-      .join(" · "));
+  lines.push(`المبيعات المحصلة: ${sheetMoney(payload.sales, currency)}`);
+
+  const facts = [`طلبات: ${payload.ordersCount}`, `خصم: ${sheetMoney(payload.discount, currency)}`, `ضريبة: ${sheetMoney(payload.tax, currency)}`];
+  if (Number(payload.service ?? 0) !== 0) facts.push(`خدمة: ${sheetMoney(payload.service, currency)}`);
+  lines.push(facts.join(" · "));
+
+  const methods = (payload.methods ?? []).filter((row) => Number(row.total) !== 0);
+  lines.push("");
+  lines.push("طرق الدفع");
+  if (methods.length > 0) {
+    for (const row of [...methods].sort((a, b) => Number(b.total) - Number(a.total))) {
+      const name = SHIFT_METHOD_NAMES[row.method] ?? row.method;
+      const bills = row.ordersCount ? ` · ${row.ordersCount} طلب` : "";
+      lines.push(`· ${name}${bills}: ${sheetMoney(row.total, currency)}`);
+    }
   } else {
-    lines.push(`كاش: ${money(payload.cashSales, payload.currency)} · كارت: ${money(payload.cardSales, payload.currency)} · محفظة: ${money(payload.walletSales, payload.currency)}`);
+    lines.push("· لا توجد مبيعات محصلة");
   }
-  if (payload.lateOrders && payload.lateOrders > 0) {
-    lines.push(`بيعات أوفلاين وصلت متأخرة: ${payload.lateOrders}`);
+
+  const drawer = payload.drawer ?? {};
+  const cashIn = drawer.cash_in != null
+    ? Number(drawer.cash_in)
+    : Number(methods.find((row) => row.method === "cash")?.total ?? 0);
+  lines.push("");
+  lines.push("الدرج");
+  lines.push(`· رصيد الفتح: ${sheetMoney(payload.openingBalance, currency)}`);
+  lines.push(`· داخل الدرج (كاش): ${sheetMoney(cashIn, currency)}`);
+  lines.push(`· سحوبات نقدية: ${sheetMoney(drawer.withdrawals, currency)}`);
+  lines.push(`· إضافات نقدية: ${sheetMoney(drawer.deposits, currency)}`);
+  if (Number(drawer.cash_refunded ?? 0) !== 0) {
+    lines.push(`· مرتجع نقدي: ${sheetMoney(drawer.cash_refunded, currency)}`);
   }
-  lines.push(`رصيد الفتح: ${money(payload.openingBalance, payload.currency)}`);
+  if (Number(drawer.expenses ?? 0) !== 0) {
+    lines.push(`· مصروفات من الدرج: ${sheetMoney(drawer.expenses, currency)}`);
+  }
   if (payload.expectedBalance != null) {
-    lines.push(`المتوقع في الدرج: ${money(payload.expectedBalance, payload.currency)}`);
+    lines.push(`· المتوقع في الدرج: ${sheetMoney(payload.expectedBalance, currency)}`);
   }
   if (payload.closingBalance != null) {
-    lines.push(`الفعلي عند الإغلاق: ${money(payload.closingBalance, payload.currency)}`);
+    lines.push(`· المعدود فعليًا: ${sheetMoney(payload.closingBalance, currency)}`);
     if (payload.expectedBalance != null) {
-      const variance = Math.round((payload.closingBalance - payload.expectedBalance) * 100) / 100;
-      lines.push(variance === 0 ? "فرق الخزنة: مطابق" : `فرق الخزنة: ${money(variance, payload.currency)}`);
+      const variance = Math.round((Number(payload.closingBalance) - Number(payload.expectedBalance)) * 100) / 100;
+      lines.push(
+        `· الفرق: ${variance === 0 ? "مطابق" : variance < 0 ? `عجز ${sheetMoney(Math.abs(variance), currency)}` : `زيادة ${sheetMoney(variance, currency)}`}`,
+      );
     }
   }
+
+  const outside = Number(drawer.outside ?? methods.filter((row) => row.method !== "cash").reduce((sum, row) => sum + Number(row.total ?? 0), 0));
+  const notes: string[] = [];
+  if (outside > 0) notes.push(`محصّل خارج الدرج: ${sheetMoney(outside, currency)}`);
+  if (Number(payload.splitBills?.count ?? 0) > 0) {
+    notes.push(`فواتير مقسومة: ${payload.splitBills?.count} · ${sheetMoney(payload.splitBills?.total, currency)}`);
+  }
+  if (Number(payload.unpaid?.count ?? 0) > 0) {
+    notes.push(`طلبات غير محصلة: ${payload.unpaid?.count} · ${sheetMoney(payload.unpaid?.total, currency)}`);
+  }
+  if (Number(payload.refunds?.count ?? 0) > 0) {
+    notes.push(`مرتجعات: ${payload.refunds?.count} · ${sheetMoney(payload.refunds?.total, currency)}`);
+  }
+  if (Number(payload.lateOrders ?? 0) > 0) {
+    notes.push(`مبيعات أوفلاين متأخرة: ${payload.lateOrders}`);
+  }
+  if (notes.length > 0) {
+    lines.push("");
+    lines.push("ملاحظات");
+    for (const note of notes) lines.push(`· ${note}`);
+  }
+
+  const items = [...(payload.items ?? [])].sort(
+    (a, b) => Number(b.quantity) - Number(a.quantity) || Number(b.total) - Number(a.total) || String(a.name).localeCompare(String(b.name)),
+  );
+  const itemsQuantity = items.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0);
+  const itemsValue = items.reduce((sum, row) => sum + Number(row.total ?? 0), 0);
   lines.push("");
-  lines.push("افتح التقارير في CAFE OS للتفاصيل.");
+  lines.push("الأصناف — الأكثر مبيعًا الأول");
+  if (items.length > 0) {
+    for (const row of items) {
+      lines.push(`· ${row.name} ×${sheetQuantity(row.quantity)} · ${sheetMoney(row.unit_price, currency)} = ${sheetMoney(row.total, currency)}`);
+    }
+    lines.push(`الإجمالي: ${sheetQuantity(itemsQuantity)} صنف · ${sheetMoney(itemsValue, currency)}`);
+    if (Math.abs(Number(payload.sales ?? 0) - itemsValue) >= 0.01) {
+      lines.push(`المبيعات المحصلة في الوردية: ${sheetMoney(payload.sales, currency)}`);
+    }
+  } else {
+    lines.push("· مفيش أصناف مباعة في الوردية دي");
+  }
+
+  const staff = [...(payload.staff ?? [])].sort(
+    (a, b) => Number(b.items_count) - Number(a.items_count) || Number(b.sales) - Number(a.sales) || String(a.name).localeCompare(String(b.name)),
+  );
+  lines.push("");
+  lines.push("الموظفين");
+  if (staff.length > 0) {
+    for (const row of staff) {
+      lines.push(`· ${row.name}: ${sheetQuantity(row.items_count)} صنف · ${sheetQuantity(row.orders_count)} طلب · ${sheetMoney(row.sales, currency)}`);
+    }
+  } else {
+    lines.push("· الوردية مش مسجّلة باسم موظف، فمفيش تقسيم بالموظفين");
+  }
+
   return lines.join("\n");
+}
+
+/**
+ * Telegram refuses a message over 4096 characters, and a busy shift with many
+ * items is longer than that. Cut on a line boundary and send the parts in order,
+ * so a full report is never silently truncated into a half one.
+ */
+export function splitTelegramMessage(text: string, limit = 3900): string[] {
+  if (text.length <= limit) return [text];
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > limit) {
+    const cut = rest.slice(0, limit);
+    const lastBreak = cut.lastIndexOf("\n");
+    const at = lastBreak > 0 ? lastBreak : limit;
+    parts.push(rest.slice(0, at));
+    rest = rest.slice(at).replace(/^\n+/, "");
+  }
+  if (rest.length > 0) parts.push(rest);
+  return parts;
 }
 
 export type StocktakeReportPayload = {
