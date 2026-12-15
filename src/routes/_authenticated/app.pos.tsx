@@ -828,7 +828,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
           subtotal, discount, tax, service, total, payment_method, created_at, table_label, created_by,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason, refunded_amount, shisha_status,
-          order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity, station)
+          order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity, station, round_no, barista_ready_at)
         `)
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)

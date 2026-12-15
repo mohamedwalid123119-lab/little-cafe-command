@@ -45,8 +45,14 @@ function tableName(order: AlertOrder): string {
  * ready only when every line that belongs to that station on it is ready.
  */
 function readyRounds(order: AlertOrder): number[] {
-  const lines = (order.order_items ?? []).filter((item) => item.barista_ready_at);
-  if (lines.length === 0) return [];
+  const all = order.order_items ?? [];
+  const newest = all.length ? Math.max(...all.map((item) => Number(item.round_no ?? 1))) : 1;
+  const lines = all.filter((item) => item.barista_ready_at);
+  // The station can mark the whole order ready in one press, which the order
+  // records rather than each line. Either way the floor hears about it once.
+  if (lines.length === 0) {
+    return order.barista_preparation_status === "ready" ? [newest] : [];
+  }
   const rounds = new Set<number>();
   for (const item of lines) {
     const round = Number(item.round_no ?? 1);
