@@ -608,9 +608,9 @@ async function handlePushSend(request: Request, env: ReportEnv): Promise<Respons
 // twice and renders garbled.
 export default {
   async scheduled(_event: unknown, env: unknown, ctx: unknown) {
-    const waitUntil = (ctx as { waitUntil?: (p: Promise<unknown>) => void } | undefined)?.waitUntil;
     const work = sendDueOwnerReports(env as ReportEnv).catch((error) => console.error(error));
-    if (waitUntil) waitUntil(work);
+    const executionContext = ctx as { waitUntil?: (p: Promise<unknown>) => void } | undefined;
+    if (executionContext?.waitUntil) executionContext.waitUntil(work);
     else await work;
   },
 
