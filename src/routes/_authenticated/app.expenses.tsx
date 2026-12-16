@@ -412,7 +412,6 @@ function Expenses({
   const rows = [...expenseRows, ...drawerRows].sort((a, b) => b.sortAt.localeCompare(a.sortAt));
 
   const totalWithdrawals = drawerRows.reduce((sum, row) => sum + row.amount, 0);
-  const totalPaidOut = Math.round((totalExpenses + totalWithdrawals) * 100) / 100;
 
   // The accountant's copy of exactly what this screen is showing: the same
   // period, branch and category filter, one row per expense.
@@ -549,12 +548,13 @@ function Expenses({
                 {t.total}
               </p>
               <p className="mt-2 text-2xl font-bold text-red-600">
-                {money(totalPaidOut, isArabic)}
+                {money(totalExpenses, isArabic)}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {isArabic ? "مصروفات مسجلة" : "Recorded expenses"} {money(totalExpenses, isArabic)}
-                {totalWithdrawals > 0 ? ` · ${isArabic ? "سحوبات من الدرج" : "Drawer withdrawals"} ${money(totalWithdrawals, isArabic)}` : ""}
-              </p>
+              {totalWithdrawals > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {isArabic ? "وسحوبات من الدرج" : "Plus drawer withdrawals"} {money(totalWithdrawals, isArabic)}
+                </p>
+              )}
             </div>
 
             <div className="rounded-xl border bg-card p-4">
@@ -866,17 +866,21 @@ function Expenses({
 
             {rows.length > 0 && (
               <div className={`space-y-1 border-t bg-muted/30 p-4 ${isArabic ? "text-left" : "text-right"}`}>
-                <p>
+                <p className="font-bold">
                   {isArabic ? "إجمالي المصروفات المسجلة" : "Recorded expenses total"}: {money(totalExpenses, isArabic)}
                 </p>
                 {totalWithdrawals > 0 && (
-                  <p>
-                    {isArabic ? "سحوبات من الدرج (مسجلة من الكاشير)" : "Drawer withdrawals (recorded at the till)"}: {money(totalWithdrawals, isArabic)}
-                  </p>
+                  <>
+                    <p className="font-bold">
+                      {isArabic ? "سحوبات من الدرج (مسجلة من الكاشير)" : "Drawer withdrawals (recorded at the till)"}: {money(totalWithdrawals, isArabic)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {isArabic
+                        ? "السحب اللي بيسدد فاتورة شراء مسجلة بيظهر في السطرين، عشان كده الاتنين مش بيتجمعوا."
+                        : "A withdrawal that paid a recorded purchase invoice appears in both lines, so the two are not added together."}
+                    </p>
+                  </>
                 )}
-                <p className="font-bold">
-                  {t.periodTotal} {money(totalPaidOut, isArabic)}
-                </p>
               </div>
             )}
           </section>
