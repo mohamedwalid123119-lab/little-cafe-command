@@ -310,10 +310,98 @@ function Expenses({
     },
   });
 
+  // Money that left the drawer during a shift is recorded at the till as a cash
+  // withdrawal with a reason, not as an expense row. It is still spending, so the
+  // list shows it beside the expenses - read from where it already lives, never
+  // copied, so the drawer keeps subtracting it exactly once.
+  const { data: withdrawals = [] } = useQuery({
+    queryKey: ["expenses-drawer-withdrawals", tenantId, branchId, fromDate, toDate],
+    enabled: Boolean(tenantId && branchId && fromDate && toDate && fromDate <= toDate),
+    queryFn: async () => {
+      // The dates are the device's own days, so a withdrawal at 00:30 belongs to
+      // the day the cashier saw, not to the previous one in UTC.
+      const from = new Date(`${fromDate}T00:00:00`).toISOString();
+      const to = new Date(`${toDate}T23:59:59.999`).toISOString();
+      const { data, error } = await (supabase as any)
+        .from("cash_movements")
+        .select("id, amount, reason, created_at, created_by, cash_session_id")
+        .eq("tenant_id", tenantId)
+        .eq("branch_id", branchId)
+        .eq("movement_type", "withdrawal")
+        .gte("created_at", from)
+        .lte("created_at", to)
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      return (data ?? []) as Array<{
+        id: string;
+        amount: number;
+        reason: string | null;
+        created_at: string;
+        created_by: string | null;
+        cash_session_id: string | null;
+      }>;
+    },
+  });
+
+  const { data: members = [] } = useQuery({
+    ...q.members(tenantId),
+    enabled: Boolean(tenantId),
+  });
+
+  const nameOf = (id?: string | null) => {
+    if (!id) return "—";
+    const member = (members as Array<{ user_id: string; profile?: { full_name?: string | null; phone?: string | null } | null }>)
+      .find((row) => row.user_id === id);
+    return (
+      member?.profile?.full_name?.trim() ||
+      member?.profile?.phone?.trim() ||
+      (isArabic ? "مستخدم" : "User")
+    );
+  };
+
   const totalExpenses = expenses.reduce(
     (sum, item) => sum + Number(item.amount),
     0,
   );
+
+  // A withdrawal has no category of its own, so a category filter narrows the
+  // list to recorded expenses rather than hiding it behind an empty result.
+  const drawerRows = filterCategory === "all"
+    ? withdrawals.map((row) => ({
+      key: `withdrawal-${row.id}`,
+      source: "withdrawal" as const,
+      date: new Date(row.created_at).toISOString().slice(0, 10),
+      sortAt: row.created_at,
+      category: null as string | null,
+      details: row.reason?.trim() || (isArabic ? "سحب من الدرج" : "Cash out of the drawer"),
+      payment: "cash",
+      amount: Number(row.amount),
+      who: nameOf(row.created_by),
+      fromInvoice: false,
+      fromDrawer: true,
+    }))
+    : [];
+
+  const expenseRows = expenses.map((item) => ({
+    key: `expense-${item.id}`,
+    source: "expense" as const,
+    date: item.spent_at,
+    sortAt: `${item.spent_at}T00:00:00`,
+    category: item.category as string | null,
+    details: item.description || t.noDetails,
+    payment: item.payment_method as string,
+    amount: Number(item.amount),
+    who: nameOf((item as { created_by?: string | null }).created_by),
+    fromInvoice: Boolean((item as { purchase_id?: string | null }).purchase_id),
+    fromDrawer: Boolean((item as { cash_session_id?: string | null }).cash_session_id),
+  }));
+
+  const rows = [...expenseRows, ...drawerRows].sort((a, b) => b.sortAt.localeCompare(a.sortAt));
+
+  const totalWithdrawals = drawerRows.reduce((sum, row) => sum + row.amount, 0);
+  const totalPaidOut = Math.round((totalExpenses + totalWithdrawals) * 100) / 100;
 
   // The accountant's copy of exactly what this screen is showing: the same
   // period, branch and category filter, one row per expense.
@@ -321,13 +409,17 @@ function Expenses({
   function exportExpensesCsv() {
     csvDownload(
       `expenses-${fromDate}_${toDate}.csv`,
-      ["التاريخ", "التصنيف", "البيان", "طريقة الدفع", "المبلغ", "الفرع"],
-      expenses.map((item) => [
-        item.spent_at,
-        categoryLabel(item.category),
-        item.description ?? "",
-        paymentLabel(item.payment_method),
-        money2(item.amount),
+      ["التاريخ", "المصدر", "التصنيف", "البيان", "طريقة الدفع", "المبلغ", "سجّله", "الفرع"],
+      rows.map((row) => [
+        row.date,
+        row.source === "withdrawal"
+          ? (isArabic ? "سحب من الدرج" : "Drawer withdrawal")
+          : (isArabic ? "مصروف مسجل" : "Recorded expense"),
+        row.category ? categoryLabel(row.category) : "—",
+        row.details,
+        paymentLabel(row.payment),
+        money2(row.amount),
+        row.who,
         exportBranchName,
       ]),
     );
@@ -437,7 +529,7 @@ function Expenses({
                 {t.count}
               </p>
               <p className="mt-2 text-2xl font-bold">
-                {expenses.length}
+                {rows.length}
               </p>
             </div>
 
@@ -446,7 +538,11 @@ function Expenses({
                 {t.total}
               </p>
               <p className="mt-2 text-2xl font-bold text-red-600">
-                {money(totalExpenses, isArabic)}
+                {money(totalPaidOut, isArabic)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {isArabic ? "مصروفات مسجلة" : "Recorded expenses"} {money(totalExpenses, isArabic)}
+                {totalWithdrawals > 0 ? ` · ${isArabic ? "سحوبات من الدرج" : "Drawer withdrawals"} ${money(totalWithdrawals, isArabic)}` : ""}
               </p>
             </div>
 
@@ -662,13 +758,13 @@ function Expenses({
               <div>
                 <h3 className="font-bold">{t.history}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {t.results}: {expenses.length}
+                  {t.results}: {rows.length}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={exportExpensesCsv}
-                disabled={expenses.length === 0}
+                disabled={rows.length === 0}
                 className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
                 {t.exportCsv}
@@ -683,7 +779,7 @@ function Expenses({
               <p className="p-8 text-center text-sm text-red-600">
                 {t.loadError} {(error as Error).message}
               </p>
-            ) : expenses.length === 0 ? (
+            ) : rows.length === 0 ? (
               <p className="p-8 text-center text-sm text-muted-foreground">
                 {t.empty}
               </p>
@@ -693,22 +789,36 @@ function Expenses({
                   <thead className="bg-muted/50">
                     <tr>
                       <th className="p-3">{t.date}</th>
+                      <th className="p-3">{isArabic ? "المصدر" : "Source"}</th>
                       <th className="p-3">{t.category}</th>
                       <th className="p-3">{t.details}</th>
                       <th className="p-3">{t.paymentMethod}</th>
+                      <th className="p-3">{isArabic ? "سجّله" : "Recorded by"}</th>
                       <th className="p-3">{t.amount}</th>
                     </tr>
                   </thead>
 
                   <tbody>
-                    {expenses.map((item) => (
-                      <tr key={item.id} className="border-t">
-                        <td className="p-3">{item.spent_at}</td>
+                    {rows.map((row) => (
+                      <tr key={row.key} className="border-t">
+                        <td className="p-3">{row.date}</td>
+
+                        <td className="p-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${row.source === "withdrawal"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-800"}`}
+                          >
+                            {row.source === "withdrawal"
+                              ? (isArabic ? "سحب من الدرج" : "Drawer withdrawal")
+                              : (isArabic ? "مصروف مسجل" : "Recorded expense")}
+                          </span>
+                        </td>
 
                         <td className="p-3 font-medium">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span>{categoryLabel(item.category)}</span>
-                            {(item as { purchase_id?: string | null }).purchase_id && (
+                            <span>{row.category ? categoryLabel(row.category) : (isArabic ? "بدون تصنيف" : "No category")}</span>
+                            {row.fromInvoice && (
                               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-normal text-amber-800">
                                 {t.fromInvoice}
                               </span>
@@ -717,20 +827,24 @@ function Expenses({
                         </td>
 
                         <td className="p-3">
-                          {item.description || t.noDetails}
+                          {row.details}
                         </td>
 
                         <td className="p-3">
-                          {paymentLabel(item.payment_method)}
-                          {(item as { cash_session_id?: string | null }).cash_session_id && (
+                          {paymentLabel(row.payment)}
+                          {row.source === "expense" && row.fromDrawer && (
                             <span className="ms-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-normal text-sky-800">
                               {isArabic ? "من الدرج" : "from drawer"}
                             </span>
                           )}
                         </td>
 
+                        <td className="p-3">
+                          {row.who}
+                        </td>
+
                         <td className="p-3 font-semibold text-red-600">
-                          {money(Number(item.amount), isArabic)}
+                          {money(row.amount, isArabic)}
                         </td>
                       </tr>
                     ))}
@@ -739,9 +853,19 @@ function Expenses({
               </div>
             )}
 
-            {expenses.length > 0 && (
-              <div className={`border-t bg-muted/30 p-4 font-bold ${isArabic ? "text-left" : "text-right"}`}>
-                {t.periodTotal} {money(totalExpenses, isArabic)}
+            {rows.length > 0 && (
+              <div className={`space-y-1 border-t bg-muted/30 p-4 ${isArabic ? "text-left" : "text-right"}`}>
+                <p>
+                  {isArabic ? "إجمالي المصروفات المسجلة" : "Recorded expenses total"}: {money(totalExpenses, isArabic)}
+                </p>
+                {totalWithdrawals > 0 && (
+                  <p>
+                    {isArabic ? "سحوبات من الدرج (مسجلة من الكاشير)" : "Drawer withdrawals (recorded at the till)"}: {money(totalWithdrawals, isArabic)}
+                  </p>
+                )}
+                <p className="font-bold">
+                  {t.periodTotal} {money(totalPaidOut, isArabic)}
+                </p>
               </div>
             )}
           </section>
