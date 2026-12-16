@@ -466,8 +466,10 @@ async function handleReportDispatch(request: Request, env: ReportEnv): Promise<R
   }
 
   try {
-    const sent = await sendDueOwnerReports(env);
-    return jsonResponse({ dispatched: true, sent });
+    // The truth about what went out is in telegram_deliveries, one row per chat and
+    // message id; this only says the sender ran.
+    await sendDueOwnerReports(env);
+    return jsonResponse({ dispatched: true });
   } catch (error) {
     return jsonResponse({ error: String((error as Error)?.message ?? error).slice(0, 200) }, 502);
   }
