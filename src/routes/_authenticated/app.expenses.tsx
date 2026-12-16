@@ -796,7 +796,7 @@ function Expenses({
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className={`w-full min-w-[700px] text-sm ${isArabic ? "text-right" : "text-left"}`}>
+                <table className={`w-full min-w-[900px] text-sm ${isArabic ? "text-right" : "text-left"}`}>
                   <thead className="bg-muted/50">
                     <tr>
                       <th className="p-3">{t.date}</th>
@@ -812,11 +812,11 @@ function Expenses({
                   <tbody>
                     {rows.map((row) => (
                       <tr key={row.key} className="border-t">
-                        <td className="p-3">{row.date}</td>
+                        <td className="whitespace-nowrap p-3">{row.date}</td>
 
                         <td className="p-3">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${row.source === "withdrawal"
+                            className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${row.source === "withdrawal"
                               ? "bg-amber-100 text-amber-800"
                               : "bg-emerald-100 text-emerald-800"}`}
                           >
@@ -850,7 +850,7 @@ function Expenses({
                           )}
                         </td>
 
-                        <td className="p-3">
+                        <td className="whitespace-nowrap p-3">
                           {row.who}
                         </td>
 
