@@ -350,15 +350,26 @@ function Expenses({
     enabled: Boolean(tenantId),
   });
 
+  // A person without a saved name is still identifiable by the role they hold,
+  // the same way the shift report names the till's staff.
+  const roleNames: Record<string, [string, string]> = {
+    owner: ["المالك", "Owner"],
+    manager: ["المدير", "Manager"],
+    cashier: ["الكاشير", "Cashier"],
+    captain: ["الكابتن", "Captain"],
+    barista: ["الباريستا", "Barista"],
+    shisha: ["صنايعي الشيشة", "Shisha"],
+    inventory_manager: ["مسؤول المخزون", "Inventory manager"],
+  };
   const nameOf = (id?: string | null) => {
     if (!id) return "—";
-    const member = (members as Array<{ user_id: string; profile?: { full_name?: string | null; phone?: string | null } | null }>)
+    const member = (members as Array<{ user_id: string; role?: string | null; profile?: { full_name?: string | null; phone?: string | null } | null }>)
       .find((row) => row.user_id === id);
-    return (
-      member?.profile?.full_name?.trim() ||
-      member?.profile?.phone?.trim() ||
-      (isArabic ? "مستخدم" : "User")
-    );
+    const named = member?.profile?.full_name?.trim() || member?.profile?.phone?.trim();
+    if (named) return named;
+    const role = member?.role ? roleNames[member.role] : undefined;
+    if (role) return isArabic ? role[0] : role[1];
+    return isArabic ? "مستخدم" : "User";
   };
 
   const totalExpenses = expenses.reduce(
