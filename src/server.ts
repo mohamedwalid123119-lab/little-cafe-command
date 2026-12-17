@@ -10,6 +10,7 @@ import {
   splitTelegramMessage,
   type OwnerReportPayload,
 } from "./lib/owner-report";
+import { buildSignupNotificationText, PLATFORM_OWNER_CHAT_ID } from "./lib/platform-signup";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
 import { sendToDevice, signingKeyFor, type PushDevice, type PushMessage, type Vapid } from "./lib/web-push";
 
@@ -77,6 +78,63 @@ async function sendTelegram(token: string, chatId: number | string, text: string
   }
   const answer = (await response.json().catch(() => null)) as { result?: { message_id?: number } } | null;
   return { ok: true, messageId: answer?.result?.message_id ?? null };
+}
+
+/** One queued new-cafe notice, as the database hands it over. */
+type PendingSignup = {
+  tenant_id: string;
+  tenant_name: string;
+  owner_email?: string | null;
+  owner_phone?: string | null;
+  signed_up_at: string;
+  attempts?: number;
+};
+
+/**
+ * Tells the platform owner that a cafe signed itself up: name, owner email and
+ * phone, the time, and one tap into that tenant in Super Admin.
+ *
+ * The database queued the notice when the tenant row was written, so this only
+ * sends what is still unsent and marks it: calling it twice never sends a notice
+ * twice, and a failed send stays queued for the next run. It goes to the platform
+ * owner's own chat constant, never to a tenant's report chats, because it is a
+ * platform notice rather than a cafe's report.
+ */
+async function sendPendingSignupNotifications(env: ReportEnv, onlyTenant?: string): Promise<number> {
+  const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
+  if (!token) return 0;
+
+  const rows = await serviceRpc<PendingSignup[]>(env, "telegram_pending_signups", {
+    _token: token,
+    _tenant: onlyTenant ?? null,
+  });
+
+  let sent = 0;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const text = fitTelegramMessage(
+      buildSignupNotificationText({
+        tenantId: row.tenant_id,
+        tenantName: row.tenant_name,
+        ownerEmail: row.owner_email ?? null,
+        ownerPhone: row.owner_phone ?? null,
+        signedUpAt: row.signed_up_at,
+      }),
+    );
+    const result = await sendTelegram(token, PLATFORM_OWNER_CHAT_ID, text);
+    try {
+      await serviceRpc(env, "telegram_mark_signup_notified", {
+        _token: token,
+        _tenant: row.tenant_id,
+        _sent: result.ok,
+        _message_id: result.messageId,
+        _error: result.ok ? null : "telegram rejected the message",
+      });
+    } catch (error) {
+      console.error("signup notification log failed", row.tenant_id, error);
+    }
+    if (result.ok) sent += 1;
+  }
+  return sent;
 }
 
 /** Every chat this report goes to. A cafe can have more than one; the first is the owner's. */
@@ -476,6 +534,41 @@ async function handleReportDispatch(request: Request, env: ReportEnv): Promise<R
 }
 
 /**
+ * The signup page calls this the moment a cafe is created, so the notice arrives
+ * at once instead of waiting for the five-minute schedule. Any signed-in user may
+ * ring it: the only thing it can do is send notices the database already queued
+ * for the platform owner's own chat.
+ */
+async function handleSignupNotify(request: Request, env: ReportEnv): Promise<Response> {
+  const accessToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!accessToken) return jsonResponse({ error: "unauthorized" }, 401);
+
+  try {
+    const { url, key } = supabaseBase(env);
+    const response = await fetch(`${url}/auth/v1/user`, {
+      headers: { apikey: key, authorization: `Bearer ${accessToken}` },
+    });
+    if (!response.ok) return jsonResponse({ error: "unauthorized" }, 401);
+    const user = (await response.json().catch(() => null)) as { id?: string } | null;
+    if (!user?.id) return jsonResponse({ error: "unauthorized" }, 401);
+  } catch (error) {
+    console.error("signup notify auth check failed", error);
+    return jsonResponse({ error: "auth unavailable" }, 502);
+  }
+
+  const body = (await request.json().catch(() => null)) as { tenant_id?: unknown } | null;
+  const tenantId = typeof body?.tenant_id === "string" ? body.tenant_id : undefined;
+
+  try {
+    const sent = await sendPendingSignupNotifications(env, tenantId);
+    return jsonResponse({ sent });
+  } catch (error) {
+    console.error("signup notification failed", error);
+    return jsonResponse({ error: "notify failed" }, 502);
+  }
+}
+
+/**
  * A read-only probe for the report sender, for when a close produces no message:
  * does this Worker hold the bot token, does the database accept it, is anything
  * queued, and does Telegram still know the bot? It never returns the token and
@@ -608,7 +701,12 @@ async function handlePushSend(request: Request, env: ReportEnv): Promise<Respons
 // twice and renders garbled.
 export default {
   async scheduled(_event: unknown, env: unknown, ctx: unknown) {
-    const work = sendDueOwnerReports(env as ReportEnv).catch((error) => console.error(error));
+    // The schedule carries both: the cafes' own reports, and any new-cafe notice
+    // whose page never got the chance to ask for it.
+    const work = Promise.all([
+      sendDueOwnerReports(env as ReportEnv).catch((error) => console.error(error)),
+      sendPendingSignupNotifications(env as ReportEnv).catch((error) => console.error(error)),
+    ]);
     const executionContext = ctx as { waitUntil?: (p: Promise<unknown>) => void } | undefined;
     if (executionContext?.waitUntil) executionContext.waitUntil(work);
     else await work;
@@ -627,6 +725,10 @@ export default {
     if (path === "/api/reports/status") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleReportStatus(request, env as ReportEnv);
+    }
+    if (path === "/api/signup/notify") {
+      if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+      return handleSignupNotify(request, env as ReportEnv);
     }
     if (path === "/api/push/send") {
       // A GET is how a station asks whether this sender exists at all.

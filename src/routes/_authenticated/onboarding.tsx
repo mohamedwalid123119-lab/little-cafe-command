@@ -39,6 +39,31 @@ export const Route = createFileRoute("/_authenticated/onboarding")({
 
 type Errors = Partial<Record<keyof CafeInput, string>>;
 
+/**
+ * Tells the platform owner that this cafe just signed up. Never awaited and never
+ * allowed to fail the signup: the tenant already exists, and the database queued
+ * the notice when it was written, so a lost call only means the owner hears about
+ * it on the next scheduled run instead of this second.
+ */
+function notifyPlatformOfSignup(tenantId: unknown) {
+  if (typeof tenantId !== "string" || tenantId.length === 0) return;
+  void (async () => {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return;
+      await fetch("/api/signup/notify", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ tenant_id: tenantId }),
+        keepalive: true,
+      });
+    } catch (error) {
+      console.warn("[Onboarding] signup notification skipped:", error);
+    }
+  })();
+}
+
 function Onboarding() {
   const { user } = Route.useRouteContext();
   const queryClient = useQueryClient();
@@ -77,7 +102,7 @@ function Onboarding() {
     try {
       const values = parsed.data;
 
-      const { error } = await supabase.rpc("create_cafe", {
+      const { data: createdTenantId, error } = await supabase.rpc("create_cafe", {
         _name: values.name,
         _currency: "EGP",
         _phone: values.phone,
@@ -86,6 +111,8 @@ function Onboarding() {
       if (error) {
         throw error;
       }
+
+      notifyPlatformOfSignup(createdTenantId);
 
       await queryClient.invalidateQueries({
         queryKey: ["my-memberships", user.id],

@@ -246,6 +246,12 @@ export const Route = createFileRoute("/_authenticated/admin")({
     };
   },
   component: PlatformAdminPage,
+
+  // A new-cafe notice in Telegram opens that cafe directly: /admin?tenant=<id>.
+  validateSearch: (raw: Record<string, unknown>): { tenant?: string } => {
+    const tenant = typeof raw["tenant"] === "string" && raw["tenant"].length > 0 ? raw["tenant"] : undefined;
+    return tenant ? { tenant } : {};
+  },
 });
 
 async function edgeFunctionErrorMessage(error: unknown, data: unknown, fallback: string) {
@@ -297,6 +303,7 @@ function statusTone(status: string): "default" | "secondary" | "destructive" | "
 
 function PlatformAdminPage() {
   const { isPlatformAdmin, isPlatformSupport, user, platformRoleDebug } = Route.useRouteContext();
+  const { tenant: linkedTenantId } = Route.useSearch();
   const hasPlatformConsoleAccess = isPlatformAdmin || isPlatformSupport;
   const navigate = useNavigate();
   const { language, theme, toggleLanguage, toggleTheme } = useAppPreferences();
@@ -489,6 +496,37 @@ function PlatformAdminPage() {
     if (hasPlatformConsoleAccess) void loadDashboard();
     else setLoading(false);
   }, [hasPlatformConsoleAccess]);
+
+  // A link from the platform owner's Telegram notice (?tenant=<id>) opens that
+  // cafe's profile, whether or not it is on the page of the directory already
+  // loaded. A cafe that is still in the list is taken from there; anything else
+  // is read once, straight by id.
+  const [linkedTenantTried, setLinkedTenantTried] = useState<string | null>(null);
+  useEffect(() => {
+    if (!linkedTenantId || !hasPlatformConsoleAccess) return;
+    if (selectedTenant?.id === linkedTenantId) return;
+
+    const found = tenants.find((item) => item.id === linkedTenantId)
+      ?? directoryTenants.find((item) => item.id === linkedTenantId);
+    if (found) {
+      setSelectedTenant(found);
+      setTab("cafes");
+      return;
+    }
+
+    if (linkedTenantTried === linkedTenantId) return;
+    setLinkedTenantTried(linkedTenantId);
+    void supabase
+      .from("tenants")
+      .select("id, name, phone, city, status, created_at, admin_suspension_reason")
+      .eq("id", linkedTenantId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (error || !data) return;
+        setSelectedTenant(data as Tenant);
+        setTab("cafes");
+      });
+  }, [linkedTenantId, hasPlatformConsoleAccess, selectedTenant?.id, tenants, directoryTenants, linkedTenantTried]);
 
   useEffect(() => {
     if (!selectedTenant?.id || !isPlatformAdmin) {
