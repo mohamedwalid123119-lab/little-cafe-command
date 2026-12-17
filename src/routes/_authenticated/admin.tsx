@@ -20,6 +20,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAppPreferences } from "@/components/app-preferences";
 import { CommercialControlCenter } from "@/components/admin/CommercialControlCenter";
 import { PlatformCollections } from "@/components/admin/platform-collections";
+import { PlatformTeam } from "@/components/admin/platform-team";
+import { TenantUsage } from "@/components/admin/tenant-usage";
 import { authService } from "@/lib/auth/service";
 
 type Tenant = {
@@ -487,6 +489,14 @@ function PlatformAdminPage() {
     }
   }
 
+  async function loadTenantActivity() {
+    if (!isPlatformAdmin) return;
+    const { data, error } = await rpcCall("platform_admin_tenant_activity", { _days: 30 });
+    if (error) return;
+    const rows = (data ?? []) as Array<{ tenant_id: string; last_activity: string | null; orders_in_window: number }>;
+    setTenantActivity(Object.fromEntries(rows.map((row) => [row.tenant_id, { last_activity: row.last_activity, orders_in_window: Number(row.orders_in_window ?? 0) }])));
+  }
+
   async function loadTenantDirectory(page = 1, searchValue = search, statusValue = statusFilter) {
     setDirectoryLoading(true);
     try {
@@ -594,6 +604,7 @@ function PlatformAdminPage() {
     // Load as soon as the tab opens: a debounced timer here could be cleared by
     // the next render before it ever fired, leaving the table on "loading".
     void loadTenantDirectory(1, search, statusFilter);
+    void loadTenantActivity();
   }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, search, statusFilter]);
 
   useEffect(() => {
@@ -635,7 +646,22 @@ function PlatformAdminPage() {
     plans: overviewSummary?.active_plans ?? plans.filter((item) => item.is_active).length,
   }), [overviewSummary, tenants, subscriptions, plans]);
 
-  const filteredTenants = directoryTenants;
+  // Every cafe's last order, so the directory can say who is actually working and
+  // who signed up and stopped. Loaded with the directory, never per row.
+  const [tenantActivity, setTenantActivity] = useState<Record<string, { last_activity: string | null; orders_in_window: number }>>({});
+  const [idleOnly, setIdleOnly] = useState(false);
+  const tenantActivityOf = (id: string) => tenantActivity[id] ?? null;
+  const filteredTenants = useMemo(() => {
+    if (!idleOnly) return directoryTenants;
+    const weekAgo = Date.now() - 7 * 86400000;
+    return directoryTenants.filter((tenant) => {
+      const row = tenantActivity[tenant.id];
+      if (!row) return false;
+      if (row.orders_in_window > 0) return false;
+      if (!row.last_activity) return true;
+      return new Date(row.last_activity).getTime() < weekAgo;
+    });
+  }, [directoryTenants, idleOnly, tenantActivity]);
 
   const fallbackNewTenants = useMemo(() => {
     const now = new Date();
@@ -1644,7 +1670,6 @@ function PlatformAdminPage() {
             <section className="grid gap-4 lg:grid-cols-3">
               {isPlatformAdmin && <>
                 <InfoTile icon={<Wallet />} title={tr("الباقات المتاحة", "Available plans")} value={numberLabel(metrics.plans, locale)} note={tr("باقات مفعلة للبيع", "Plans enabled for sale")} />
-                <InfoTile icon={<CreditCard />} title={tr("سجلات الاشتراك", "Subscription records")} value={numberLabel(subscriptions.length, locale)} note={tr("السجلات المتاحة في قاعدة البيانات", "Records currently available")} />
               </>}
               <InfoTile icon={<Activity />} title={tr("أحداث الإدارة", "Admin events")} value={numberLabel(activity.length, locale)} note={tr("آخر الأحداث العامة المسجلة", "Latest platform-level audit events")} />
             </section>
@@ -1713,6 +1738,11 @@ function PlatformAdminPage() {
               <CardContent className="p-4">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <div className="relative min-w-0 flex-1"><Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr("ابحث بالاسم أو الهاتف أو المدينة...", "Search name, phone or city...")} className="ps-9" /></div>
+                  {isPlatformAdmin && (
+                    <Button size="sm" variant={idleOnly ? "default" : "outline"} onClick={() => setIdleOnly((current) => !current)}>
+                      {tr("متوقف عن الاستخدام", "Not using it")}
+                    </Button>
+                  )}
                   <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="all">{tr("كل الحالات", "All statuses")}</option><option value="active">{statusText("active", ar)}</option><option value="trial">{statusText("trial", ar)}</option><option value="expired">{statusText("expired", ar)}</option><option value="suspended">{statusText("suspended", ar)}</option><option value="cancelled">{statusText("cancelled", ar)}</option>{isPlatformAdmin && <option value="archived">{statusText("archived", ar)}</option>}</select></div>
                 </div>
               </CardContent>
@@ -1780,7 +1810,7 @@ function PlatformAdminPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="font-semibold text-destructive">{tr("حذف الكافيه نهائيًا", "Delete this cafe permanently")}</div>
-                        <p className="text-xs text-muted-foreground">{tr("بيمسح الكافيه وكل صفوفه وحسابات الدخول اللي بتخصه، ومفيش رجوع. لو عايز توقفه بس استخدم الأرشفة فوق.", "Removes the cafe, every row of its data and its login accounts. No undo. Use archive above if you only want to stop it.")}</p>
+                        <p className="text-xs text-muted-foreground">{tr("بيمسح الكافيه وكل صفوفه وحسابات الدخول اللي بتخصه، ومفيش رجوع. لو عايز توقفه بس استخدم الأرشفة فوق. كافيه لسه شغال وعليه فواتير مدفوعة، الحذف هيترفض.", "Removes the cafe, every row of its data and its login accounts. No undo. Use archive above if you only want to stop it. A running cafe with paid invoices is refused.")}</p>
                       </div>
                       <Button type="button" size="sm" variant="destructive" onClick={() => { setDeleteDraft({ tenant: selectedTenant, confirmName: "", reason: "" }); setErrorMessage(""); setSuccessMessage(""); }}>{tr("حذف نهائي", "Delete permanently")}</Button>
                     </div>
@@ -1802,6 +1832,11 @@ function PlatformAdminPage() {
                   {selectedTenant.admin_suspension_reason && <Detail label={tr("سبب الإيقاف الإداري", "Administrative suspension reason")} value={selectedTenant.admin_suspension_reason} />}
                   </>}
                 </CardContent>
+                {isPlatformAdmin && (
+                  <CardContent className="border-t">
+                    <TenantUsage ar={ar} locale={locale} money={(value) => moneyLabel(value, locale)} tenantId={selectedTenant.id} />
+                  </CardContent>
+                )}
                 {isPlatformAdmin && (
                 <CardContent className="border-t space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -2026,20 +2061,25 @@ function PlatformAdminPage() {
               <CardContent className="p-0">
                 <div className="hidden overflow-x-auto md:block">
                   <Table>
-                    <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead>{isPlatformAdmin && <TableHead>{tr("الاشتراك", "Subscription")}</TableHead>}<TableHead /></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead>{tr("الكافيه", "Cafe")}</TableHead><TableHead>{tr("المدينة", "City")}</TableHead><TableHead>{tr("الحالة", "Status")}</TableHead><TableHead>{tr("تاريخ التسجيل", "Registered")}</TableHead><TableHead>{tr("آخر نشاط", "Last activity")}</TableHead>{isPlatformAdmin && <TableHead>{tr("الاشتراك", "Subscription")}</TableHead>}<TableHead /></TableRow></TableHeader>
                     <TableBody>
-                      {directoryLoading ? <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
+                      {directoryLoading ? <TableRow><TableCell colSpan={isPlatformAdmin ? 7 : 6}><LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /></TableCell></TableRow> : filteredTenants.map((tenant) => {
                         const sub = tenant.latest_subscription ?? latestByTenant.get(tenant.id);
                         return <TableRow key={tenant.id}>
                           <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
                           <TableCell>{tenant.city || "—"}</TableCell>
                           <TableCell><Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{dateLabel(tenant.created_at, locale)}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">
+                            {tenantActivityOf(tenant.id)?.last_activity
+                              ? <>{dateLabel(tenantActivityOf(tenant.id)?.last_activity ?? null, locale)}<div className="text-muted-foreground">{tenantActivityOf(tenant.id)?.orders_in_window ?? 0} {tr("أوردر / ٣٠ يوم", "orders / 30d")}</div></>
+                              : <Badge variant="destructive">{tr("مفيش أوردر", "No orders")}</Badge>}
+                          </TableCell>
                           {isPlatformAdmin && <TableCell><div>{tenant.effective_status === "expired" ? statusText("expired", ar) : sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>}
                           <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
                         </TableRow>;
                       })}
-                      {!directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={isPlatformAdmin ? 6 : 5}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
+                      {!directoryLoading && filteredTenants.length === 0 && <TableRow><TableCell colSpan={isPlatformAdmin ? 7 : 6}><Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} /></TableCell></TableRow>}
                     </TableBody>
                   </Table>
                 </div>
@@ -2049,6 +2089,7 @@ function PlatformAdminPage() {
                     return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
                       <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge></div>
                       <p className="mt-1 text-xs text-muted-foreground">{tenant.city || "—"} · {tenant.phone || "—"}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{tr("آخر نشاط", "Last activity")}: {tenantActivityOf(tenant.id)?.last_activity ? dateLabel(tenantActivityOf(tenant.id)?.last_activity ?? null, locale) : tr("مفيش أوردر", "No orders")}</p>
                       {isPlatformAdmin && <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {tenant.effective_status === "expired" ? statusText("expired", ar) : sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>}
                     </button>;
                   })}
@@ -2297,62 +2338,18 @@ function PlatformAdminPage() {
           <div className="space-y-4">
             <div>
               <h2 className="text-xl font-bold">{tr("فريق منصة CAFE OS", "CAFE OS platform team")}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{tr("مالك المنصة يحتفظ بكامل الصلاحيات. موظف الدعم يحصل فقط على دليل الكافيهات وجلسات دعم مؤقتة وسجل جلساته.", "The platform owner keeps full access. Support staff only receive the cafe directory, time-limited support sessions and their own support audit history.")}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{tr("مالك المنصة يحتفظ بكامل الصلاحيات. موظف الدعم بياخد دليل الكافيهات وجلسات دعم مؤقتة وسجل جلساته.", "The platform owner keeps full access. Support staff get the cafe directory, time-limited support sessions and their own audit history.")}</p>
             </div>
-            <Card>
-              <CardHeader>
-                <CardTitle>{tr("إضافة موظف دعم", "Add support staff")}</CardTitle>
-                <CardDescription>{tr("الحساب يجب أن يكون مسجلًا بالفعل في CAFE OS. لن يتم إنشاء حساب أو كلمة مرور من هذه الشاشة.", "The person must already have a CAFE OS account. This screen does not create accounts or passwords.")}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3 sm:flex-row">
-                <Input
-                  type="email"
-                  dir="ltr"
-                  value={platformStaffEmail}
-                  onChange={(event) => setPlatformStaffEmail(event.target.value)}
-                  placeholder="support@example.com"
-                  className="min-w-0 flex-1"
-                />
-                <Button
-                  disabled={saving || !platformStaffEmail.includes("@")}
-                  onClick={() => void setPlatformSupportRole(platformStaffEmail.trim(), true)}
-                >
-                  <Plus className="me-1 size-4" /> {tr("منح صلاحية الدعم", "Grant support access")}
-                </Button>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>{tr("أعضاء فريق المنصة", "Platform team members")}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {platformStaffLoading ? <LoadingLine text={tr("جارٍ تحميل الفريق...", "Loading team...")} /> : platformStaff.length === 0 ? <Empty text={tr("لا يوجد أعضاء فريق.", "No platform team members.")} /> : platformStaff.map((staff) => (
-                  <div key={staff.user_id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold">{staff.email || staff.user_id}</div>
-                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                        <Badge variant={staff.role === "platform_admin" ? "default" : "outline"}>
-                          {staff.role === "platform_admin" ? tr("مالك المنصة", "Platform owner") : tr("موظف دعم", "Support staff")}
-                        </Badge>
-                        <span>{dateLabel(staff.created_at, locale)}</span>
-                      </div>
-                    </div>
-                    {staff.role === "platform_support" && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => void setPlatformSupportRole(staff.email || "", false)}
-                      >
-                        {tr("إلغاء صلاحية الدعم", "Revoke support access")}
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+            <PlatformTeam
+              ar={ar}
+              locale={locale}
+              staff={platformStaff.map((member) => ({ user_id: member.user_id, email: member.email ?? null, role: member.role, created_at: member.created_at }))}
+              loading={platformStaffLoading}
+              onChanged={async () => { await loadPlatformStaff(); }}
+            />
           </div>
         )}
+
 
         {tab === "activity" && (
           <div className="space-y-4">

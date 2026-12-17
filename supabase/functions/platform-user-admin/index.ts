@@ -83,7 +83,68 @@ Deno.serve(async (req: Request) => {
     const reason = String(body.reason ?? "").trim();
 
     if (action === "list_branches") {
-      if (!tenantId) return json({ error: "الكافيه مطلوب" }, 400);
+      // A platform team member is not a cafe member: the account and the platform role
+    // are created together, so the owner never has to send someone through signup first.
+    if (action === "create_platform_staff") {
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const password = String(body.password ?? "");
+      const displayName = String(body.display_name ?? "").trim();
+      const platformRole = String(body.platform_role ?? "platform_support");
+      if (platformRole !== "platform_support" && platformRole !== "platform_admin") {
+        return json({ error: "الدور المحدد غير مدعوم" }, 400);
+      }
+      if (!email.includes("@") || email.length > 200) return json({ error: "بريد إلكتروني غير صالح" }, 400);
+      if (password.length < 8) return json({ error: "كلمة المرور 8 أحرف على الأقل" }, 400);
+      if (!displayName || displayName.length > 100) return json({ error: "اسم الموظف مطلوب" }, 400);
+      if (reason.length < 5 || reason.length > 1000) {
+        return json({ error: "سبب الإجراء مطلوب (من 5 إلى 1000 حرف)" }, 400);
+      }
+
+      let userId: string | null = null;
+      let created = false;
+      const { data: createdUser, error: createError } = await admin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name: displayName, account_type: "platform_staff" },
+      });
+      if (createError || !createdUser?.user) {
+        const message = String(createError?.message ?? "");
+        if (!/already|exists|registered/i.test(message)) {
+          return json({ error: message || "تعذر إنشاء الحساب" }, 400);
+        }
+        for (let page = 1; page <= 100; page += 1) {
+          const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+          if (error) throw error;
+          const users = data.users ?? [];
+          const found = users.find((candidate: any) => String(candidate.email ?? "").toLowerCase() === email);
+          if (found) { userId = found.id; break; }
+          if (users.length < 1000) break;
+        }
+        if (!userId) return json({ error: "في حساب بالبريد ده بس مش قادر أوصله" }, 400);
+      } else {
+        userId = createdUser.user.id;
+        created = true;
+      }
+
+      const { error: roleError } = await admin.from("user_roles")
+        .upsert({ user_id: userId, role: platformRole }, { onConflict: "user_id,role" });
+      if (roleError) throw roleError;
+
+      await admin.from("audit_logs").insert({
+        tenant_id: null,
+        actor_id: actorId,
+        action: created ? "platform_staff.created" : "platform_role.granted",
+        entity_type: "platform_staff",
+        entity_id: userId,
+        summary: `${created ? "إنشاء حساب" : "منح دور"} في فريق المنصة: ${email} · ${platformRole}`,
+        details: { email, role: platformRole, reason, created },
+      });
+
+      return json({ user_id: userId, email, role: platformRole, created });
+    }
+
+    if (!tenantId) return json({ error: "الكافيه مطلوب" }, 400);
       const { data, error } = await admin.from("branches")
         .select("id,name,is_active,is_main").eq("tenant_id", tenantId)
         .order("is_main", { ascending: false }).order("name");
