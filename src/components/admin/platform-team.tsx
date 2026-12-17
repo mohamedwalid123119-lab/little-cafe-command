@@ -5,7 +5,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+
+/**
+ * A throwaway client used only to create the account itself. It keeps no session,
+ * so creating a team member never replaces the owner's own login in this browser.
+ */
+function signupClient() {
+  const url = import.meta.env["VITE_SUPABASE_URL"] as string;
+  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string;
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+}
 
 const rpcCall = (name: string, args?: Record<string, unknown>) =>
   supabase.rpc(name as never, (args ?? {}) as never) as unknown as Promise<{ data: unknown; error: { message: string } | null }>;
@@ -51,9 +62,32 @@ export function PlatformTeam({ ar, locale, staff, loading, onChanged }: {
       },
     });
     setSaving(false);
-    const message = (data as { error?: string } | null)?.error;
-    if (invokeError || message) {
-      setError(message || invokeError?.message || tr("تعذر إنشاء الحساب.", "Could not create the account."));
+    let message = (data as { error?: string } | null)?.error ?? (invokeError ? invokeError.message : "");
+    // The admin function may not be redeployed yet. Signing up through a throwaway
+    // client creates the same account without a session, then the role is granted.
+    if (message && /unsupported action|failed to send|non-2xx/i.test(message)) {
+      const client = signupClient();
+      const { error: signupError } = await client.auth.signUp({
+        email: createDraft.email.trim().toLowerCase(),
+        password: createDraft.password,
+        options: { data: { full_name: createDraft.displayName.trim(), account_type: "platform_staff" } },
+      });
+      if (signupError && !/already|registered/i.test(signupError.message)) {
+        setSaving(false);
+        setError(signupError.message);
+        return;
+      }
+      const { error: roleError } = await rpcCall("platform_admin_set_platform_role", {
+        _email: createDraft.email.trim().toLowerCase(),
+        _role: createDraft.role,
+        _enabled: true,
+        _reason: createDraft.reason.trim(),
+      });
+      message = roleError?.message ?? "";
+    }
+    if (message) {
+      setSaving(false);
+      setError(message);
       return;
     }
     setCreateDraft({ displayName: "", email: "", password: "", role: "platform_support", reason: "" });
