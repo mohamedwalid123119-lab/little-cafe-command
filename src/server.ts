@@ -439,7 +439,7 @@ type StocktakePayload = {
 type DueReportRow = {
   kind?: string;
   outbox_id?: string;
-  payload?: ShiftPayload | StocktakePayload;
+  payload?: ShiftPayload | StocktakePayload | { text?: string };
   timezone?: string;
   tenant_id: string;
   chat_id: number | string;
@@ -542,6 +542,19 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
 
   for (const row of rows) {
     try {
+      // A plain notice the platform queued for this cafe: a renewal reminder, or
+      // anything the owner needs to hear in the cafe's own chat.
+      if (row.kind === "notice") {
+        const text = String((row.payload as { text?: string } | undefined)?.text ?? "").trim();
+        if (!text) continue;
+        const noticeSent = await sendToEveryChat(env, token, row, [fitTelegramMessage(text)]);
+        if (noticeSent && row.outbox_id) {
+          await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
+          delivered += 1;
+        }
+        continue;
+      }
+
       if (row.kind === "stocktake") {
         const take = row.payload as StocktakePayload | undefined;
         if (!take) continue;

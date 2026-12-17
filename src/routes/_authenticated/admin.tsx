@@ -19,6 +19,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAppPreferences } from "@/components/app-preferences";
 import { CommercialControlCenter } from "@/components/admin/CommercialControlCenter";
+import { PlatformCollections } from "@/components/admin/platform-collections";
 import { authService } from "@/lib/auth/service";
 
 type Tenant = {
@@ -124,6 +125,9 @@ type SubscriptionDraft = {
   tenantId: string; tenantStatus: string; status: string; planId: string;
   periodStart: string; periodEnd: string; trialEndsAt: string; billingPeriodDays: string;
   customPrice: string; reason: string;
+  // What the cafe actually paid for this period. Empty means nothing was collected,
+  // which is the honest default for a free period or an activation made by hand.
+  amountPaid: string; paymentMethod: string; reference: string; paidAt: string;
 };
 // Activating a cafe that never had a subscription: the plan and the period, plus what the
 // cafe actually paid and when, because the money now arrives outside the system.
@@ -751,6 +755,10 @@ function PlatformAdminPage() {
       billingPeriodDays: String(item.billing_period_days ?? 30),
       customPrice: item.custom_price_egp === null ? "" : String(item.custom_price_egp),
       reason: "",
+      amountPaid: "",
+      paymentMethod: "cash",
+      reference: "",
+      paidAt: [new Date().getFullYear(), String(new Date().getMonth()+1).padStart(2,"0"), String(new Date().getDate()).padStart(2,"0")].join("-"),
     });
     setSuccessMessage("");
   }
@@ -796,18 +804,41 @@ function PlatformAdminPage() {
     }
     setSaving(true); setErrorMessage(""); setSuccessMessage("");
     const rpc = rpcCall;
-    const { error } = await rpc("platform_admin_manage_subscription", {
-      _tenant_id: subscriptionDraft.tenantId,
-      _tenant_status: subscriptionDraft.tenantStatus || null,
-      _subscription_status: subscriptionDraft.status || null,
-      _plan_id: subscriptionDraft.planId || null,
-      _period_start: dateIso(subscriptionDraft.periodStart),
-      _period_end: dateIsoEnd(subscriptionDraft.periodEnd),
-      _trial_ends_at: dateIsoEnd(subscriptionDraft.trialEndsAt),
-      _custom_price_egp: subscriptionDraft.customPrice === "" ? null : Number(subscriptionDraft.customPrice),
-      _billing_period_days: subscriptionDraft.billingPeriodDays === "" ? null : Number(subscriptionDraft.billingPeriodDays),
-      _reason: subscriptionDraft.reason.trim(),
-    });
+    const collected = subscriptionDraft.amountPaid.trim() === "" ? 0 : Number(subscriptionDraft.amountPaid);
+    if (!Number.isFinite(collected) || collected < 0) {
+      setErrorMessage(tr("المبلغ المدفوع لازم يكون رقم صفر أو أكبر.", "The collected amount must be zero or more."));
+      setSaving(false);
+      return;
+    }
+    // An active subscription is a renewal: the period and the money are one action, so
+    // the ledger can never disagree with the dates. Anything else (suspending, cancelling,
+    // moving back to trial) is a status change and stays with the manage RPC.
+    const isRenewal = subscriptionDraft.status === "active";
+    const { error } = isRenewal
+      ? await rpc("platform_admin_renew_subscription", {
+          _tenant_id: subscriptionDraft.tenantId,
+          _plan_id: subscriptionDraft.planId || null,
+          _period_start: dateIso(subscriptionDraft.periodStart),
+          _period_end: dateIsoEnd(subscriptionDraft.periodEnd),
+          _custom_price_egp: subscriptionDraft.customPrice === "" ? null : Number(subscriptionDraft.customPrice),
+          _amount_paid_egp: collected,
+          _payment_method: subscriptionDraft.paymentMethod || null,
+          _reference: subscriptionDraft.reference,
+          _paid_at: dateIso(subscriptionDraft.paidAt),
+          _reason: subscriptionDraft.reason.trim(),
+        })
+      : await rpc("platform_admin_manage_subscription", {
+          _tenant_id: subscriptionDraft.tenantId,
+          _tenant_status: subscriptionDraft.tenantStatus || null,
+          _subscription_status: subscriptionDraft.status || null,
+          _plan_id: subscriptionDraft.planId || null,
+          _period_start: dateIso(subscriptionDraft.periodStart),
+          _period_end: dateIsoEnd(subscriptionDraft.periodEnd),
+          _trial_ends_at: dateIsoEnd(subscriptionDraft.trialEndsAt),
+          _custom_price_egp: subscriptionDraft.customPrice === "" ? null : Number(subscriptionDraft.customPrice),
+          _billing_period_days: subscriptionDraft.billingPeriodDays === "" ? null : Number(subscriptionDraft.billingPeriodDays),
+          _reason: subscriptionDraft.reason.trim(),
+        });
     if (error) setErrorMessage(error.message);
     else {
       setSubscriptionDraft(null);
@@ -2038,6 +2069,19 @@ function PlatformAdminPage() {
 
         {tab === "subscriptions" && (
           <div className="space-y-4">
+            {isPlatformAdmin && (
+              <PlatformCollections
+                ar={ar}
+                locale={locale}
+                money={(value) => moneyLabel(value, locale)}
+                onOpenCafe={(tenantId) => { const found = tenants.find((tenant) => tenant.id === tenantId); if (found) { setSelectedTenant(found); setTab("cafes"); } }}
+                onRenew={(tenantId) => {
+                  const item = subscriptions.find((sub) => sub.tenant_id === tenantId);
+                  if (item) { openSubscriptionEditor(item); window.scrollTo({ top: 0, behavior: "smooth" }); }
+                  else openActivation(tenantId);
+                }}
+              />
+            )}
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div><h2 className="text-xl font-bold">{tr("الاشتراكات والتحكم", "Subscriptions & control")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("تعديل الباقة والحالة والمدد والتجديد والإيقاف من إجراء واحد موثق.", "Manage plan, status, periods, renewals and suspension through one audited action.")}</p></div>
               <div className="flex items-center gap-2">
@@ -2102,12 +2146,16 @@ function PlatformAdminPage() {
                   <label className="space-y-1 text-sm">{tr("نهاية التجربة", "Trial end")}<input type="date" value={subscriptionDraft.trialEndsAt} onChange={e => setSubscriptionDraft({...subscriptionDraft,trialEndsAt:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                   <label className="space-y-1 text-sm">{tr("مدة الفترة بالأيام", "Period length in days")}<input type="number" min="1" max="3650" value={subscriptionDraft.billingPeriodDays} onChange={e => { const days = e.target.value; setSubscriptionDraft({...subscriptionDraft,billingPeriodDays:days,periodEnd:periodEndFrom(subscriptionDraft.periodStart || dateInput(new Date().toISOString()), days) || subscriptionDraft.periodEnd}); }} className="h-10 w-full rounded-md border bg-background px-3" /><span className="block text-xs text-muted-foreground">{tr("تغيير المدة يحدّث تاريخ الانتهاء تلقائيًا، ويمكنك تعديله يدويًا.", "Changing duration recalculates the end date; you can still override it manually.")}</span></label>
                   <label className="space-y-1 text-sm">{tr("سعر خاص للكافيه (0 لفترة مجانية)", "Cafe-specific price (0 for free period)")}<input type="number" min="0" step="0.01" value={subscriptionDraft.customPrice} onChange={e => setSubscriptionDraft({...subscriptionDraft,customPrice:e.target.value})} placeholder={tr("اتركه فارغًا لاستخدام سعر الباقة", "Leave blank to use plan price")} className="h-10 w-full rounded-md border bg-background px-3" /><span className="block text-xs text-muted-foreground">{tr("السعر الخاص يخص هذا الكافيه فقط ولا يغيّر السعر الأساسي.", "This override applies only to this cafe and never changes the plan price.")}</span></label>
+                  <label className="space-y-1 text-sm">{tr("المبلغ المدفوع (جنيه)", "Amount collected (EGP)")}<input type="number" min="0" step="0.01" value={subscriptionDraft.amountPaid} onChange={e => setSubscriptionDraft({...subscriptionDraft,amountPaid:e.target.value})} placeholder={tr("0 لو مفيش تحصيل", "0 when nothing was collected")} className="h-10 w-full rounded-md border bg-background px-3" /><span className="block text-xs text-muted-foreground">{tr("المبلغ ده بيتسجل فاتورة تحصيل في المركز التجاري في نفس الخطوة.", "This amount becomes a billing record in the commercial center in the same step.")}</span></label>
+                  <label className="space-y-1 text-sm">{tr("طريقة الدفع", "Payment method")}<select value={subscriptionDraft.paymentMethod} onChange={e => setSubscriptionDraft({...subscriptionDraft,paymentMethod:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3"><option value="cash">نقدي</option><option value="bank_transfer">تحويل بنكي</option><option value="wallet">محفظة</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></label>
+                  <label className="space-y-1 text-sm">{tr("مرجع الدفع (اختياري)", "Payment reference (optional)")}<input value={subscriptionDraft.reference} onChange={e => setSubscriptionDraft({...subscriptionDraft,reference:e.target.value})} placeholder={tr("رقم تحويل أو إيصال", "Transfer or receipt number")} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm">{tr("تاريخ التحصيل", "Collected on")}<input type="date" value={subscriptionDraft.paidAt} onChange={e => setSubscriptionDraft({...subscriptionDraft,paidAt:e.target.value})} className="h-10 w-full rounded-md border bg-background px-3" /></label>
                   <div className="rounded-xl border bg-muted/30 p-3 text-sm sm:col-span-2 lg:col-span-3">
                     {(() => { const plan = plans.find(p => p.id === subscriptionDraft.planId); const currentSub = subscriptions.find(item => item.tenant_id === subscriptionDraft.tenantId); const samePlan = currentSub?.plan?.id === subscriptionDraft.planId; const base = Number(samePlan ? currentSub?.plan_snapshot?.price_egp ?? plan?.price_egp ?? 0 : plan?.price_egp ?? 0); const effective = subscriptionDraft.customPrice.trim() === "" ? base : Number(subscriptionDraft.customPrice); return <div className="flex flex-wrap items-center justify-between gap-3"><div className="space-y-1"><p>{tr("السعر الأساسي للباقة:", "Plan base price:")} <strong>{moneyLabel(base, locale)}</strong></p><p>{tr("السعر المطبق على الكافيه:", "Effective cafe price:")} <strong>{moneyLabel(Number.isFinite(effective) ? effective : 0, locale)}</strong></p></div><Button type="button" size="sm" variant="outline" disabled={subscriptionDraft.customPrice === ""} onClick={() => setSubscriptionDraft({...subscriptionDraft,customPrice:""})}>{tr("إلغاء الاستثناء واستخدام السعر الأساسي", "Clear override and use base price")}</Button></div>; })()}
                   </div>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <p className="mb-2 text-xs font-semibold text-muted-foreground">{tr("تجديد سريع من نهاية الفترة الحالية", "Quick renewal from current period end")}</p>
-                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const today = dateInput(new Date().toISOString()); const nextStart = subscriptionDraft.periodEnd && subscriptionDraft.periodEnd >= today ? addDays(subscriptionDraft.periodEnd, 1) : today; setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:nextStart,periodEnd:periodEndFrom(nextStart, String(days)),billingPeriodDays:String(days),trialEndsAt:""}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
+                    <div className="flex flex-wrap gap-2">{[30,60,90,180,300,365,730].map(days=><Button key={days} type="button" size="sm" variant="outline" onClick={() => { const today = dateInput(new Date().toISOString()); const nextStart = subscriptionDraft.periodEnd && subscriptionDraft.periodEnd >= today ? addDays(subscriptionDraft.periodEnd, 1) : today; setSubscriptionDraft({...subscriptionDraft,tenantStatus:"active",status:"active",periodStart:nextStart,periodEnd:periodEndFrom(nextStart, String(days)),billingPeriodDays:String(days),trialEndsAt:"",amountPaid: subscriptionDraft.amountPaid !== "" ? subscriptionDraft.amountPaid : String(Number(subscriptionDraft.customPrice !== "" ? subscriptionDraft.customPrice : (plans.find(p => p.id === subscriptionDraft.planId)?.price_egp ?? 0)))}); }}>{days} {tr("يوم", "days")}</Button>)}</div>
                   </div>
                   <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب التعديل (إلزامي)", "Reason for change (required)")}<textarea value={subscriptionDraft.reason} onChange={e => setSubscriptionDraft({...subscriptionDraft,reason:e.target.value})} rows={2} className="w-full rounded-md border bg-background p-3" placeholder={tr("مثال: تجديد 90 يومًا بناءً على اتفاق العميل", "Example: 90-day renewal per customer agreement")} /></label>
                   <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
@@ -2149,9 +2197,6 @@ function PlatformAdminPage() {
               <Button size="sm" variant="outline" disabled={subscriptionPage<=1 || subscriptionsLoading} onClick={()=>void loadSubscriptions(subscriptionPage-1)}>{tr("السابق","Previous")}</Button>
               <span className="text-xs tabular-nums">{subscriptionPage} / {Math.max(1,Math.ceil(subscriptionTotal/50))}</span>
               <Button size="sm" variant="outline" disabled={subscriptionPage>=Math.ceil(subscriptionTotal/50) || subscriptionsLoading} onClick={()=>void loadSubscriptions(subscriptionPage+1)}>{tr("التالي","Next")}</Button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {plans.map((plan) => <Card key={plan.id}><CardContent className="p-4"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{plan.name_ar}</p><Badge variant={plan.is_active ? "default" : "secondary"}>{plan.is_active ? tr("مفعلة", "Active") : tr("مخفية", "Hidden")}</Badge></div><p className="mt-2 text-xl font-bold tabular-nums">{moneyLabel(Number(plan.price_egp), locale)}</p><p className="text-xs text-muted-foreground">{tr("لمدة", "For")} {plan.billing_period_days} {tr("يومًا", "days")}</p></CardContent></Card>)}
             </div>
           </div>
         )}
