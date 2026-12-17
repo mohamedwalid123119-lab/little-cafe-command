@@ -206,6 +206,11 @@ export function buildShiftReportText(payload: ShiftReportPayload): string {
   lines.push(`${sheetStamp(payload.openedAt, payload.timeZone)} — ${sheetStamp(payload.closedAt, payload.timeZone)}`);
   lines.push("");
   lines.push(`المبيعات المحصلة: ${sheetMoney(payload.sales, currency)}`);
+  // A shift that gave money back says what it kept, next to what it collected.
+  if (Number(payload.refunds?.total ?? 0) > 0) {
+    const netAfterRefunds = Math.round((Number(payload.sales || 0) - Number(payload.refunds?.total || 0)) * 100) / 100;
+    lines.push(`صافي بعد المرتجعات: ${sheetMoney(netAfterRefunds, currency)}`);
+  }
 
   const facts = [`طلبات: ${payload.ordersCount}`, `خصم: ${sheetMoney(payload.discount, currency)}`, `ضريبة: ${sheetMoney(payload.tax, currency)}`];
   if (Number(payload.service ?? 0) !== 0) facts.push(`خدمة: ${sheetMoney(payload.service, currency)}`);

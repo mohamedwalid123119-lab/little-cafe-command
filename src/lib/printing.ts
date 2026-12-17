@@ -14,6 +14,8 @@ export type CafePrintOrder = {
   /** The service charge the bill carries; bills from before it existed leave it out. */
   service?: number;
   total: number;
+  /** What came back to the guest on this bill; printed only when it is above zero. */
+  refundedAmount?: number;
   paymentMethod: string | null;
   /** The bill's parts when it was paid by more than one method. */
   paymentParts?: Array<{ method: string; amount: number }>;
@@ -537,6 +539,15 @@ function moneyDocumentHtml(params: {
     ? `<div class="netparts"><span>${tr("التوزيع", "Breakdown")}</span><b>${escapePrintHtml(paymentPartsLine)}</b></div>`
     : "";
 
+  // A guest who got money back needs the paper to say so: the refund and the net
+  // after it, right under the net. A bill with no refund prints exactly as before.
+  const refundedTotal = Number(order.refundedAmount ?? 0);
+  const refundRows = refundedTotal > 0
+    ? `
+    <div class="netrow"><span>${tr("مرتجع", "Refund")}</span><b dir="ltr">-${amount(refundedTotal)}</b></div>
+    <div class="netrow"><span>${tr("الصافي بعد المرتجع", "Net after refund")}</span><b>${amount(Math.max(0, Number(order.total || 0) - refundedTotal))} <small>${escapePrintHtml(currencyLabel)}</small></b></div>`
+    : "";
+
   const qr = qrSvgFor(params.qrTarget);
   const qrCell = qr
     ? `<div class="qrcell">${qr}<span>${tr("امسح القائمة", "Scan the menu")}</span></div>`
@@ -656,7 +667,7 @@ function moneyDocumentHtml(params: {
     <div class="t"><span>${tr("خصم", "Discount")}</span><b>${amount(order.discount)}</b></div>
   </div>
   <div class="net">
-    <div class="netrow"><span>${tr("الصافي", "Net")}</span><b>${amount(order.total)} <small>${escapePrintHtml(currencyLabel)}</small></b></div>
+    <div class="netrow"><span>${tr("الصافي", "Net")}</span><b>${amount(order.total)} <small>${escapePrintHtml(currencyLabel)}</small></b></div>${refundRows}
     <div class="netpay">${params.paymentLine}</div>
     ${paymentPartsRow}
   </div>
@@ -734,6 +745,8 @@ function shiftSheetCss(px: (base: number) => string): string {
   .big { text-align: center; border: 1px solid #111; border-radius: 6px; padding: 6px 4px; margin: 6px 0; }
   .big span { display: block; font-size: ${px(10)}; color: #444; }
   .big b { font-size: ${px(18)}; }
+  .big.sub { padding: 4px; margin-top: -2px; }
+  .big.sub b { font-size: ${px(14)}; }
   .grid { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
   .grid div { flex: 1 1 calc(50% - 2px); min-width: 0; border: 1px solid #ccc; border-radius: 6px; padding: 3px; text-align: center; }
   .grid span { display: block; font-size: ${px(9)}; color: #555; }
@@ -924,6 +937,10 @@ function shiftCloseSheetBody(input: ShiftReportInput): string {
     <span>${escapePrintHtml(tr("المبيعات المحصلة", "Collected sales"))}</span>
     <b>${escapePrintHtml(amount(input.sales))}</b>
   </div>
+  ${Number(input.refundsTotal ?? 0) > 0 ? `<div class="big sub">
+    <span>${escapePrintHtml(tr("صافي بعد المرتجعات", "Net after refunds"))}</span>
+    <b>${escapePrintHtml(amount(Math.round((Number(input.sales || 0) - Number(input.refundsTotal || 0)) * 100) / 100))}</b>
+  </div>` : ""}
 
   <div class="grid">
     <div><span>${escapePrintHtml(tr("طلبات", "Orders"))}</span><b>${escapePrintHtml(input.ordersCount)}</b></div>
@@ -1110,4 +1127,102 @@ export function buildShiftClosePackHtml(shift: ShiftReportInput, items: ShiftIte
     body: `${shiftCloseSheetBody(shift)}
 <div class="sheet-next">${shiftItemsSheetBody(items)}</div>`,
   });
+}
+
+/** Everything the refund slip needs; the money already went back when it prints. */
+export type RefundSlipInput = {
+  cafeName: string;
+  currency: string;
+  language?: "ar" | "en";
+  settings?: CafePrintSettings | null;
+  orderNumber: number | string;
+  tableLabel?: string | null;
+  refundedAt: string;
+  amount: number;
+  reason: string;
+  restocked: boolean;
+  cashierName?: string | null;
+  items: Array<{ name: string; quantity: number; amount: number }>;
+};
+
+/**
+ * The paper the guest leaves with when money goes back: which bill, what came
+ * back, why, and who handed it over. Same 80mm stock as the bill, and short
+ * enough that the printer never cuts a line in half.
+ */
+export function buildRefundSlipHtml(input: RefundSlipInput): string {
+  const isArabic = input.language !== "en";
+  const tr = (ar: string, en: string) => (isArabic ? ar : en);
+  const scale = input.settings?.font_size === "small" ? 0.9 : input.settings?.font_size === "large" ? 1.18 : 1;
+  const px = (base: number) => `${Math.round(base * scale * 10) / 10}px`;
+  const amount = (value: number) => Number(value || 0).toFixed(2);
+  const currencyLabel = isArabic ? (input.currency === "EGP" ? "ج.م" : input.currency) : input.currency;
+  const headerName = (input.settings?.header_name ?? "").trim() || input.cafeName;
+  const when = new Date(input.refundedAt);
+  const stamp = Number.isNaN(when.getTime())
+    ? ""
+    : `${String(when.getDate()).padStart(2, "0")}/${String(when.getMonth() + 1).padStart(2, "0")}/${when.getFullYear()} · ${String(when.getHours() % 12 === 0 ? 12 : when.getHours() % 12).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")} ${when.getHours() < 12 ? tr("ص", "AM") : tr("م", "PM")}`;
+  const itemRows = input.items
+    .map(
+      (item) => `<tr><td>${escapePrintHtml(item.name)}</td><td class="num">${escapePrintHtml(item.quantity)}</td><td class="num">${amount(item.amount)}</td></tr>`,
+    )
+    .join("");
+
+  return `<!doctype html>
+<html lang="${isArabic ? "ar" : "en"}" dir="${isArabic ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapePrintHtml(tr("إيصال مرتجع", "Refund slip"))} #${escapePrintHtml(input.orderNumber)}</title>
+<style>
+  @page { size: 80mm auto; margin: 3mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { width: 74mm; margin: 0 auto; color: #111; font: ${px(10)}/1.25 Arial, "Segoe UI", sans-serif; }
+  .doc { border: 0.4mm solid #111; }
+  .head { text-align: center; padding: 1.6mm; border-bottom: 0.7mm solid #111; }
+  .head b { display: block; font-size: ${px(15)}; line-height: 1.15; }
+  .head span { display: block; font-size: ${px(10)}; font-weight: 700; margin-top: 0.6mm; }
+  .rows { display: flex; border-bottom: 0.35mm solid #111; }
+  .rows .c { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 1mm; padding: 0.9mm 1.3mm; border-inline-start: 0.35mm solid #111; }
+  .rows .c:first-child { border-inline-start: 0; }
+  .rows span { font-size: ${px(8)}; color: #333; }
+  .rows b { font-size: ${px(10)}; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 0.8mm 1.3mm; font-size: ${px(10)}; border-bottom: 0.35mm solid #111; text-align: start; }
+  th { font-size: ${px(8)}; border-bottom: 0.55mm solid #111; }
+  td.num, th.num { text-align: center; white-space: nowrap; }
+  .reason { padding: 1mm 1.3mm; font-size: ${px(9)}; border-bottom: 0.35mm solid #111; }
+  .reason span { color: #333; font-size: ${px(8)}; }
+  .net { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; padding: 1.2mm 1.6mm; border-bottom: 0.35mm solid #111; }
+  .net span { font-size: ${px(11)}; font-weight: 800; }
+  .net b { font-size: ${px(17)}; font-weight: 800; white-space: nowrap; }
+  .net b small { font-size: ${px(9)}; }
+  .foot { text-align: center; font-size: ${px(8)}; color: #333; padding: 1mm 1.3mm; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="head">
+    <b>${escapePrintHtml(headerName)}</b>
+    <span>${escapePrintHtml(tr("إيصال مرتجع", "Refund slip"))}</span>
+  </div>
+  <div class="rows">
+    <div class="c"><span>${tr("طلب", "Order")}</span><b>${escapePrintHtml(input.orderNumber)}</b></div>
+    ${input.tableLabel ? `<div class="c"><span>${tr("طاولة", "Table")}</span><b>${escapePrintHtml(input.tableLabel)}</b></div>` : ""}
+  </div>
+  <div class="rows">
+    <div class="c"><span>${tr("التاريخ", "Date")}</span><b dir="ltr">${escapePrintHtml(stamp)}</b></div>
+    ${input.cashierName ? `<div class="c"><span>${tr("المنفذ", "By")}</span><b>${escapePrintHtml(input.cashierName)}</b></div>` : ""}
+  </div>
+  <table>
+    <thead><tr><th>${tr("الصنف", "Item")}</th><th class="num">${tr("الكمية", "Qty")}</th><th class="num">${tr("المبلغ", "Amount")}</th></tr></thead>
+    <tbody>${itemRows}</tbody>
+  </table>
+  <div class="reason"><span>${tr("السبب", "Reason")}:</span> ${escapePrintHtml(input.reason)}</div>
+  <div class="net"><span>${tr("إجمالي المرتجع", "Refunded")}</span><b>${amount(input.amount)} <small>${escapePrintHtml(currencyLabel)}</small></b></div>
+  <div class="foot">${escapePrintHtml(input.restocked ? tr("تم إرجاع المخزون", "Stock returned") : tr("بدون إرجاع مخزون", "Stock not returned"))} · CAFE OS</div>
+</div>
+</body>
+</html>`;
 }

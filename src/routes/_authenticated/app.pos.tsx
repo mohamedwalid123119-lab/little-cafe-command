@@ -22,7 +22,7 @@ import { PushToggle } from "@/components/push-toggle";
 import { Money, moneyText } from "@/components/money";
 import {
   buildCafePrintHtml, buildShiftClosePackHtml, buildShiftItemsReportHtml, buildShiftReportHtml,
-  buildTableCustomerBillHtml, printCafeHtml,
+  buildRefundSlipHtml, buildTableCustomerBillHtml, printCafeHtml,
   type CafePrintOrder, type ShiftItemsReportInput, type ShiftReportInput, type DrawerOutLine } from "@/lib/printing";
 import { buildShiftItemsReportInput, drawerFigures } from "@/lib/shift-report";
 import { useAutoPrintReceipt, useTicketSettings } from "@/lib/ticket-settings";
@@ -1127,6 +1127,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         discount: Number(selectedOrder.discount ?? 0),
         tax: Number(selectedOrder.tax ?? 0),
         total: Number(selectedOrder.total ?? 0),
+        refundedAmount: Number(selectedOrder.refunded_amount ?? 0),
         paymentMethod: selectedOrder.payment_method ?? null,
         paymentParts: parts,
         cashierName: actorName(selectedOrder.created_by),
@@ -1160,6 +1161,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       orderNumber: order.order_number ?? "—", orderType: order.order_type, tableLabel: order.table_label ?? tableLabel,
       createdAt: order.created_at, notes: order.notes ?? null, subtotal: Number(order.subtotal ?? 0),
       discount: Number(order.discount ?? 0), tax: Number(order.tax ?? 0), service: Number(order.service ?? 0), total: Number(order.total ?? 0),
+      refundedAmount: Number(order.refunded_amount ?? 0),
       paymentMethod: order.payment_method ?? null,
       items: (order.order_items ?? []).map(item => ({ name: item.product_name, quantity: Number(item.quantity),
         unitPrice: Number(item.unit_price ?? 0), lineTotal: Number(item.line_total ?? Number(item.unit_price ?? 0) * Number(item.quantity)), notes: item.notes ?? null })),
@@ -1741,6 +1743,44 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
   });
 
+  /**
+   * The guest leaves with a paper for the money that went back: which bill, what
+   * came back, why and who handed it over. Same 80mm roll as the bill.
+   */
+  function printRefundSlip(
+    result: { amount?: number; restocked?: boolean; items?: Array<{ product_name?: string; quantity?: number; amount?: number }> } | null,
+    reason: string,
+  ) {
+    if (!selectedOrder || !result) return;
+    const popup = window.open("", "_blank", "width=420,height=620");
+    if (!popup) {
+      toast.error("تم تسجيل المرتجع، لكن المتصفح منع نافذة الطباعة.");
+      return;
+    }
+    popup.document.open();
+    popup.document.write(buildRefundSlipHtml({
+      cafeName: tenant.name,
+      currency: tenant.currency,
+      language,
+      settings: ticketSettings,
+      orderNumber: selectedOrder.order_number ?? "—",
+      tableLabel: selectedOrder.table_label ?? null,
+      refundedAt: new Date().toISOString(),
+      amount: Number(result.amount ?? 0),
+      reason,
+      restocked: Boolean(result.restocked),
+      cashierName: actorName(selectedOrder.created_by),
+      items: (result.items ?? []).map((item) => ({
+        name: String(item.product_name ?? ""),
+        quantity: Number(item.quantity ?? 0),
+        amount: Number(item.amount ?? 0),
+      })),
+    }));
+    popup.document.close();
+    popup.focus();
+    window.setTimeout(() => popup.print(), 250);
+  }
+
   const refundMutation = useMutation({
     mutationFn: async () => {
       if (!selectedOrder) throw new Error("اختر الطلب أولاً.");
@@ -1771,8 +1811,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       }
       return data;
     },
-    onSuccess: async () => {
+    onSuccess: async (refundResult) => {
       const orderId = selectedOrder?.id;
+      printRefundSlip(refundResult as { amount?: number; restocked?: boolean; items?: Array<{ product_name?: string; quantity?: number; amount?: number }> } | null, refundReason.trim());
       toast.success(refundRestock ? "تم تسجيل المرتجع ورجوع المخزون إلى طبقاته." : "تم تسجيل المرتجع بدون إرجاع مخزون.");
       setRefundFormOpen(false);
       setRefundLines({});

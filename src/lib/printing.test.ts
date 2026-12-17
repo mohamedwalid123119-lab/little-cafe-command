@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCafePrintHtml, escapePrintHtml } from "./printing";
+import { buildCafePrintHtml, buildRefundSlipHtml, escapePrintHtml } from "./printing";
 
 const order = {
   orderNumber: 42,
@@ -160,5 +160,49 @@ describe("cafe print templates", () => {
     expect(html).toContain("&lt;script&gt;bad()&lt;/script&gt;");
     expect(html).toContain("&lt;svg onload=alert(1)&gt;");
     expect(html).not.toContain("<script>bad()");
+  });
+
+  it("prints the refund and the net after it on the customer's paper", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: { ...order, refundedAmount: 25 },
+    });
+
+    expect(html).toContain("مرتجع");
+    expect(html).toContain("-25.00");
+    expect(html).toContain("الصافي بعد المرتجع");
+    expect(html).toContain("100.40");
+  });
+
+  it("leaves a bill with no refund exactly as it printed before", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: { ...order, refundedAmount: 0 },
+    });
+
+    expect(html).not.toContain("الصافي بعد المرتجع");
+  });
+
+  it("builds a refund slip naming the bill, the item, the amount and the reason", () => {
+    const html = buildRefundSlipHtml({
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      orderNumber: 42,
+      tableLabel: "7",
+      refundedAt: "2026-12-02T11:00:00.000Z",
+      amount: 25,
+      reason: "إلغاء صنف بطلب المالك",
+      restocked: true,
+      items: [{ name: "لاتيه", quantity: 1, amount: 25 }],
+    });
+
+    expect(html).toContain("إيصال مرتجع");
+    expect(html).toContain("إلغاء صنف بطلب المالك");
+    expect(html).toContain("25.00");
+    expect(html).toContain("تم إرجاع المخزون");
   });
 });
