@@ -2,12 +2,10 @@
 // Pure functions only: the tenant's facts come in, the message text goes out, so
 // this can be tested without a network or a bot token.
 
-/**
- * The platform owner's own Telegram chat: the same chat that already receives the
- * cafe reports, but this is a platform-level notice, not a cafe's report, so it is
- * always this constant and never one of a tenant's report chats.
- */
-export const PLATFORM_OWNER_CHAT_ID = 6284004177;
+import { PLATFORM_OWNER_CHAT_ID } from "./platform-chat";
+
+/** The chat every platform notice goes to; its one home is ./platform-chat. */
+export { PLATFORM_OWNER_CHAT_ID };
 
 /** Where the Super Admin console lives. */
 export const SUPER_ADMIN_ORIGIN = "https://cafe-os-control.cafeos.workers.dev";
