@@ -1181,6 +1181,7 @@ function PlatformAdminPage() {
       await loadDashboard();
       await loadSubscriptions(1);
       await loadExpiring();
+      await loadTenantDirectory(1, search, statusFilter);
     }
     setSaving(false);
   }
@@ -1211,6 +1212,7 @@ function PlatformAdminPage() {
       await loadDashboard();
       await loadSubscriptions(1);
       await loadExpiring();
+      await loadTenantDirectory(1, search, statusFilter);
     }
     setSaving(false);
   }
@@ -2002,7 +2004,7 @@ function PlatformAdminPage() {
                           <TableCell>{tenant.city || "—"}</TableCell>
                           <TableCell><Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{dateLabel(tenant.created_at, locale)}</TableCell>
-                          {isPlatformAdmin && <TableCell><div>{sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>}
+                          {isPlatformAdmin && <TableCell><div>{tenant.effective_status === "expired" ? statusText("expired", ar) : sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>}
                           <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
                         </TableRow>;
                       })}
@@ -2016,7 +2018,7 @@ function PlatformAdminPage() {
                     return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
                       <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge></div>
                       <p className="mt-1 text-xs text-muted-foreground">{tenant.city || "—"} · {tenant.phone || "—"}</p>
-                      {isPlatformAdmin && <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>}
+                      {isPlatformAdmin && <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {tenant.effective_status === "expired" ? statusText("expired", ar) : sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>}
                     </button>;
                   })}
                   {!directoryLoading && filteredTenants.length === 0 && <Empty text={tr("لا توجد نتائج مطابقة.", "No matching results.")} />}
