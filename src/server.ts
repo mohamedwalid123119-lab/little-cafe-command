@@ -11,6 +11,7 @@ import {
   type OwnerReportPayload,
 } from "./lib/owner-report";
 import { buildSignupNotificationText, PLATFORM_OWNER_CHAT_ID } from "./lib/platform-signup";
+import { buildExpiryNoticeText, type ExpiryNotice } from "./lib/platform-expiry";
 import { needsPlatformCopy } from "./lib/platform-chat";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
 import { sendToDevice, signingKeyFor, type PushDevice, type PushMessage, type Vapid } from "./lib/web-push";
@@ -132,6 +133,60 @@ async function sendPendingSignupNotifications(env: ReportEnv, onlyTenant?: strin
       });
     } catch (error) {
       console.error("signup notification log failed", row.tenant_id, error);
+    }
+    if (result.ok) sent += 1;
+  }
+  return sent;
+}
+
+/** One queued "this cafe's period is about to end" notice. */
+type PendingExpiry = {
+  id: string;
+  tenant_id: string;
+  tenant_name: string;
+  tenant_phone?: string | null;
+  kind: string;
+  plan_name?: string | null;
+  period_end: string;
+  days_left: number;
+};
+
+/**
+ * Warns the platform owner before a trial or a paid period runs out.
+ *
+ * The database decides what is due — one notice per subscription period, queued a
+ * day ahead — and this only sends what is still unsent and marks it, so a repeated
+ * run never sends the same warning twice and a failed send stays queued for the
+ * next five-minute tick.
+ */
+async function sendExpiryNotices(env: ReportEnv): Promise<number> {
+  const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
+  if (!token) return 0;
+
+  const rows = await serviceRpc<PendingExpiry[]>(env, "telegram_pending_expiry_notices", { _token: token });
+
+  let sent = 0;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const notice: ExpiryNotice = {
+      tenantId: row.tenant_id,
+      tenantName: row.tenant_name,
+      tenantPhone: row.tenant_phone ?? null,
+      kind: row.kind,
+      planName: row.plan_name ?? null,
+      periodEnd: row.period_end,
+      daysLeft: Number(row.days_left ?? 0),
+    };
+    const result = await sendTelegram(token, PLATFORM_OWNER_CHAT_ID, fitTelegramMessage(buildExpiryNoticeText(notice)));
+    try {
+      await serviceRpc(env, "telegram_mark_expiry_notice_sent", {
+        _token: token,
+        _id: row.id,
+        _sent: result.ok,
+        _message_id: result.messageId,
+        _error: result.ok ? null : "telegram rejected the message",
+      });
+    } catch (error) {
+      console.error("expiry notice log failed", row.id, error);
     }
     if (result.ok) sent += 1;
   }
@@ -785,12 +840,13 @@ async function handlePushSend(request: Request, env: ReportEnv): Promise<Respons
 // twice and renders garbled.
 export default {
   async scheduled(_event: unknown, env: unknown, ctx: unknown) {
-    // The schedule carries all three: the cafes' own reports, any new-cafe notice
-    // whose page never got the chance to ask for it, and the shift closes of cafes
-    // that have no Telegram chat of their own.
+    // The schedule carries four: the cafes' own reports, any new-cafe notice whose
+    // page never got the chance to ask for it, the shift closes of cafes that have
+    // no Telegram chat of their own, and the warning before a period runs out.
     const work = Promise.all([
       sendDueOwnerReports(env as ReportEnv).catch((error) => console.error(error)),
       sendPendingSignupNotifications(env as ReportEnv).catch((error) => console.error(error)),
+      sendExpiryNotices(env as ReportEnv).catch((error) => console.error(error)),
       sendPlatformOnlyShifts(env as ReportEnv).catch((error) => console.error(error)),
     ]);
     const executionContext = ctx as { waitUntil?: (p: Promise<unknown>) => void } | undefined;
