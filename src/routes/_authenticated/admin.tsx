@@ -26,7 +26,22 @@ type Tenant = {
   status: string; created_at: string; admin_suspension_reason?: string | null;
   is_archived?: boolean; archived_at?: string | null; archive_reason?: string | null;
   first_subscription_at?: string | null;
+  // What the cafe is really doing right now: the tenant status column is never
+  // rewritten when a period runs out, so the server also sends the state the
+  // cafe's own access check would land on.
+  effective_status?: string | null;
+  period_end?: string | null;
+  days_left?: number | null;
   latest_subscription?: { id: string; status: string; current_period_start: string | null; current_period_end: string | null; trial_ends_at: string | null; created_at: string; plan_name: string | null } | null;
+};
+type CreateCafeDraft = {
+  name: string; ownerName: string; ownerEmail: string; ownerPhone: string;
+  planId: string; trialDays: string; reason: string;
+};
+type CreatedCafe = { name: string; email: string; password: string; trialEnd: string | null };
+type ExpiringSubscription = {
+  tenant_id: string; name: string; phone: string | null; plan_name: string | null;
+  subscription_status: string; ends_at: string; is_trial: boolean; days_left: number;
 };
 type TenantProfileDraft = {
   name: string; phone: string; city: string; currency: string; locale: string;
@@ -117,7 +132,7 @@ type ActivationDraft = {
   billingPeriodDays: string; customPrice: string;
   amountPaid: string; paidAt: string; paymentMethod: string; reference: string; reason: string;
 };
-type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "monitoring" | "activity" | "team";
+type TabId = "overview" | "cafes" | "subscriptions" | "plans" | "commercial" | "analytics" | "activity" | "team";
 const PLAN_FEATURES = [
   ["dashboard", "لوحة التحكم"], ["pos", "نقطة البيع"], ["products", "المنتجات"],
   ["recipes", "الريسبيات"], ["cost", "التكلفة والأرباح"], ["inventory", "المخزون"],
@@ -353,6 +368,10 @@ function PlatformAdminPage() {
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
+  const [createDraft, setCreateDraft] = useState<CreateCafeDraft | null>(null);
+  const [createdCafe, setCreatedCafe] = useState<CreatedCafe | null>(null);
+  const [deleteDraft, setDeleteDraft] = useState<{ tenant: Tenant; confirmName: string; reason: string } | null>(null);
+  const [expiring, setExpiring] = useState<ExpiringSubscription[]>([]);
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState("20");
   const [openSupportSession, setOpenSupportSession] = useState<{ id: string; tenantName: string; expiresAt: string } | null>(null);
@@ -585,8 +604,12 @@ function PlatformAdminPage() {
   }, [hasPlatformConsoleAccess, isPlatformSupport, isPlatformAdmin, tab, auditSearch]);
 
   useEffect(() => {
-    if (isPlatformAdmin && (tab === "analytics" || tab === "monitoring")) void loadAnalytics();
+    if (isPlatformAdmin && tab === "analytics") void loadAnalytics();
   }, [isPlatformAdmin, tab, analyticsDays]);
+
+  useEffect(() => {
+    if (isPlatformAdmin && (tab === "overview" || tab === "subscriptions")) void loadExpiring();
+  }, [isPlatformAdmin, tab]);
 
   useEffect(() => {
     if (isPlatformAdmin && tab === "team") void loadPlatformStaff();
@@ -1113,6 +1136,85 @@ function PlatformAdminPage() {
     await loadTenantMembers(selectedTenant.id);
   }
 
+  async function loadExpiring() {
+    if (!isPlatformAdmin) {
+      setExpiring([]);
+      return;
+    }
+    const { data, error } = await rpcCall("platform_admin_expiring_subscriptions", { _days: 7 });
+    if (!error) setExpiring((data ?? []) as unknown as ExpiringSubscription[]);
+  }
+
+  // Opening a cafe for a customer who is standing in front of you: the cafe, its
+  // owner's login and a trial subscription in one call. The password comes back
+  // once and is shown until the panel is closed.
+  async function createCafe() {
+    if (!createDraft) return;
+    if (!createDraft.name.trim() || !createDraft.ownerName.trim() || !createDraft.ownerEmail.trim() || !createDraft.ownerPhone.trim()) {
+      setErrorMessage(tr("اكمل اسم الكافيه واسم المالك والإيميل والموبايل.", "Fill in the cafe name, owner name, email and mobile."));
+      return;
+    }
+    if (createDraft.reason.trim().length < 5) {
+      setErrorMessage(tr("اكتب سبب إنشاء الكافيه (5 أحرف على الأقل).", "Enter a reason for creating the cafe (at least 5 characters)."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { data, error } = await rpcCall("platform_admin_create_cafe", {
+      _name: createDraft.name.trim(),
+      _owner_name: createDraft.ownerName.trim(),
+      _owner_email: createDraft.ownerEmail.trim(),
+      _owner_phone: createDraft.ownerPhone.trim(),
+      _plan_id: createDraft.planId || null,
+      _trial_days: Number(createDraft.trialDays || 14),
+      _reason: createDraft.reason.trim(),
+    });
+    if (error) {
+      setErrorMessage(error.message);
+    } else {
+      const result = data as unknown as { tenant_name: string; owner_email: string; password: string; trial_ends_at: string | null };
+      setCreatedCafe({
+        name: result.tenant_name, email: result.owner_email, password: result.password,
+        trialEnd: result.trial_ends_at,
+      });
+      setCreateDraft(null);
+      setSuccessMessage(tr(`تم إنشاء ${result.tenant_name} وحساب صاحبه جاهز للدخول.`, `${result.tenant_name} was created and its owner account is ready to sign in.`));
+      await loadDashboard();
+      await loadSubscriptions(1);
+      await loadExpiring();
+    }
+    setSaving(false);
+  }
+
+  async function deleteTenant() {
+    if (!deleteDraft) return;
+    if (deleteDraft.confirmName.trim().toLowerCase() !== deleteDraft.tenant.name.trim().toLowerCase()) {
+      setErrorMessage(tr("اسم الكافيه غير مطابق.", "The cafe name does not match."));
+      return;
+    }
+    if (deleteDraft.reason.trim().length < 5) {
+      setErrorMessage(tr("اكتب سبب الحذف (5 أحرف على الأقل).", "Enter a deletion reason (at least 5 characters)."));
+      return;
+    }
+    setSaving(true); setErrorMessage(""); setSuccessMessage("");
+    const { data, error } = await rpcCall("platform_admin_delete_tenant", {
+      _tenant_id: deleteDraft.tenant.id,
+      _confirm_name: deleteDraft.confirmName.trim(),
+      _reason: deleteDraft.reason.trim(),
+    });
+    if (error) {
+      setErrorMessage(error.message);
+    } else {
+      const rows = (data as unknown as { deleted_rows?: number })?.deleted_rows ?? 0;
+      setSuccessMessage(tr(`تم حذف ${deleteDraft.tenant.name} نهائيًا (${rows} صف).`, `${deleteDraft.tenant.name} was deleted permanently (${rows} rows).`));
+      setDeleteDraft(null);
+      setSelectedTenant(null);
+      await loadDashboard();
+      await loadSubscriptions(1);
+      await loadExpiring();
+    }
+    setSaving(false);
+  }
+
   async function archiveTenant(archive: boolean) {
     if (!selectedTenant || !isPlatformAdmin) return;
     if (archiveReason.trim().length < 5) {
@@ -1345,7 +1447,6 @@ function PlatformAdminPage() {
     { id: "plans", label: "الباقات والأسعار", en: "Plans & pricing", icon: Wallet },
     { id: "commercial", label: "المركز التجاري", en: "Commercial center", icon: CreditCard },
     { id: "analytics", label: "التحليلات", en: "Analytics", icon: Activity },
-    { id: "monitoring", label: "مراقبة التشغيل", en: "Operations monitor", icon: Activity },
     { id: "activity", label: "سجل الإدارة", en: "Admin activity", icon: ShieldCheck },
     { id: "team", label: "فريق المنصة", en: "Platform team", icon: ShieldCheck },
   ];
@@ -1448,7 +1549,7 @@ function PlatformAdminPage() {
                           <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground"><Store className="size-4" /></div>
                           <div className="min-w-0"><p className="truncate text-sm font-semibold">{tenant.name}</p><p className="truncate text-xs text-muted-foreground">{tenant.city || tr("مدينة غير محددة", "City not set")} · {dateLabel(tenant.created_at, locale)}</p></div>
                         </div>
-                        <Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge>
+                        <Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge>
                       </button>
                     ))}
                     {!loading && tenants.length === 0 && <Empty text={tr("لا توجد كافيهات مسجلة بعد.", "No cafes registered yet.")} />}
@@ -1480,6 +1581,33 @@ function PlatformAdminPage() {
               </div>
             </section>
 
+            {isPlatformAdmin && expiring.length > 0 && (
+              <section className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{tr("اشتراكات هتنتهي خلال ٧ أيام", "Subscriptions ending within 7 days")}</p>
+                    <p className="text-xs text-muted-foreground">{tr("فيه تنبيه على تليجرام قبل الانتهاء بيوم، والكافيه بيقف لوحده بعد تاريخ الانتهاء.", "A Telegram notice goes out a day before each one ends, and the cafe stops on its own after the end date.")}</p>
+                  </div>
+                  <Badge variant="outline">{numberLabel(expiring.length, locale)}</Badge>
+                </div>
+                <div className="space-y-2">
+                  {expiring.map((row) => (
+                    <button key={row.tenant_id} type="button" onClick={() => { const found = tenants.find((tenant) => tenant.id === row.tenant_id); if (found) { setSelectedTenant(found); setTab("cafes"); } }}
+                      className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border bg-background p-3 text-start hover:bg-muted/60">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{row.name}</p>
+                        <p className="text-xs text-muted-foreground">{row.is_trial ? tr("فترة تجريبية", "Trial") : tr("اشتراك مدفوع", "Paid subscription")} · {row.plan_name ?? "—"} · {row.phone ?? "—"}</p>
+                      </div>
+                      <div className="text-end">
+                        <p className="text-xs text-muted-foreground">{tr("ينتهي", "Ends")} {dateLabel(row.ends_at, locale)}</p>
+                        <Badge variant={row.days_left <= 1 ? "destructive" : "secondary"}>{row.days_left <= 0 ? tr("بينتهي النهاردة", "Ends today") : tr(`باقي ${row.days_left} يوم`, `${row.days_left} days left`)}</Badge>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <section className="grid gap-4 lg:grid-cols-3">
               {isPlatformAdmin && <>
                 <InfoTile icon={<Wallet />} title={tr("الباقات المتاحة", "Available plans")} value={numberLabel(metrics.plans, locale)} note={tr("باقات مفعلة للبيع", "Plans enabled for sale")} />
@@ -1496,14 +1624,63 @@ function PlatformAdminPage() {
               <div><h2 className="text-xl font-bold">{tr("إدارة الكافيهات", "Cafe management")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("بحث ومراجعة حسابات جميع الكافيهات المسجلة.", "Search and review all registered cafe accounts.")}</p></div>
               <div className="flex items-center gap-2">
                 <Badge variant="outline">{numberLabel(directoryTotal, locale)} {tr("نتيجة", "results")}</Badge>
+                {isPlatformAdmin && <Button size="sm" onClick={() => { setCreateDraft({ name: "", ownerName: "", ownerEmail: "", ownerPhone: "", planId: plans.find((plan) => plan.is_active)?.id ?? plans[0]?.id ?? "", trialDays: "14", reason: "" }); setCreatedCafe(null); setSuccessMessage(""); setErrorMessage(""); }} disabled={!!createDraft}><Plus className="me-1 size-4" />{tr("إنشاء كافيه", "Create cafe")}</Button>}
                 <Button size="sm" variant="outline" onClick={exportTenantsCsv} disabled={!directoryTenants.length}>{tr("تصدير CSV", "Export CSV")}</Button>
               </div>
             </section>
+
+            {createdCafe && (
+              <Card className="border-emerald-500/40 bg-emerald-500/5">
+                <CardHeader className="flex flex-row items-start justify-between gap-3">
+                  <div>
+                    <CardTitle>{tr("حساب صاحب الكافيه جاهز", "The owner's account is ready")}</CardTitle>
+                    <CardDescription>{tr("دي كلمة المرور المؤقتة وهتظهر مرة واحدة بس. ابعت البيانات دي لصاحب الكافيه يدخل بيها من صفحة الدخول.", "This temporary password is shown once. Send these details to the owner so they can sign in from the login page.")}</CardDescription>
+                  </div>
+                  <Button size="icon" variant="ghost" onClick={() => setCreatedCafe(null)} aria-label={tr("إغلاق", "Close")}><X className="size-4" /></Button>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-lg border bg-background p-3"><p className="text-xs text-muted-foreground">{tr("الكافيه", "Cafe")}</p><p className="font-semibold">{createdCafe.name}</p></div>
+                    <div className="rounded-lg border bg-background p-3"><p className="text-xs text-muted-foreground">{tr("البريد الإلكتروني للدخول", "Login email")}</p><p className="font-semibold" dir="ltr">{createdCafe.email}</p></div>
+                    <div className="rounded-lg border bg-background p-3"><p className="text-xs text-muted-foreground">{tr("كلمة المرور المؤقتة", "Temporary password")}</p><p className="font-mono text-lg font-semibold" dir="ltr">{createdCafe.password}</p></div>
+                    <div className="rounded-lg border bg-background p-3"><p className="text-xs text-muted-foreground">{tr("التجربة تنتهي", "Trial ends")}</p><p className="font-semibold">{dateLabel(createdCafe.trialEnd, locale)}</p></div>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(`${createdCafe.email} / ${createdCafe.password}`); }}>{tr("نسخ البيانات", "Copy details")}</Button>
+                  <p className="text-xs text-muted-foreground">{tr("لو الكلمة ضاعت، افتح الكافيه من القايمة واستخدم «تغيير كلمة المرور» على حساب المالك.", "If it is lost, open the cafe from the list and use Reset password on the owner account.")}</p>
+                </CardContent>
+              </Card>
+            )}
+
+            {createDraft && (
+              <Card className="border-amber-500/40">
+                <CardHeader className="flex flex-row items-start justify-between gap-3">
+                  <div>
+                    <CardTitle>{tr("إنشاء كافيه جديد", "Create a new cafe")}</CardTitle>
+                    <CardDescription>{tr("بينشئ الكافيه وفرعه الرئيسي وحساب صاحبه وباقة تجريبية في خطوة واحدة.", "Creates the cafe, its main branch, the owner's account and a trial subscription in one step.")}</CardDescription>
+                  </div>
+                  <Button size="icon" variant="ghost" onClick={() => setCreateDraft(null)} aria-label={tr("إغلاق", "Close")}><X className="size-4" /></Button>
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <label className="space-y-1 text-sm">{tr("اسم الكافيه", "Cafe name")}<Input value={createDraft.name} onChange={(event) => setCreateDraft({ ...createDraft, name: event.target.value })} /></label>
+                  <label className="space-y-1 text-sm">{tr("اسم صاحب الكافيه", "Owner name")}<Input value={createDraft.ownerName} onChange={(event) => setCreateDraft({ ...createDraft, ownerName: event.target.value })} /></label>
+                  <label className="space-y-1 text-sm">{tr("بريد صاحب الكافيه (للدخول)", "Owner email (for sign-in)")}<Input dir="ltr" type="email" value={createDraft.ownerEmail} onChange={(event) => setCreateDraft({ ...createDraft, ownerEmail: event.target.value })} placeholder="owner@example.com" /></label>
+                  <label className="space-y-1 text-sm">{tr("موبايل صاحب الكافيه", "Owner mobile")}<Input dir="ltr" value={createDraft.ownerPhone} onChange={(event) => setCreateDraft({ ...createDraft, ownerPhone: event.target.value })} placeholder="01012345678" /></label>
+                  <label className="space-y-1 text-sm">{tr("الباقة", "Plan")}<select value={createDraft.planId} onChange={(event) => setCreateDraft({ ...createDraft, planId: event.target.value })} className="h-10 w-full rounded-md border bg-background px-3">{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name_ar} · {moneyLabel(Number(plan.price_egp), locale)}</option>)}</select></label>
+                  <label className="space-y-1 text-sm">{tr("مدة التجربة بالأيام", "Trial length in days")}<input type="number" min="1" max="365" value={createDraft.trialDays} onChange={(event) => setCreateDraft({ ...createDraft, trialDays: event.target.value })} className="h-10 w-full rounded-md border bg-background px-3" /></label>
+                  <label className="space-y-1 text-sm sm:col-span-2 lg:col-span-3">{tr("سبب إنشاء الكافيه (إلزامي)", "Reason for creating the cafe (required)")}<Input value={createDraft.reason} onChange={(event) => setCreateDraft({ ...createDraft, reason: event.target.value })} placeholder={tr("مثال: كافيه جاي من فيسبوك واتفقنا على التجربة", "Example: cafe came from Facebook, agreed on a trial")} /></label>
+                  <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
+                    <Button onClick={() => void createCafe()} disabled={saving || createDraft.reason.trim().length < 5}><Plus className="me-2 size-4" />{saving ? tr("جارٍ الإنشاء...", "Creating...") : tr("إنشاء الكافيه والحساب", "Create cafe and account")}</Button>
+                    <Button variant="outline" onClick={() => setCreateDraft(null)}>{tr("إلغاء", "Cancel")}</Button>
+                    <p className="w-full text-xs text-muted-foreground">{tr("كلمة المرور بتتولد تلقائيًا وتظهر مرة واحدة بعد الإنشاء. الكافيه بيبدأ تجربة على الباقة المختارة، وبيقف لوحده بعد انتهائها.", "The password is generated automatically and shown once after creation. The cafe starts on a trial of the chosen plan and stops on its own when it ends.")}</p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             <Card>
               <CardContent className="p-4">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <div className="relative min-w-0 flex-1"><Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr("ابحث بالاسم أو الهاتف أو المدينة...", "Search name, phone or city...")} className="ps-9" /></div>
-                  <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="all">{tr("كل الحالات", "All statuses")}</option><option value="active">{statusText("active", ar)}</option><option value="trial">{statusText("trial", ar)}</option><option value="suspended">{statusText("suspended", ar)}</option><option value="cancelled">{statusText("cancelled", ar)}</option>{isPlatformAdmin && <option value="archived">{statusText("archived", ar)}</option>}</select></div>
+                  <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="all">{tr("كل الحالات", "All statuses")}</option><option value="active">{statusText("active", ar)}</option><option value="trial">{statusText("trial", ar)}</option><option value="expired">{statusText("expired", ar)}</option><option value="suspended">{statusText("suspended", ar)}</option><option value="cancelled">{statusText("cancelled", ar)}</option>{isPlatformAdmin && <option value="archived">{statusText("archived", ar)}</option>}</select></div>
                 </div>
               </CardContent>
             </Card>
@@ -1516,6 +1693,8 @@ function PlatformAdminPage() {
                 {isPlatformAdmin && <CardContent className="border-t space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={selectedTenant.is_archived ? "secondary" : "default"}>{selectedTenant.is_archived ? tr("مؤرشف", "Archived") : tr("نشط في الدليل", "Visible in directory")}</Badge>
+                    <Badge variant={statusTone(selectedTenant.effective_status ?? selectedTenant.status)}>{tr("الحالة الفعلية", "Actual state")}: {statusText(selectedTenant.effective_status ?? selectedTenant.status, ar)}</Badge>
+                    {selectedTenant.period_end && <span className="text-xs text-muted-foreground">{tr("ينتهي", "Ends")} {dateLabel(selectedTenant.period_end, locale)}</span>}
                     {selectedTenant.is_archived && selectedTenant.archived_at && <span className="text-xs text-muted-foreground">{tr("تاريخ الأرشفة:", "Archived:")} {dateLabel(selectedTenant.archived_at, locale)}</span>}
                     {selectedTenant.is_archived && selectedTenant.archive_reason && <span className="text-xs text-muted-foreground">{tr("السبب:", "Reason:")} {selectedTenant.archive_reason}</span>}
                   </div>
@@ -1545,10 +1724,37 @@ function PlatformAdminPage() {
                       </div>
                     </div>
                   )}
+                  {deleteDraft && deleteDraft.tenant.id === selectedTenant.id && (
+                    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog" aria-modal="true">
+                      <div className="w-full max-w-lg rounded-xl border border-destructive/40 bg-background p-5 shadow-lg">
+                        <h3 className="text-lg font-bold text-destructive">{tr("حذف نهائي", "Delete permanently")}: {deleteDraft.tenant.name}</h3>
+                        <p className="mt-2 text-sm text-muted-foreground">{tr("الحذف بيمسح الكافيه وكل بياناته: المبيعات والمخزون والفواتير وسجل الاشتراكات وحسابات الدخول اللي بتخصه. مفيش رجوع ومفيش استعادة. لو عايز توقفه بس، اقفل الرسالة واستخدم الأرشفة.", "This removes the cafe and every row of its data: sales, stock, invoices, subscription history and the login accounts that belong to it. There is no undo and no restore. If you only want to stop it, close this and use archive instead.")}</p>
+                        <div className="mt-3 space-y-2 text-sm">
+                          <label className="block space-y-1">{tr("اكتب اسم الكافيه لتأكيد الحذف", "Type the cafe name to confirm")}<Input value={deleteDraft.confirmName} onChange={(event) => setDeleteDraft({ ...deleteDraft, confirmName: event.target.value })} placeholder={deleteDraft.tenant.name} /></label>
+                          <label className="block space-y-1">{tr("سبب الحذف (إلزامي)", "Reason for deletion (required)")}<Input value={deleteDraft.reason} onChange={(event) => setDeleteDraft({ ...deleteDraft, reason: event.target.value })} placeholder={tr("مثال: حساب تجريبي انتهى", "Example: test account no longer needed")} /></label>
+                          <p className="text-xs text-muted-foreground">{tr("لو الكافيه عليه فواتير مدفوعة وهو لسه شغال، الحذف هيترفض. أوقفه أو أرشفه الأول.", "A running cafe that still has paid invoices will be refused. Stop or archive it first.")}</p>
+                        </div>
+                        <div className="mt-4 flex justify-end gap-2">
+                          <Button variant="outline" size="sm" onClick={() => setDeleteDraft(null)} disabled={saving}>{tr("إلغاء", "Cancel")}</Button>
+                          <Button size="sm" variant="destructive" onClick={() => void deleteTenant()} disabled={saving || deleteDraft.reason.trim().length < 5 || deleteDraft.confirmName.trim().toLowerCase() !== deleteDraft.tenant.name.trim().toLowerCase()}>{saving ? tr("جارٍ الحذف...", "Deleting...") : tr("حذف نهائي", "Delete permanently")}</Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>}
+                {isPlatformAdmin && (
+                  <CardContent className="border-t">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-destructive">{tr("حذف الكافيه نهائيًا", "Delete this cafe permanently")}</div>
+                        <p className="text-xs text-muted-foreground">{tr("بيمسح الكافيه وكل صفوفه وحسابات الدخول اللي بتخصه، ومفيش رجوع. لو عايز توقفه بس استخدم الأرشفة فوق.", "Removes the cafe, every row of its data and its login accounts. No undo. Use archive above if you only want to stop it.")}</p>
+                      </div>
+                      <Button type="button" size="sm" variant="destructive" onClick={() => { setDeleteDraft({ tenant: selectedTenant, confirmName: "", reason: "" }); setErrorMessage(""); setSuccessMessage(""); }}>{tr("حذف نهائي", "Delete permanently")}</Button>
+                    </div>
+                  </CardContent>
+                )}
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Detail label={tr("الهاتف", "Phone")} value={selectedTenant.phone || "—"} />
-                  <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
+                  <Detail label={tr("الهاتف", "Phone")} value={selectedTenant.phone || "—"} />                  <Detail label={tr("المدينة", "City")} value={selectedTenant.city || "—"} />
                   <Detail label={tr("تاريخ التسجيل", "Registered")} value={dateLabel(selectedTenant.created_at, locale)} />
                   <Detail label={tr("الحالة", "Status")} value={statusText(selectedTenant.status, ar)} />
                   {isPlatformAdmin && <>
@@ -1794,7 +2000,7 @@ function PlatformAdminPage() {
                         return <TableRow key={tenant.id}>
                           <TableCell><div className="font-semibold">{tenant.name}</div><div className="text-xs text-muted-foreground">{tenant.phone || "—"}</div></TableCell>
                           <TableCell>{tenant.city || "—"}</TableCell>
-                          <TableCell><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></TableCell>
+                          <TableCell><Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{dateLabel(tenant.created_at, locale)}</TableCell>
                           {isPlatformAdmin && <TableCell><div>{sub ? statusText(sub.status, ar) : "—"}</div><div className="text-xs text-muted-foreground">{dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</div></TableCell>}
                           <TableCell><Button size="sm" variant="outline" onClick={() => setSelectedTenant(tenant)}>{tr("التفاصيل", "Details")} <ChevronLeft className="ms-1 size-3" /></Button></TableCell>
@@ -1808,7 +2014,7 @@ function PlatformAdminPage() {
                   {directoryLoading ? <LoadingLine text={tr("جارٍ التحميل...", "Loading...")} /> : filteredTenants.map((tenant) => {
                     const sub = latestByTenant.get(tenant.id);
                     return <button key={tenant.id} type="button" onClick={() => setSelectedTenant(tenant)} className="w-full rounded-xl border p-3 text-start">
-                      <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.status)}>{statusText(tenant.status, ar)}</Badge></div>
+                      <div className="flex items-start justify-between gap-2"><span className="font-semibold">{tenant.name}</span><Badge variant={statusTone(tenant.effective_status ?? tenant.status)}>{statusText(tenant.effective_status ?? tenant.status, ar)}</Badge></div>
                       <p className="mt-1 text-xs text-muted-foreground">{tenant.city || "—"} · {tenant.phone || "—"}</p>
                       {isPlatformAdmin && <p className="mt-2 text-xs">{tr("الاشتراك:", "Subscription:")} {sub ? statusText(sub.status, ar) : "—"} · {dateLabel(sub?.current_period_end ?? sub?.trial_ends_at, locale)}</p>}
                     </button>;
@@ -2039,86 +2245,6 @@ function PlatformAdminPage() {
         )}
 
 
-        {tab === "monitoring" && isPlatformAdmin && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold">{tr("مراقبة تشغيل المنصة", "Platform operations monitor")}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{tr("فحص اتصال قاعدة البيانات وواجهات الإدارة ومتابعة نشاط الكافيهات.", "Check database/admin API availability and monitor cafe activity.")}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <select value={analyticsDays} onChange={e=>setAnalyticsDays(e.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
-                  <option value="7">{tr("آخر 7 أيام", "Last 7 days")}</option>
-                  <option value="30">{tr("آخر 30 يومًا", "Last 30 days")}</option>
-                  <option value="90">{tr("آخر 90 يومًا", "Last 90 days")}</option>
-                  <option value="365">{tr("آخر سنة", "Last year")}</option>
-                </select>
-                <Button variant="outline" size="icon" onClick={()=>void loadAnalytics()} disabled={analyticsLoading} aria-label={tr("إعادة الفحص", "Run health check")}>
-                  <RefreshCw className={analyticsLoading ? "size-4 animate-spin" : "size-4"} />
-                </Button>
-              </div>
-            </div>
-            {analyticsError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{tr("تعذر إكمال فحص قاعدة البيانات وواجهات الإدارة:", "Database/admin API health check failed:")} {analyticsError}</div>}
-            {analyticsLoading && <LoadingLine text={tr("جارٍ فحص الاتصال وتجميع النشاط...", "Checking connectivity and collecting activity...")} />}
-            {analyticsData && !analyticsLoading && (
-              <>
-                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  <Metric
-                    title={tr("اتصال قاعدة البيانات وواجهات الإدارة", "Database & admin API")}
-                    value={analyticsError ? tr("يحتاج فحصًا", "Needs attention") : tr("متصل", "Connected")}
-                    hint={tr("تم تنفيذ طلب تحليلات إداري بنجاح", "Admin analytics request completed successfully")}
-                    icon={<ShieldCheck />}
-                    accent={!analyticsError}
-                    warning={!!analyticsError}
-                  />
-                  <Metric
-                    title={tr("كافيهات بلا طلبات في الفترة", "Cafes with no orders in period")}
-                    value={numberLabel(analyticsData.least_active.filter(row => row.activity_count === 0).length, locale)}
-                    hint={tr("ضمن قائمة أقل الكافيهات نشاطًا", "Within the least-active cafe group")}
-                    icon={<Store />}
-                    warning={analyticsData.least_active.some(row => row.activity_count === 0)}
-                  />
-                  <Metric
-                    title={tr("كافيهات لم تسجل نشاطًا حديثًا", "Cafes without recent activity")}
-                    value={numberLabel(analyticsData.least_active.filter(row => !row.last_activity || Date.now() - new Date(row.last_activity).getTime() > 7 * 86400000).length, locale)}
-                    hint={tr("آخر نشاط أقدم من 7 أيام أو غير مسجل", "Last activity is older than 7 days or unavailable")}
-                    icon={<Activity />}
-                  />
-                  <Metric
-                    title={tr("اشتراكات تحتاج متابعة", "Subscriptions needing attention")}
-                    value={numberLabel(metrics.attention, locale)}
-                    hint={tr("حسب ملخص الاشتراكات في قاعدة البيانات", "Based on database subscription aggregates")}
-                    icon={<CreditCard />}
-                    warning={metrics.attention > 0}
-                  />
-                </section>
-                <div className="grid gap-4 xl:grid-cols-2">
-                  <RankingCard
-                    title={tr("أقل الكافيهات نشاطًا", "Least active cafes")}
-                    rows={analyticsData.least_active}
-                    metric="orders"
-                    locale={locale}
-                    empty={tr("لا توجد بيانات نشاط للفترة.", "No activity data for this period.")}
-                  />
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>{tr("توزيع حالات الطلبات", "Order status breakdown")}</CardTitle>
-                      <CardDescription>{tr("مؤشر تشغيلي للطلبات خلال الفترة المحددة.", "Operational order status indicator for the selected period.")}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-wrap gap-2">
-                      {Object.entries(analyticsData.status_breakdown).map(([status,count])=><Badge key={status} variant="secondary">{status}: {numberLabel(Number(count),locale)}</Badge>)}
-                      {!Object.keys(analyticsData.status_breakdown).length && <Empty text={tr("لا توجد طلبات في الفترة.", "No orders in this period.")} />}
-                    </CardContent>
-                  </Card>
-                </div>
-                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs text-muted-foreground">
-                  {tr("نطاق الفحص الحالي: اتصال قاعدة البيانات وRPC التحليلات ونشاط الكافيهات وحالات الاشتراك. مراقبة أخطاء تشغيل Worker وسجلات Cloudflare التفصيلية غير موصولة بهذه الشاشة بعد، لذلك لا نعرضها كأنها مفحوصة.", "Current scope: database connectivity, analytics RPC, cafe activity and subscription states. Cloudflare Worker runtime errors and detailed edge logs are not connected to this screen yet, so they are not represented as checked.")}
-                </div>
-              </>
-            )}
-            {!analyticsData && !analyticsLoading && !analyticsError && <Empty text={tr("لا توجد نتيجة فحص بعد. اضغط تحديث لإعادة المحاولة.", "No health-check result yet. Refresh to retry.")} />}
-          </div>
-        )}
 
         {tab === "team" && isPlatformAdmin && (
           <div className="space-y-4">
