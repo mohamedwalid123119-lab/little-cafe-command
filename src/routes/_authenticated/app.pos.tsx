@@ -895,6 +895,21 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     },
   });
 
+  // A refund is an owner/manager money action on the server; the platform team's
+  // support session can open the till but must not see a button it cannot use.
+  const { data: canRefundOrder = false } = useQuery<boolean>({
+    queryKey: ["can-refund-order", tenantId],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("can_perform_action", {
+        _tenant: tenantId,
+        _action: "refund_order_items",
+      });
+      if (error) return false;
+      return data === true;
+    },
+    staleTime: 60_000,
+  });
+
   const refundableLines = (selectedOrder?.order_items ?? []).filter(
     (item) => Number(item.quantity) - Number(item.refunded_quantity ?? 0) > 0,
   );
@@ -3610,7 +3625,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                 </div>
               </div>
             )}
-            {canCollect && (selectedOrder.payment_status === "paid" || orderRefundedTotal > 0) && (
+            {canCollect && canRefundOrder && (selectedOrder.payment_status === "paid" || orderRefundedTotal > 0) && (
               <div className="mt-4 rounded-xl border border-rose-500/30 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-rose-700 dark:text-rose-300">مرتجع</h4>
