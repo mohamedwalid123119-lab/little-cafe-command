@@ -11,6 +11,7 @@ import {
   type OwnerReportPayload,
 } from "./lib/owner-report";
 import { buildSignupNotificationText, PLATFORM_OWNER_CHAT_ID } from "./lib/platform-signup";
+import { needsPlatformCopy } from "./lib/platform-chat";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
 import { sendToDevice, signingKeyFor, type PushDevice, type PushMessage, type Vapid } from "./lib/web-push";
 
@@ -192,6 +193,78 @@ async function sendToEveryChat(
   return true;
 }
 
+/** Sends a report's parts to the one platform chat, recording each message id. */
+async function sendPartsToPlatformChat(
+  env: ReportEnv,
+  token: string,
+  row: DueReportRow,
+  parts: string[],
+): Promise<boolean> {
+  for (const part of parts) {
+    try {
+      const sent = await sendTelegram(token, PLATFORM_OWNER_CHAT_ID, part);
+      if (!sent.ok) {
+        console.error("platform shift copy rejected", row.tenant_id, row.outbox_id ?? "");
+        return false;
+      }
+      await recordDelivery(env, token, row, PLATFORM_OWNER_CHAT_ID, sent.messageId);
+    } catch (error) {
+      console.error("platform shift copy failed", row.tenant_id, error);
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The platform owner's own copy of a cafe's shift close.
+ *
+ * It goes out once: a cafe that has already linked the platform chat as one of its
+ * own report chats (The King has) was sent this report through its own chats just
+ * above, and a second copy would land twice in the same chat. A failure here is
+ * logged and swallowed: the cafe's own report is what must not be lost.
+ */
+async function sendPlatformShiftCopy(
+  env: ReportEnv,
+  token: string,
+  row: DueReportRow,
+  parts: string[],
+): Promise<void> {
+  if (!needsPlatformCopy(chatsFor(row))) return;
+  await sendPartsToPlatformChat(env, token, row, parts);
+}
+
+/**
+ * Shift closes from cafes that have no Telegram channel of their own: nothing else
+ * would ever send them, so the platform owner's copy is the only one, and it goes to
+ * his chat alone. The database hands over only rows whose cafe has no working
+ * Telegram chat, so a cafe that has one never appears here as well.
+ */
+async function sendPlatformOnlyShifts(env: ReportEnv): Promise<number> {
+  const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
+  if (!token) return 0;
+
+  const rows = await serviceRpc<DueReportRow[]>(env, "telegram_platform_due_shifts", { _token: token });
+  let sent = 0;
+
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const parts = shiftReportParts(row);
+    if (!parts) continue;
+    const ok = await sendPartsToPlatformChat(env, token, row, parts);
+    if (!ok) continue;
+    if (row.outbox_id) {
+      try {
+        await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
+      } catch (error) {
+        console.error("platform shift copy could not be marked sent", row.outbox_id, error);
+      }
+    }
+    sent += 1;
+  }
+
+  return sent;
+}
+
 function supabaseBase(env: ReportEnv): { url: string; key: string } {
   const url = env.SUPABASE_URL?.replace(/\/+$/, "");
   const key = env.SUPABASE_PUBLISHABLE_KEY;
@@ -331,6 +404,77 @@ type DueReportRow = {
   refunds_count: number | null;
 };
 
+/**
+ * A shift close as the messages that carry it. A busy shift is longer than one
+ * Telegram message allows, so the report goes out in parts, in order; null when
+ * the queued payload is not a complete shift.
+ */
+function shiftReportParts(row: DueReportRow): string[] | null {
+  const shift = row.payload as ShiftPayload | undefined;
+  if (!shift) return null;
+  const session = shift.session ?? null;
+  const openedAt = session?.opened_at ?? shift.opened_at;
+  const closedAt = session?.closed_at ?? shift.closed_at;
+  if (!openedAt || !closedAt) return null;
+  const lateOrders = typeof shift.late_orders === "object" && shift.late_orders !== null
+    ? Number(shift.late_orders.count ?? 0)
+    : Number(shift.late_orders ?? 0);
+  const expected = session?.expected_balance ?? shift.expected_balance;
+  const counted = session?.closing_balance ?? shift.closing_balance;
+  // Counts arrive as {count,total}; the builder wants both numbers filled in.
+  const pair = (value: { count?: number; total?: number } | null | undefined) =>
+    value ? { count: Number(value.count ?? 0), total: Number(value.total ?? 0) } : null;
+
+  return splitTelegramMessage(
+    buildShiftReportText({
+      cafeName: row.cafe_name ?? "CAFE OS",
+      currency: row.currency ?? "EGP",
+      timeZone: row.timezone ?? "Africa/Cairo",
+      openedAt,
+      closedAt,
+      ordersCount: Number(shift.orders_count ?? 0),
+      sales: Number(shift.sales ?? 0),
+      ...(Array.isArray(shift.methods)
+        ? {
+            methods: shift.methods.map((method) => ({
+              method: method.method,
+              total: Number(method.total ?? 0),
+              ordersCount: Number(method.orders_count ?? 0),
+            })),
+          }
+        : {}),
+      lateOrders,
+      openingBalance: Number(session?.opening_balance ?? shift.opening_balance ?? 0),
+      expectedBalance: expected == null ? null : Number(expected),
+      closingBalance: counted == null ? null : Number(counted),
+      discount: shift.discount ?? null,
+      tax: shift.tax ?? null,
+      service: shift.service ?? null,
+      drawer: shift.drawer ?? null,
+      items: Array.isArray(shift.items)
+        ? shift.items.map((item) => ({
+            name: String(item.name ?? ""),
+            quantity: Number(item.quantity ?? 0),
+            unit_price: Number(item.unit_price ?? 0),
+            total: Number(item.total ?? 0),
+            category: item.category ?? null,
+          }))
+        : [],
+      staff: Array.isArray(shift.staff)
+        ? shift.staff.map((member) => ({
+            name: String(member.name ?? ""),
+            orders_count: Number(member.orders_count ?? 0),
+            items_count: Number(member.items_count ?? 0),
+            sales: Number(member.sales ?? 0),
+          }))
+        : [],
+      splitBills: pair(shift.split_bills),
+      unpaid: pair(shift.unpaid),
+      refunds: pair(shift.refunds),
+    }),
+  );
+}
+
 // Hourly tick. The database decides who is due, in each tenant's own timezone, and
 // only hands over a tenant whose report has not gone out today. It marks the day
 // sent only after Telegram accepts the message, so a failed send is retried.
@@ -369,72 +513,12 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
       }
 
       if (row.kind === "shift") {
-        const shift = row.payload as ShiftPayload | undefined;
-        if (!shift) continue;
-        const session = shift.session ?? null;
-        const openedAt = session?.opened_at ?? shift.opened_at;
-        const closedAt = session?.closed_at ?? shift.closed_at;
-        if (!openedAt || !closedAt) continue;
-        const lateOrders = typeof shift.late_orders === "object" && shift.late_orders !== null
-          ? Number(shift.late_orders.count ?? 0)
-          : Number(shift.late_orders ?? 0);
-        const expected = session?.expected_balance ?? shift.expected_balance;
-        const counted = session?.closing_balance ?? shift.closing_balance;
-        // Counts arrive as {count,total}; the builder wants both numbers filled in.
-        const pair = (value: { count?: number; total?: number } | null | undefined) =>
-          value ? { count: Number(value.count ?? 0), total: Number(value.total ?? 0) } : null;
-        // A busy shift is longer than one Telegram message allows, so the report
-        // goes out in parts, in order. If a part fails the row stays unsent and the
-        // next tick retries the whole report rather than leaving half of it.
-        const parts = splitTelegramMessage(
-          buildShiftReportText({
-            cafeName: row.cafe_name ?? "CAFE OS",
-            currency: row.currency ?? "EGP",
-            timeZone: row.timezone ?? "Africa/Cairo",
-            openedAt,
-            closedAt,
-            ordersCount: Number(shift.orders_count ?? 0),
-            sales: Number(shift.sales ?? 0),
-            ...(Array.isArray(shift.methods)
-              ? {
-                  methods: shift.methods.map((method) => ({
-                    method: method.method,
-                    total: Number(method.total ?? 0),
-                    ordersCount: Number(method.orders_count ?? 0),
-                  })),
-                }
-              : {}),
-            lateOrders,
-            openingBalance: Number(session?.opening_balance ?? shift.opening_balance ?? 0),
-            expectedBalance: expected == null ? null : Number(expected),
-            closingBalance: counted == null ? null : Number(counted),
-            discount: shift.discount ?? null,
-            tax: shift.tax ?? null,
-            service: shift.service ?? null,
-            drawer: shift.drawer ?? null,
-            items: Array.isArray(shift.items)
-              ? shift.items.map((item) => ({
-                  name: String(item.name ?? ""),
-                  quantity: Number(item.quantity ?? 0),
-                  unit_price: Number(item.unit_price ?? 0),
-                  total: Number(item.total ?? 0),
-                  category: item.category ?? null,
-                }))
-              : [],
-            staff: Array.isArray(shift.staff)
-              ? shift.staff.map((member) => ({
-                  name: String(member.name ?? ""),
-                  orders_count: Number(member.orders_count ?? 0),
-                  items_count: Number(member.items_count ?? 0),
-                  sales: Number(member.sales ?? 0),
-                }))
-              : [],
-            splitBills: pair(shift.split_bills),
-            unpaid: pair(shift.unpaid),
-            refunds: pair(shift.refunds),
-          }),
-        );
+        const parts = shiftReportParts(row);
+        if (!parts) continue;
+        // The cafe's own chats first: that copy is the one that must not be lost.
         const shiftSent = await sendToEveryChat(env, token, row, parts);
+        // Then the platform owner's own chat, once, best effort.
+        await sendPlatformShiftCopy(env, token, row, parts);
         if (shiftSent && row.outbox_id) {
           await serviceRpc(env, "telegram_mark_outbox_sent", { _token: token, _id: row.outbox_id });
           delivered += 1;
@@ -701,11 +785,13 @@ async function handlePushSend(request: Request, env: ReportEnv): Promise<Respons
 // twice and renders garbled.
 export default {
   async scheduled(_event: unknown, env: unknown, ctx: unknown) {
-    // The schedule carries both: the cafes' own reports, and any new-cafe notice
-    // whose page never got the chance to ask for it.
+    // The schedule carries all three: the cafes' own reports, any new-cafe notice
+    // whose page never got the chance to ask for it, and the shift closes of cafes
+    // that have no Telegram chat of their own.
     const work = Promise.all([
       sendDueOwnerReports(env as ReportEnv).catch((error) => console.error(error)),
       sendPendingSignupNotifications(env as ReportEnv).catch((error) => console.error(error)),
+      sendPlatformOnlyShifts(env as ReportEnv).catch((error) => console.error(error)),
     ]);
     const executionContext = ctx as { waitUntil?: (p: Promise<unknown>) => void } | undefined;
     if (executionContext?.waitUntil) executionContext.waitUntil(work);
