@@ -1752,13 +1752,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     reason: string,
   ) {
     if (!selectedOrder || !result) return;
-    const popup = window.open("", "_blank", "width=420,height=620");
-    if (!popup) {
-      toast.error("تم تسجيل المرتجع، لكن المتصفح منع نافذة الطباعة.");
-      return;
-    }
-    popup.document.open();
-    popup.document.write(buildRefundSlipHtml({
+    const frame = printCafeHtml(buildRefundSlipHtml({
       cafeName: tenant.name,
       currency: tenant.currency,
       language,
@@ -1775,10 +1769,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         quantity: Number(item.quantity ?? 0),
         amount: Number(item.amount ?? 0),
       })),
-    }));
-    popup.document.close();
-    popup.focus();
-    window.setTimeout(() => popup.print(), 250);
+    }), selectedOrder.id);
+    if (!frame) toast.error("تم تسجيل المرتجع، لكن المتصفح منع الطباعة.");
   }
 
   const refundMutation = useMutation({
