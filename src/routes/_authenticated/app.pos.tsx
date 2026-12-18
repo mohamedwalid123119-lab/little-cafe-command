@@ -466,6 +466,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [removeLineReason, setRemoveLineReason] = useState("");
   // 'refund' is a withdrawal that stands for money handed back to a guest: the
   // drawer subtracts it, the expenses screen must not list it as spending.
+  const [reopenFormOpen, setReopenFormOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
   const [movementType, setMovementType] = useState<"withdrawal" | "deposit" | "refund">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
@@ -906,6 +908,21 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       const { data, error } = await (supabase as any).rpc("can_perform_action", {
         _tenant: tenantId,
         _action: "refund_order_items",
+      });
+      if (error) return false;
+      return data === true;
+    },
+    staleTime: 60_000,
+  });
+
+  // Reopening a collected table is an owner/manager money action on the server,
+  // so the button follows the same rule instead of showing for everyone.
+  const { data: canReopenOrder = false } = useQuery<boolean>({
+    queryKey: ["can-reopen-order", tenantId],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("can_perform_action", {
+        _tenant: tenantId,
+        _action: "reopen_paid_order",
       });
       if (error) return false;
       return data === true;
@@ -1782,6 +1799,38 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     }), selectedOrder.id);
     if (!frame) toast.error("تم تسجيل المرتجع، لكن المتصفح منع الطباعة.");
   }
+
+  // The paid bill is left exactly as it is; the table gets a fresh empty ticket
+  // on the open shift, so nothing already collected is sold or charged twice.
+  const reopenOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOrder?.id) throw new Error("مفيش فاتورة محددة.");
+      const reason = reopenReason.trim();
+      if (reason.length < 3) throw new Error("اكتب سبب إعادة الفتح.");
+      const { data, error } = await (supabase as any).rpc("reopen_paid_order", {
+        _order: selectedOrder.id,
+        _reason: reason,
+      });
+      if (error) throw error;
+      return data as { order_id?: string; order_number?: number } | null;
+    },
+    onSuccess: async (data) => {
+      setMessage(
+        data?.order_number
+          ? `تمت إعادة فتح الترابيزة على فاتورة #${data.order_number}. الفاتورة القديمة زي ما هي.`
+          : "تمت إعادة فتح الترابيزة على فاتورة جديدة. الفاتورة القديمة زي ما هي.",
+      );
+      setReopenFormOpen(false);
+      setReopenReason("");
+      setSelectedOrder(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pos-orders-workflow"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-open-session"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
+      ]);
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "تعذرت إعادة فتح الترابيزة."),
+  });
 
   const refundMutation = useMutation({
     mutationFn: async () => {
@@ -3740,6 +3789,33 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         <p className="mt-1 text-muted-foreground">الأصناف: {(refund.order_refund_items ?? []).map((line) => "× " + Number(line.quantity)).join(" · ") || "—"}</p>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {canCollect && canReopenOrder && selectedOrder.payment_status === "paid" && orderRefundedTotal === 0 && (
+              <div className="mt-4 rounded-xl border border-amber-500/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-amber-700 dark:text-amber-300">إعادة فتح الترابيزة</h4>
+                  <button type="button" onClick={() => {
+                    setReopenFormOpen((open) => !open);
+                    setReopenReason("");
+                  }} className="rounded-lg border border-amber-500/40 px-3 py-2 text-sm font-bold text-amber-700 dark:text-amber-300">
+                    {reopenFormOpen ? "إلغاء" : "إعادة فتح الترابيزة"}
+                  </button>
+                </div>
+                {reopenFormOpen && (
+                  <div className="mt-3 space-y-3">
+                    <p className="text-xs text-muted-foreground">
+                      الفاتورة دي مدفوعة ومقفولة. إعادة الفتح بتفتح ترابيزة {selectedOrder.table_label ?? ""} على وردية جديدة فارغة، والفاتورة الحالية (#{selectedOrder.order_number ?? "—"}) ودفعها بيفضلوا زي ما هما في الوردية اللي اتدفعوا فيها.
+                    </p>
+                    <label className="block text-sm font-semibold">سبب إعادة الفتح
+                      <input value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} maxLength={300} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" placeholder="مثال: الترابيزة اتحصّلت بالغلط والزبون لسه قاعد" />
+                    </label>
+                    <button type="button" disabled={reopenOrderMutation.isPending || reopenReason.trim().length < 3} onClick={() => reopenOrderMutation.mutate()} className="min-h-11 w-full rounded-xl bg-amber-600 px-4 py-2 font-bold text-white disabled:opacity-50">
+                      {reopenOrderMutation.isPending ? "جارٍ إعادة الفتح..." : "تأكيد إعادة الفتح"}
+                    </button>
+                    <p className="text-xs text-muted-foreground">السبب بيتسجل في سجل التدقيق باسمك ووقت التنفيذ.</p>
                   </div>
                 )}
               </div>
