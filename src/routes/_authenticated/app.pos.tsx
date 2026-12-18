@@ -69,6 +69,7 @@ type VariantStockRow = {
 type CashMovementRow = {
   id: string;
   movement_type: "withdrawal" | "deposit";
+  source: "manual" | "refund" | null;
   amount: number;
   reason: string;
   created_at: string;
@@ -463,7 +464,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [moveTableConflict, setMoveTableConflict] = useState<OpenTableTicket | null>(null);
   const [removeLineTarget, setRemoveLineTarget] = useState<{ id: string; name: string } | null>(null);
   const [removeLineReason, setRemoveLineReason] = useState("");
-  const [movementType, setMovementType] = useState<"withdrawal" | "deposit">("withdrawal");
+  // 'refund' is a withdrawal that stands for money handed back to a guest: the
+  // drawer subtracts it, the expenses screen must not list it as spending.
+  const [movementType, setMovementType] = useState<"withdrawal" | "deposit" | "refund">("withdrawal");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
   const [message, setMessage] = useState("");
@@ -845,7 +848,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("cash_movements")
-        .select("id, movement_type, amount, reason, created_at, created_by")
+        .select("id, movement_type, source, amount, reason, created_at, created_by")
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
         .eq("cash_session_id", session!.id)
@@ -1697,14 +1700,21 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         tenant_id: tenantId,
         branch_id: branchId,
         cash_session_id: session.id,
-        movement_type: movementType,
+        movement_type: movementType === "refund" ? "withdrawal" : movementType,
+        source: movementType === "refund" ? "refund" : "manual",
         amount,
         reason,
       });
       if (error) throw error;
     },
     onSuccess: async () => {
-      setMessage(movementType === "withdrawal" ? "تم تسجيل السحب النقدي." : "تم تسجيل الإضافة النقدية.");
+      setMessage(
+        movementType === "withdrawal"
+          ? "تم تسجيل السحب النقدي."
+          : movementType === "refund"
+            ? "تم تسجيل المرتجع النقدي على الدرج، ومش هيتحسب في المصروفات."
+            : "تم تسجيل الإضافة النقدية.",
+      );
       setMovementAmount("");
       setMovementReason("");
       await Promise.all([
@@ -2883,9 +2893,10 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             <h4 className="font-black">حركة الخزنة</h4>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-sm font-semibold">نوع الحركة
-                <select value={movementType} onChange={(e) => setMovementType(e.target.value as "withdrawal" | "deposit")} className="mt-1 h-11 w-full rounded-lg border bg-background px-3">
+                <select value={movementType} onChange={(e) => setMovementType(e.target.value as "withdrawal" | "deposit" | "refund")} className="mt-1 h-11 w-full rounded-lg border bg-background px-3">
                   <option value="withdrawal">سحب نقدي</option>
                   <option value="deposit">إضافة نقدية</option>
+                  <option value="refund">مرتجع نقدي (مش مصروف)</option>
                 </select>
               </label>
               <label className="text-sm font-semibold">المبلغ بالجنيه
@@ -2896,7 +2907,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               </label>
             </div>
             <button disabled={cashMovementMutation.isPending || !movementAmount.trim() || movementReason.trim().length < 3} onClick={() => cashMovementMutation.mutate()} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-primary-foreground disabled:opacity-50">
-              {cashMovementMutation.isPending ? "جارٍ حفظ الحركة..." : movementType === "withdrawal" ? "تسجيل السحب" : "تسجيل الإضافة"}
+              {cashMovementMutation.isPending
+                ? "جارٍ حفظ الحركة..."
+                : movementType === "withdrawal"
+                  ? "تسجيل السحب"
+                  : movementType === "refund"
+                    ? "تسجيل المرتجع"
+                    : "تسجيل الإضافة"}
             </button>
             <div className="space-y-2">
               {cashMovements.length === 0 ? (
@@ -2904,7 +2921,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               ) : cashMovements.map((movement) => (
                 <div key={movement.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
                   <div>
-                    <b>{movement.movement_type === "withdrawal" ? "سحب نقدي" : "إضافة نقدية"}</b>
+                    <b className={movement.source === "refund" ? "text-amber-700" : undefined}>
+                      {movement.source === "refund" ? "مرتجع نقدي" : movement.movement_type === "withdrawal" ? "سحب نقدي" : "إضافة نقدية"}
+                    </b>
                     <p className="mt-1 text-xs text-muted-foreground">{movement.reason} · {time(movement.created_at)}</p>
                   </div>
                   <b className={movement.movement_type === "withdrawal" ? "text-red-600" : "text-emerald-600"}>

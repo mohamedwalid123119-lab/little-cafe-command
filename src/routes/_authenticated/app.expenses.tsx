@@ -314,6 +314,10 @@ function Expenses({
   // withdrawal with a reason, not as an expense row. It is still spending, so the
   // list shows it beside the expenses - read from where it already lives, never
   // copied, so the drawer keeps subtracting it exactly once.
+  //
+  // A withdrawal whose source is 'refund' is money handed back to a guest, not
+  // spending. It stays out of this screen, its CSV and its totals, and lives on
+  // the drawer and the shift report where the refund already appears.
   const { data: withdrawals = [] } = useQuery({
     queryKey: ["expenses-drawer-withdrawals", tenantId, branchId, fromDate, toDate],
     enabled: Boolean(tenantId && branchId && fromDate && toDate && fromDate <= toDate),
@@ -328,6 +332,7 @@ function Expenses({
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
         .eq("movement_type", "withdrawal")
+        .eq("source", "manual")
         .gte("created_at", from)
         .lte("created_at", to)
         .order("created_at", { ascending: false });
@@ -881,6 +886,11 @@ function Expenses({
                     </p>
                   </>
                 )}
+                <p className="text-xs text-muted-foreground">
+                  {isArabic
+                    ? "المرتجع مش مصروف: المبلغ اللي بيرجع للزبون بيتخصم من الدرج وبيظهر في تقرير الوردية، ومش بيتحسب هنا."
+                    : "A refund is not an expense: money returned to a guest comes out of the drawer and shows on the shift report, and is never counted here."}
+                </p>
               </div>
             )}
           </section>
