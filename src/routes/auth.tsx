@@ -61,6 +61,73 @@ function staffLoginEmail(value: string) {
 const APP_ORIGIN = IS_CONTROL_APP ? "https://cafe-os-control.cafeos.workers.dev" : "https://little-cafe-command.cafeos.workers.dev";
 
 
+// This public page is the only thing a search engine or an AI crawler sees before
+// signing in, so its title, description and structured data carry the words cafe
+// owners actually search for. Keep the copy true to the product: a cafe management
+// system, not only a cashier.
+const SEO_TITLE =
+  "CAFE OS | نظام إدارة كافيهات في مصر — مبيعات ومخزون وتكاليف ومنيو QR";
+const SEO_OG_TITLE = "CAFE OS | نظام إدارة كافيهات في مصر";
+const SEO_DESCRIPTION =
+  "CAFE OS نظام إدارة كافيهات في مصر — مش كاشير بس: كاشير كافيه للمبيعات والطاولات، إدارة مخزون وتكاليف الكافيه والريسبي، منيو QR وورديات وتقارير، وتجربة مجانية.";
+const SEO_CANONICAL = `${APP_ORIGIN}/auth`;
+const SEO_SAME_AS = [
+  "https://www.facebook.com/cafe.os.eg",
+  "https://www.instagram.com/cafe.os.eg",
+  "https://www.tiktok.com/@cafe.os",
+];
+const SEO_FEATURES = [
+  "نظام كاشير كافيه: طاولات وتيك أواي وفواتير",
+  "منيو QR والطلب من الترابيزة بدون تطبيق",
+  "إدارة المخزون والخامات وحركة المخزون والجرد",
+  "الريسبي وتكلفة كل منتج وهامش ربحه",
+  "الورديات والخزنة وتقسيم الدفع على الفاتورة",
+  "حسابات الموظفين والصلاحيات لكل دور",
+  "الموردين وفواتير المشتريات والمصروفات",
+  "تقارير التشغيل وتقرير قفل الوردية على تيليجرام",
+  "العمل بدون إنترنت والمزامنة بعد رجوعه",
+];
+const SEO_STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${APP_ORIGIN}/#organization`,
+      name: "CAFE OS",
+      alternateName: "Little Cafe Command",
+      url: APP_ORIGIN,
+      logo: `${APP_ORIGIN}/icons/cafe-os.svg`,
+      parentOrganization: { "@type": "Organization", name: "Eagle Group" },
+      description:
+        "CAFE OS نظام إدارة كافيهات في مصر، من تطوير شركة Eagle Group.",
+      areaServed: { "@type": "Country", name: "Egypt" },
+      sameAs: SEO_SAME_AS,
+      contactPoint: [
+        {
+          "@type": "ContactPoint",
+          telephone: CONTACT_PHONE_E164,
+          contactType: "sales",
+          areaServed: "EG",
+          availableLanguage: ["ar", "en"],
+        },
+      ],
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${APP_ORIGIN}/#software`,
+      name: "CAFE OS",
+      applicationCategory: "BusinessApplication",
+      applicationSubCategory: "نظام إدارة كافيهات",
+      operatingSystem: "Web",
+      url: SEO_CANONICAL,
+      description: SEO_DESCRIPTION,
+      inLanguage: ["ar", "en"],
+      publisher: { "@id": `${APP_ORIGIN}/#organization` },
+      featureList: SEO_FEATURES,
+    },
+  ],
+};
+
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>) => ({
     redirect:
@@ -70,54 +137,78 @@ export const Route = createFileRoute("/auth")({
         ? s.redirect
         : undefined,
   }),
-  head: () => ({
-    meta: [
-      { title: IS_CONTROL_APP ? "CAFE OS Control | مركز التحكم" : "Little Cafe Command | إدارة كافيهك بذكاء" },
-      {
-        name: "description",
-        content:
-          "نظام متكامل لإدارة الكافيهات: المبيعات والمخازن والموظفين والتكاليف والمنيو الرقمي والطلبات.",
-      },
-    ],
-  }),
+  head: () =>
+    IS_CONTROL_APP
+      ? {
+          meta: [{ title: "CAFE OS Control | مركز التحكم" }],
+        }
+      : {
+          meta: [
+            { title: SEO_TITLE },
+            { name: "description", content: SEO_DESCRIPTION },
+            { property: "og:title", content: SEO_OG_TITLE },
+            { property: "og:description", content: SEO_DESCRIPTION },
+            { property: "og:type", content: "website" },
+            { property: "og:site_name", content: "CAFE OS" },
+            { property: "og:locale", content: "ar_EG" },
+            { property: "og:url", content: SEO_CANONICAL },
+            { name: "twitter:card", content: "summary" },
+            { name: "twitter:title", content: SEO_OG_TITLE },
+            { name: "twitter:description", content: SEO_DESCRIPTION },
+          ],
+          links: [{ rel: "canonical", href: SEO_CANONICAL }],
+          scripts: [
+            {
+              type: "application/ld+json",
+              children: JSON.stringify(SEO_STRUCTURED_DATA),
+            },
+          ],
+        },
   component: AuthPage,
 });
 
 const features = [
   {
     icon: ShoppingBag,
-    title: "نقطة البيع والكاشير",
-    description: "استقبل الطلبات وسجل المبيعات وتابع الفواتير من شاشة تشغيل منظمة.",
+    title: "نقطة بيع كافيه ونظام كاشير",
+    description:
+      "استقبل طلبات الترابيزات والتيك أواي، سجل المبيعات، واطبع الفواتير من شاشة تشغيل منظمة.",
   },
   {
     icon: Package,
-    title: "إدارة المخازن",
-    description: "تابع الخامات والمنتجات والكميات وحركة المخزون.",
+    title: "إدارة مخزون وخامات الكافيه",
+    description:
+      "تابع الخامات والكميات وحركة المخزون والجرد، واعرف إيه اللي بيخلص وإيه اللي بيتلف.",
   },
   {
     icon: ChefHat,
-    title: "الريسبيات والتكلفة",
-    description: "احسب تكلفة المكونات وتابع تكلفة كل منتج وهامش ربحه.",
+    title: "حساب تكلفة المنتج وتكلفة الكوب",
+    description:
+      "حدد ريسبي كل منتج، والنظام يحسب تكلفة الكوب وهامش ربحه من أسعار الخامات الفعلية.",
   },
   {
     icon: Users,
-    title: "إدارة الموظفين",
-    description: "أنشئ حسابات فريق العمل وحدد صلاحيات كل موظف.",
+    title: "إدارة الموظفين والشفتات",
+    description:
+      "أنشئ حساب لكل موظف وحدد صلاحياته، وتابع الشفتات والدرج ومين فتح كل فاتورة.",
   },
   {
     icon: Wallet,
-    title: "المصروفات والمشتريات",
-    description: "سجل المصروفات والمشتريات وتابع الحركة المالية.",
+    title: "إدارة موردين ومشتريات",
+    description:
+      "سجل الموردين وفواتير الشراء، وفاتورة الشراء بتتحول لمصروف وخامات في المخزن.",
   },
   {
     icon: BarChart3,
-    title: "التقارير والتحليلات",
-    description: "راجع المبيعات والتكاليف والمصروفات ونتائج التشغيل.",
+    title: "تقارير أرباح الكافيه",
+    description:
+      "راجع المبيعات والتكاليف والمصروفات ونتيجة كل شفت من تقرير واحد.",
   },
   {
-    icon: CreditCard,
-    title: "إدارة الموردين",
-    description: "نظم بيانات الموردين وسجل عمليات الشراء.",
+    icon: QrCode,
+    title: "منيو رقمي وQR",
+    description:
+      "منيو مطبوع ورقمي، والضيف يمسح الكود ويطلب من ترابيزته بدون تطبيق.",
   },
   {
     icon: LayoutDashboard,
@@ -629,13 +720,14 @@ function AuthPage() {
             </span>
 
             <h1 className="mt-6 text-3xl font-bold leading-relaxed md:text-5xl">
-              كل تفاصيل كافيهك
-              <span className="block text-[#d6b45c]">في مكان واحد</span>
+              نظام إدارة كافيهات
+              <span className="block text-[#d6b45c]">كل تفاصيل كافيهك في مكان واحد</span>
             </h1>
 
             <p className="mt-5 max-w-xl text-sm leading-8 text-gray-300 md:text-base">
-              من المبيعات والمخازن إلى الموظفين والتكاليف والتقارير.
-              اكتشف طريقة أكثر تنظيمًا لمتابعة تشغيل كافيهك واتخاذ قراراتك.
+              CAFE OS نظام إدارة كافيهات في مصر، مش كاشير بس: من المبيعات والطلبات
+              إلى المخزون والخامات وتكلفة كل منتج وهامش ربحه، ومن الموظفين
+              والورديات إلى التقارير — وكمان منيو QR يخلي الضيف يطلب من ترابيزته.
             </p>
 
             <div className="mt-7 grid gap-3 sm:grid-cols-2">
@@ -651,6 +743,10 @@ function AuthPage() {
                 </div>
               ))}
             </div>
+
+            <p className="mt-5 text-xs leading-7 text-gray-400">
+              تجربة مجانية: أنشئ حساب كافيهك وابدأ من غير أي التزام.
+            </p>
           </div>
 
           <div className="registration-card-glow order-1 rounded-2xl border border-[#6d5525] bg-[#171715] p-2.5 shadow-2xl sm:p-7 lg:order-2">
@@ -778,8 +874,8 @@ function AuthPage() {
             </span>
 
             <h2 className="max-w-2xl text-4xl font-bold leading-[1.5] tracking-tight md:text-6xl">
-              كافيهك يستحق
-              <span className="block text-primary">إدارة أذكى</span>
+              برنامج كافيهات يدير التشغيل كله
+              <span className="block text-primary">مش كاشير بس</span>
             </h2>
 
             <p className="mt-6 max-w-xl text-base leading-8 text-muted-foreground md:text-lg">
@@ -832,7 +928,7 @@ function AuthPage() {
           <div className="mx-auto mb-14 max-w-2xl text-center">
             <span className="text-sm font-bold text-primary">إمكانيات النظام</span>
             <h2 className="mt-4 text-3xl font-bold md:text-4xl">
-              كل أقسام كافيهك تحت سيطرتك
+              نقطة بيع كافيه ونظام كاشير… وكل أقسام كافيهك تحت سيطرتك
             </h2>
             <p className="mt-4 leading-8 text-muted-foreground">
               أدوات مترابطة تساعدك على تنظيم تفاصيل التشغيل ومتابعتها دون تشتت.
@@ -874,7 +970,7 @@ function AuthPage() {
             </span>
 
             <h2 className="mt-6 text-3xl font-bold leading-relaxed md:text-5xl">
-              منيو كافيهك...
+              منيو رقمي وQR وطلبات من الترابيزة
               <span className="block text-[#d9b86d]">
                 مطبوع ورقمي وتفاعلي
               </span>
@@ -1220,7 +1316,7 @@ function AuthPage() {
           <div>
             <span className="text-sm font-bold text-primary">رؤية أوضح لتشغيلك</span>
             <h2 className="mt-4 text-3xl font-bold leading-relaxed md:text-4xl">
-              مش مجرد تسجيل مبيعات...
+              نظام إدارة كافيهات… مش مجرد تسجيل مبيعات
               <span className="block text-primary">دي إدارة متكاملة</span>
             </h2>
             <p className="mt-5 leading-8 text-muted-foreground">
@@ -1329,13 +1425,48 @@ function AuthPage() {
         </div>
       </section>
 
+      {/* WHERE IT RUNS */}
+      <section id="egypt" className="scroll-mt-24 border-t py-20 md:py-24">
+        <div className="mx-auto max-w-4xl px-4 md:px-8">
+          <h2 className="text-3xl font-bold leading-relaxed md:text-4xl">
+            نظام كافيهات في مصر — القاهرة والجيزة و6 أكتوبر
+          </h2>
+          <p className="mt-5 leading-8 text-muted-foreground">
+            CAFE OS معمول لكافيهات مصر: واجهة ومطبوعات بالعربي، وحساب بالجنيه،
+            ومنيو QR يفتحه الضيف من الموبايل على طول من غير تحميل تطبيق. بيشتغل
+            من لابتوب أو تابلت أو موبايل، وتقرير قفل الشفت بيوصلك على تيليجرام
+            وانت مش في الكافيه.
+          </p>
+          <p className="mt-4 leading-8 text-muted-foreground">
+            الشفتات في القاهرة والجيزة و6 أكتوبر طويلة والنت بيقطع، وعشان كده
+            الكاشير بيكمل يبيع بدون إنترنت ويزامن أول ما النت يرجع. والدعم على
+            واتساب بالعربي، والبداية بتجربة مجانية من غير التزام.
+          </p>
+          <ul className="mt-7 grid gap-3 sm:grid-cols-2">
+            {[
+              "واجهة ومطبوعات بالعربي وحساب بالجنيه",
+              "منيو QR للضيف بدون تحميل تطبيق",
+              "تقرير قفل الشفت على تيليجرام",
+              "عمل أوفلاين ومزامنة بعد رجوع الإنترنت",
+              "دعم على واتساب في القاهرة والجيزة و6 أكتوبر",
+              "تجربة مجانية من غير التزام",
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2 text-sm leading-7 text-foreground">
+                <Check className="mt-1 size-4 shrink-0 text-primary" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       {/* CTA */}
       <section className="bg-primary py-20 text-primary-foreground md:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 md:grid-cols-2 md:px-8">
           <div>
             <span className="text-sm font-semibold opacity-80">تحكم وتنظيم</span>
             <h2 className="mt-4 text-3xl font-bold leading-relaxed md:text-5xl">
-              وقت أقل في متابعة التفاصيل.
+              تقارير أرباح الكافيه
               <br />
               ورؤية أوضح للتشغيل.
             </h2>

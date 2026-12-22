@@ -12,3 +12,5 @@ Allow: /
 
 User-agent: *
 Allow: /
+
+Sitemap: https://little-cafe-command.cafeos.workers.dev/sitemap.xml

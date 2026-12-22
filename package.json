@@ -13,6 +13,7 @@
     "cf-dry-run": "wrangler deploy --dry-run",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "indexnow": "node scripts/indexnow.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "build:control": "CLOUDFLARE_ENV=control VITE_APP_MODE=control vite build",
