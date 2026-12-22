@@ -564,9 +564,9 @@ function AuthPage() {
               <Coffee className="size-6" />
             </span>
             <span>
-              LITTLE CAFE
-              <span className="block text-[10px] font-medium tracking-[3px] text-muted-foreground">
-                COMMAND
+              CAFE OS
+              <span className="block text-[10px] font-medium text-muted-foreground">
+                إدارة الكافيهات
               </span>
             </span>
           </Link>
@@ -656,7 +656,7 @@ function AuthPage() {
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-bold">
-                Little Cafe Command
+                CAFE OS
               </span>
               <span className="block truncate text-xs text-muted-foreground">
                 سجّل وابدأ إدارة كافيهك
@@ -1108,7 +1108,7 @@ function AuthPage() {
                   <div className="flex items-center justify-between border-b border-gray-200 pb-4">
                     <div>
                       <p className="text-[10px] font-bold tracking-widest text-[#9b7941]">
-                        LITTLE CAFE
+                        CAFE OS
                       </p>
                       <p className="mt-1 text-lg font-black">القائمة</p>
                     </div>
@@ -1304,7 +1304,7 @@ function AuthPage() {
               onClick={openRegistration}
               className="h-13 gap-2 bg-[#c6a15b] px-7 font-bold text-black hover:bg-[#d9b86d]"
             >
-              ابدأ مع Little Cafe <ArrowLeft className="size-4" />
+              ابدأ مع CAFE OS <ArrowLeft className="size-4" />
             </Button>
           </div>
         </div>
@@ -1546,7 +1546,7 @@ function AuthPage() {
             ابدأ بتنظيم كافيهك اليوم
           </h2>
           <p className="mx-auto mt-4 max-w-xl leading-8 text-muted-foreground">
-            أنشئ حسابك واكتشف أدوات الإدارة المتاحة لك في Little Cafe Command.
+            أنشئ حسابك واكتشف أدوات الإدارة المتاحة لك في CAFE OS.
           </p>
           <Button
             size="lg"
@@ -1563,7 +1563,7 @@ function AuthPage() {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-5 px-4 py-8 md:flex-row md:px-8">
           <Link to="/auth" className="flex items-center gap-2 font-bold text-primary">
             <Coffee className="size-5" />
-            LITTLE CAFE COMMAND
+            CAFE OS
           </Link>
 
           <div className="flex flex-wrap justify-center gap-5 text-xs text-muted-foreground">
@@ -1584,7 +1584,7 @@ function AuthPage() {
           </div>
 
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} Little Cafe Command
+            © {new Date().getFullYear()} CAFE OS
           </p>
         </div>
         <div className="mx-auto max-w-7xl px-4 pb-40 md:px-8 md:pb-8">
