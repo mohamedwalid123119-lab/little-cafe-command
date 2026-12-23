@@ -75,7 +75,7 @@ export function PageShell({
           </ul>
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
             CAFE OS من تأسيس وتطوير وتسويق شركة Eagle Group ·{" "}
-            <a href="mailto:eaglegroup20001@gmail.com" dir="ltr" className="font-semibold text-primary hover:underline">
+            <a href="mailto:eaglegroup20001@gmail.com" dir="ltr" className="font-semibold font-medium underline underline-offset-4 hover:text-primary">
               eaglegroup20001@gmail.com
             </a>
           </p>
@@ -93,7 +93,7 @@ export function RelatedLinks({ items }: { items: { to: string; label: string }[]
       <ul className="grid gap-2 text-sm">
         {items.map((item) => (
           <li key={item.to}>
-            <a href={item.to} className="text-primary hover:underline">
+            <a href={item.to} className="font-medium underline underline-offset-4 hover:text-primary">
               {item.label}
             </a>
           </li>

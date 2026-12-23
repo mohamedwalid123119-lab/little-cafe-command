@@ -108,11 +108,11 @@ function ShiftsPage() {
         <h2 className="mb-3 text-xl font-bold">اربط التقارير بالتشغيل</h2>
         <p className="text-sm leading-8 text-muted-foreground">
           التقرير لوحده مش بيصلّح حاجة. لما تقرأ قفل وردية فيه فرق، شوف{" "}
-          <Link to="/features/cashier" className="text-primary hover:underline">
+          <Link to="/features/cashier" className="font-medium underline underline-offset-4 hover:text-primary">
             عمليات الكاشير
           </Link>{" "}
           في نفس الفترة، ولما تشوف تكلفة صنف عالية، راجع{" "}
-          <Link to="/features/inventory" className="text-primary hover:underline">
+          <Link to="/features/inventory" className="font-medium underline underline-offset-4 hover:text-primary">
             الريسبي وأسعار الخامات
           </Link>
           .

@@ -101,11 +101,11 @@ function CashierPage() {
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">
           جرب النظام بنفسك من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>
           ، أو شوف باقي الأقسام في{" "}
-          <Link to="/features" className="text-primary hover:underline">
+          <Link to="/features" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة المميزات
           </Link>
           .

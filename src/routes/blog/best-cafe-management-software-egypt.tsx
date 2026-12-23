@@ -197,19 +197,19 @@ function ArticlePage() {
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">
           لو حابب تقارن بنفسك، ابدأ من{" "}
-          <Link to="/features" className="text-primary hover:underline">
+          <Link to="/features" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة المميزات
           </Link>{" "}
           وشوف{" "}
-          <Link to="/features/inventory" className="text-primary hover:underline">
+          <Link to="/features/inventory" className="font-medium underline underline-offset-4 hover:text-primary">
             المخزون والتكلفة
           </Link>{" "}
           و{" "}
-          <Link to="/features/shifts-reports" className="text-primary hover:underline">
+          <Link to="/features/shifts-reports" className="font-medium underline underline-offset-4 hover:text-primary">
             الورديات والتقارير
           </Link>
           ، أو اعمل حساب تجربة من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>
           .

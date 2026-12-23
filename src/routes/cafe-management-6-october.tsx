@@ -88,15 +88,15 @@ function OctoberPage() {
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">
           ابدأ من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>{" "}
           أو اقرأ{" "}
-          <Link to="/features" className="text-primary hover:underline">
+          <Link to="/features" className="font-medium underline underline-offset-4 hover:text-primary">
             مميزات النظام
           </Link>{" "}
           و{" "}
-          <Link to="/blog/best-cafe-management-software-egypt" className="text-primary hover:underline">
+          <Link to="/blog/best-cafe-management-software-egypt" className="font-medium underline underline-offset-4 hover:text-primary">
             دليل اختيار نظام إدارة الكافيهات
           </Link>
           .

@@ -87,15 +87,15 @@ function CairoPage() {
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">
           ابدأ من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>{" "}
           أو شوف{" "}
-          <Link to="/features/cashier" className="text-primary hover:underline">
+          <Link to="/features/cashier" className="font-medium underline underline-offset-4 hover:text-primary">
             كاشير الكافيه
           </Link>{" "}
           و{" "}
-          <Link to="/features/inventory" className="text-primary hover:underline">
+          <Link to="/features/inventory" className="font-medium underline underline-offset-4 hover:text-primary">
             المخزون والتكلفة
           </Link>
           .

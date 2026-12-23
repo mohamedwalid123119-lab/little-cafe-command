@@ -105,15 +105,15 @@ function InventoryPage() {
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">
           شوف كمان{" "}
-          <Link to="/features/cashier" className="text-primary hover:underline">
+          <Link to="/features/cashier" className="font-medium underline underline-offset-4 hover:text-primary">
             كاشير الكافيه
           </Link>{" "}
           و{" "}
-          <Link to="/features/shifts-reports" className="text-primary hover:underline">
+          <Link to="/features/shifts-reports" className="font-medium underline underline-offset-4 hover:text-primary">
             الورديات والتقارير
           </Link>
           ، أو ابدأ من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>
           .

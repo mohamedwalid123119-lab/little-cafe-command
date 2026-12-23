@@ -87,15 +87,15 @@ function GizaPage() {
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">
           شوف كمان{" "}
-          <Link to="/cafe-management-6-october" className="text-primary hover:underline">
+          <Link to="/cafe-management-6-october" className="font-medium underline underline-offset-4 hover:text-primary">
             كافيهات ٦ أكتوبر
           </Link>{" "}
           و{" "}
-          <Link to="/features/qr-menu" className="text-primary hover:underline">
+          <Link to="/features/qr-menu" className="font-medium underline underline-offset-4 hover:text-primary">
             المنيو وQR
           </Link>{" "}
           أو ابدأ من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>
           .

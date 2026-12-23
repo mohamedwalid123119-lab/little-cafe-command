@@ -93,7 +93,7 @@ function FeaturesPage() {
           {MODULES.map((module) => (
             <div key={module.to} className="rounded-2xl border bg-card/50 p-5">
               <h3 className="mb-2 text-base font-semibold">
-                <Link to={module.to} className="text-primary hover:underline">
+                <Link to={module.to} className="font-medium underline underline-offset-4 hover:text-primary">
                   {module.title}
                 </Link>
               </h3>
@@ -124,11 +124,11 @@ function FeaturesPage() {
         </p>
         <p className="mt-4 text-sm leading-8 text-muted-foreground">
           لو حابب تشوف النظام شغال قبل ما تبدأ، ابدأ من{" "}
-          <Link to="/auth" className="text-primary hover:underline">
+          <Link to="/auth" className="font-medium underline underline-offset-4 hover:text-primary">
             صفحة التسجيل
           </Link>{" "}
           أو اقرأ{" "}
-          <Link to="/blog/best-cafe-management-software-egypt" className="text-primary hover:underline">
+          <Link to="/blog/best-cafe-management-software-egypt" className="font-medium underline underline-offset-4 hover:text-primary">
             دليل اختيار نظام إدارة الكافيهات
           </Link>
           .
