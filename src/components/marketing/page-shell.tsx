@@ -1,0 +1,143 @@
+import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { Coffee } from "lucide-react";
+
+export const SITE_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
+
+/**
+ * Shared shell for the public marketing pages (features, cities, articles).
+ * The signed-in app and the /auth landing page keep their own layout; these
+ * pages exist so a search engine and an AI crawler can read what CAFE OS does
+ * before anyone signs in.
+ */
+export const MARKETING_PAGES = [
+  { to: "/features", label: "كل المميزات" },
+  { to: "/features/cashier", label: "كاشير الكافيه" },
+  { to: "/features/inventory", label: "المخزون والتكلفة" },
+  { to: "/features/qr-menu", label: "المنيو وQR" },
+  { to: "/features/shifts-reports", label: "الورديات والتقارير" },
+  { to: "/cafe-management-cairo", label: "كافيهات القاهرة" },
+  { to: "/cafe-management-giza", label: "كافيهات الجيزة" },
+  { to: "/cafe-management-6-october", label: "كافيهات ٦ أكتوبر" },
+  { to: "/blog/best-cafe-management-software-egypt", label: "دليل اختيار النظام" },
+] as const;
+
+export function PageShell({
+  eyebrow,
+  title,
+  intro,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  intro: string;
+  children: ReactNode;
+}) {
+  return (
+    <main dir="rtl" className="min-h-screen bg-background text-foreground">
+      <header className="border-b bg-card/60">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 md:px-8">
+          <Link to="/auth" className="flex items-center gap-2 font-bold text-primary">
+            <Coffee className="size-5" />
+            CAFE OS
+          </Link>
+          <nav className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <Link to="/features" className="hover:text-primary">المميزات</Link>
+            <Link to="/blog/best-cafe-management-software-egypt" className="hover:text-primary">دليل الاختيار</Link>
+            <Link
+              to="/auth"
+              className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90"
+            >
+              ابدأ الآن
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <article className="mx-auto max-w-3xl px-4 py-10 md:px-8 md:py-14">
+        <p className="mb-2 text-xs font-semibold tracking-widest text-primary">{eyebrow}</p>
+        <h1 className="mb-4 text-3xl font-bold leading-snug md:text-4xl">{title}</h1>
+        <p className="mb-8 text-base leading-8 text-muted-foreground">{intro}</p>
+        <div className="space-y-8 text-[15px] leading-8">{children}</div>
+      </article>
+
+      <footer className="border-t bg-card">
+        <div className="mx-auto max-w-5xl px-4 py-8 md:px-8">
+          <p className="mb-4 text-sm font-semibold">صفحات CAFE OS</p>
+          <ul className="mb-6 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+            {MARKETING_PAGES.map((page) => (
+              <li key={page.to}>
+                <Link to={page.to} className="hover:text-primary">
+                  {page.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
+            CAFE OS من تأسيس وتطوير وتسويق شركة Eagle Group ·{" "}
+            <a href="mailto:eaglegroup20001@gmail.com" dir="ltr" className="font-semibold text-primary hover:underline">
+              eaglegroup20001@gmail.com
+            </a>
+          </p>
+        </div>
+      </footer>
+    </main>
+  );
+}
+
+/** Small helper so every page renders a consistent, crawlable link block. */
+export function RelatedLinks({ items }: { items: { to: string; label: string }[] }) {
+  return (
+    <nav className="rounded-2xl border bg-card/50 p-5">
+      <p className="mb-3 text-sm font-semibold">اقرأ كمان</p>
+      <ul className="grid gap-2 text-sm">
+        {items.map((item) => (
+          <li key={item.to}>
+            <Link to={item.to} className="text-primary hover:underline">
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+export function Faq({ items }: { items: { q: string; a: string }[] }) {
+  return (
+    <section>
+      <h2 className="mb-4 text-xl font-bold">أسئلة شائعة</h2>
+      <div className="space-y-4">
+        {items.map((item) => (
+          <div key={item.q} className="rounded-xl border p-4">
+            <h3 className="mb-2 text-sm font-semibold">{item.q}</h3>
+            <p className="text-sm leading-7 text-muted-foreground">{item.a}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function faqStructuredData(items: { q: string; a: string }[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: items.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: { "@type": "Answer", text: item.a },
+    })),
+  };
+}
+
+export function breadcrumbStructuredData(name: string, path: string) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "CAFE OS", item: `${SITE_ORIGIN}/auth` },
+      { "@type": "ListItem", position: 2, name, item: `${SITE_ORIGIN}${path}` },
+    ],
+  };
+}

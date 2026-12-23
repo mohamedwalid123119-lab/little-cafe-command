@@ -1587,6 +1587,22 @@ function AuthPage() {
             © {new Date().getFullYear()} CAFE OS
           </p>
         </div>
+        <div className="mx-auto max-w-7xl px-4 md:px-8">
+          <nav
+            aria-label="صفحات CAFE OS"
+            className="mb-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground"
+          >
+            <a href="/features" className="hover:text-primary">كل المميزات</a>
+            <a href="/features/cashier" className="hover:text-primary">كاشير الكافيه</a>
+            <a href="/features/inventory" className="hover:text-primary">المخزون والتكلفة</a>
+            <a href="/features/qr-menu" className="hover:text-primary">المنيو وQR</a>
+            <a href="/features/shifts-reports" className="hover:text-primary">الورديات والتقارير</a>
+            <a href="/cafe-management-cairo" className="hover:text-primary">كافيهات القاهرة</a>
+            <a href="/cafe-management-giza" className="hover:text-primary">كافيهات الجيزة</a>
+            <a href="/cafe-management-6-october" className="hover:text-primary">كافيهات ٦ أكتوبر</a>
+            <a href="/blog/best-cafe-management-software-egypt" className="hover:text-primary">دليل اختيار النظام</a>
+          </nav>
+        </div>
         <div className="mx-auto max-w-7xl px-4 pb-40 md:px-8 md:pb-8">
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
             CAFE OS من تأسيس وتطوير وتسويق شركة Eagle Group
