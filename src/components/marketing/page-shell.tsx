@@ -67,9 +67,9 @@ export function PageShell({
           <ul className="mb-6 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
             {MARKETING_PAGES.map((page) => (
               <li key={page.to}>
-                <Link to={page.to} className="hover:text-primary">
+                <a href={page.to} className="hover:text-primary">
                   {page.label}
-                </Link>
+                </a>
               </li>
             ))}
           </ul>
@@ -93,9 +93,9 @@ export function RelatedLinks({ items }: { items: { to: string; label: string }[]
       <ul className="grid gap-2 text-sm">
         {items.map((item) => (
           <li key={item.to}>
-            <Link to={item.to} className="text-primary hover:underline">
+            <a href={item.to} className="text-primary hover:underline">
               {item.label}
-            </Link>
+            </a>
           </li>
         ))}
       </ul>
