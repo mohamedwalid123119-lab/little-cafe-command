@@ -364,7 +364,7 @@ export function TicketPrintSettings({
             <input
               className={inputClass}
               value={values.instagram_handle}
-              placeholder={tr("مثال: @littlecafe أو رابط الحساب", "e.g. @littlecafe or the profile link")}
+              placeholder={tr("مثال: @cafe.nokhba أو رابط الحساب", "e.g. @cafe.nokhba or the profile link")}
               onChange={(event) => setValues({ ...values, instagram_handle: event.target.value })}
             />
           </label>
@@ -373,7 +373,7 @@ export function TicketPrintSettings({
             <input
               className={inputClass}
               value={values.qr_target_url}
-              placeholder={tr("مثال: https://instagram.com/littlecafe", "e.g. https://instagram.com/littlecafe")}
+              placeholder={tr("مثال: https://instagram.com/cafe.nokhba", "e.g. https://instagram.com/cafe.nokhba")}
               onChange={(event) => setValues({ ...values, qr_target_url: event.target.value })}
             />
             <span className="mt-1 block text-xs text-muted-foreground">

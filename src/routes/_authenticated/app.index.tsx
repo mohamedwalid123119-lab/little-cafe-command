@@ -219,7 +219,7 @@ function Dashboard({
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold tracking-widest text-[#a88732]">
-            LITTLE CAFE COMMAND
+            CAFE OS
           </p>
           <h1 className="mt-1 text-2xl font-bold">{tenant.name}</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">

@@ -164,7 +164,7 @@ function Onboarding() {
                 dir="auto"
                 maxLength={120}
                 autoComplete="organization"
-                placeholder="مثال: Little Cafe"
+                placeholder="مثال: كافيه النخبة"
                 aria-invalid={!!errors.name}
                 disabled={busy}
               />
