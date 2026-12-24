@@ -22,7 +22,9 @@ import { Route as FoodicsAlternativeShishaRouteImport } from './routes/foodics-a
 import { Route as HowItWorksRouteImport } from './routes/how-it-works'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as RateRouteImport } from './routes/rate'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as ReviewsRouteImport } from './routes/reviews'
 import { Route as StaffLoginRouteImport } from './routes/staff-login'
 import { Route as SystemRouteImport } from './routes/system'
 import { Route as WorksWithRouteImport } from './routes/works-with'
@@ -125,9 +127,19 @@ const PricingRoute = PricingRouteImport.update({
   path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RateRoute = RateRouteImport.update({
+  id: '/rate',
+  path: '/rate',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReviewsRoute = ReviewsRouteImport.update({
+  id: '/reviews',
+  path: '/reviews',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaffLoginRoute = StaffLoginRouteImport.update({
@@ -338,7 +350,9 @@ export interface FileRoutesByFullPath {
   '/how-it-works': typeof HowItWorksRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
+  '/rate': typeof RateRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/reviews': typeof ReviewsRoute
   '/staff-login': typeof StaffLoginRoute
   '/system': typeof SystemRoute
   '/works-with': typeof WorksWithRoute
@@ -389,7 +403,9 @@ export interface FileRoutesByTo {
   '/how-it-works': typeof HowItWorksRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
+  '/rate': typeof RateRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/reviews': typeof ReviewsRoute
   '/staff-login': typeof StaffLoginRoute
   '/system': typeof SystemRoute
   '/works-with': typeof WorksWithRoute
@@ -441,7 +457,9 @@ export interface FileRoutesById {
   '/how-it-works': typeof HowItWorksRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
+  '/rate': typeof RateRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/reviews': typeof ReviewsRoute
   '/staff-login': typeof StaffLoginRoute
   '/system': typeof SystemRoute
   '/works-with': typeof WorksWithRoute
@@ -494,7 +512,9 @@ export interface FileRouteTypes {
     | '/how-it-works'
     | '/partners'
     | '/pricing'
+    | '/rate'
     | '/reset-password'
+    | '/reviews'
     | '/staff-login'
     | '/system'
     | '/works-with'
@@ -545,7 +565,9 @@ export interface FileRouteTypes {
     | '/how-it-works'
     | '/partners'
     | '/pricing'
+    | '/rate'
     | '/reset-password'
+    | '/reviews'
     | '/staff-login'
     | '/system'
     | '/works-with'
@@ -596,7 +618,9 @@ export interface FileRouteTypes {
     | '/how-it-works'
     | '/partners'
     | '/pricing'
+    | '/rate'
     | '/reset-password'
+    | '/reviews'
     | '/staff-login'
     | '/system'
     | '/works-with'
@@ -649,7 +673,9 @@ export interface RootRouteChildren {
   HowItWorksRoute: typeof HowItWorksRoute
   PartnersRoute: typeof PartnersRoute
   PricingRoute: typeof PricingRoute
+  RateRoute: typeof RateRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ReviewsRoute: typeof ReviewsRoute
   StaffLoginRoute: typeof StaffLoginRoute
   SystemRoute: typeof SystemRoute
   WorksWithRoute: typeof WorksWithRoute
@@ -755,11 +781,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rate': {
+      id: '/rate'
+      path: '/rate'
+      fullPath: '/rate'
+      preLoaderRoute: typeof RateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reviews': {
+      id: '/reviews'
+      path: '/reviews'
+      fullPath: '/reviews'
+      preLoaderRoute: typeof ReviewsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/staff-login': {
@@ -1104,7 +1144,9 @@ const rootRouteChildren: RootRouteChildren = {
   HowItWorksRoute: HowItWorksRoute,
   PartnersRoute: PartnersRoute,
   PricingRoute: PricingRoute,
+  RateRoute: RateRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ReviewsRoute: ReviewsRoute,
   StaffLoginRoute: StaffLoginRoute,
   SystemRoute: SystemRoute,
   WorksWithRoute: WorksWithRoute,
