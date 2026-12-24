@@ -40,7 +40,7 @@ function usefulLine(review: CafeReview) {
 export function ReviewsTeaser({
   reviews,
   tone = "light",
-  title = "كافيهات بتستخدم CAFE OS",
+  title = "كافيهات شاركوا تجربتهم",
   limit = 3,
 }: {
   reviews: CafeReview[];
