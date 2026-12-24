@@ -12,19 +12,30 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as BranchesRouteImport } from './routes/branches'
 import { Route as CafeManagement6OctoberRouteImport } from './routes/cafe-management-6-october'
 import { Route as CafeManagementCairoRouteImport } from './routes/cafe-management-cairo'
 import { Route as CafeManagementGizaRouteImport } from './routes/cafe-management-giza'
 import { Route as CalculatorRouteImport } from './routes/calculator'
+import { Route as CaseStudiesRouteImport } from './routes/case-studies'
+import { Route as CashierRouteImport } from './routes/cashier'
+import { Route as CompareDexefRouteImport } from './routes/compare-dexef'
+import { Route as CompareEcoNizamRouteImport } from './routes/compare-eco-nizam'
 import { Route as CompareFoodicsRouteImport } from './routes/compare-foodics'
+import { Route as CompareHyperDesignRouteImport } from './routes/compare-hyper-design'
 import { Route as CompareLoyverseRouteImport } from './routes/compare-loyverse'
+import { Route as CompareNoaatRouteImport } from './routes/compare-noaat'
+import { Route as CompareTawletyRouteImport } from './routes/compare-tawlety'
 import { Route as FoodicsAlternativeShishaRouteImport } from './routes/foodics-alternative-shisha'
 import { Route as HowItWorksRouteImport } from './routes/how-it-works'
+import { Route as InventoryRouteImport } from './routes/inventory'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as RateRouteImport } from './routes/rate'
+import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ReviewsRouteImport } from './routes/reviews'
+import { Route as StaffRouteImport } from './routes/staff'
 import { Route as StaffLoginRouteImport } from './routes/staff-login'
 import { Route as SystemRouteImport } from './routes/system'
 import { Route as WorksWithRouteImport } from './routes/works-with'
@@ -76,6 +87,11 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BranchesRoute = BranchesRouteImport.update({
+  id: '/branches',
+  path: '/branches',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CafeManagement6OctoberRoute = CafeManagement6OctoberRouteImport.update({
   id: '/cafe-management-6-october',
   path: '/cafe-management-6-october',
@@ -96,14 +112,49 @@ const CalculatorRoute = CalculatorRouteImport.update({
   path: '/calculator',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CaseStudiesRoute = CaseStudiesRouteImport.update({
+  id: '/case-studies',
+  path: '/case-studies',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CashierRoute = CashierRouteImport.update({
+  id: '/cashier',
+  path: '/cashier',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareDexefRoute = CompareDexefRouteImport.update({
+  id: '/compare-dexef',
+  path: '/compare-dexef',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareEcoNizamRoute = CompareEcoNizamRouteImport.update({
+  id: '/compare-eco-nizam',
+  path: '/compare-eco-nizam',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CompareFoodicsRoute = CompareFoodicsRouteImport.update({
   id: '/compare-foodics',
   path: '/compare-foodics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CompareHyperDesignRoute = CompareHyperDesignRouteImport.update({
+  id: '/compare-hyper-design',
+  path: '/compare-hyper-design',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CompareLoyverseRoute = CompareLoyverseRouteImport.update({
   id: '/compare-loyverse',
   path: '/compare-loyverse',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareNoaatRoute = CompareNoaatRouteImport.update({
+  id: '/compare-noaat',
+  path: '/compare-noaat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareTawletyRoute = CompareTawletyRouteImport.update({
+  id: '/compare-tawlety',
+  path: '/compare-tawlety',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FoodicsAlternativeShishaRoute =
@@ -115,6 +166,11 @@ const FoodicsAlternativeShishaRoute =
 const HowItWorksRoute = HowItWorksRouteImport.update({
   id: '/how-it-works',
   path: '/how-it-works',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InventoryRoute = InventoryRouteImport.update({
+  id: '/inventory',
+  path: '/inventory',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PartnersRoute = PartnersRouteImport.update({
@@ -132,6 +188,11 @@ const RateRoute = RateRouteImport.update({
   path: '/rate',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReportsRoute = ReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -140,6 +201,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const ReviewsRoute = ReviewsRouteImport.update({
   id: '/reviews',
   path: '/reviews',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffRoute = StaffRouteImport.update({
+  id: '/staff',
+  path: '/staff',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaffLoginRoute = StaffLoginRouteImport.update({
@@ -340,19 +406,30 @@ const AuthenticatedAppSuppliersRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/branches': typeof BranchesRoute
   '/cafe-management-6-october': typeof CafeManagement6OctoberRoute
   '/cafe-management-cairo': typeof CafeManagementCairoRoute
   '/cafe-management-giza': typeof CafeManagementGizaRoute
   '/calculator': typeof CalculatorRoute
+  '/case-studies': typeof CaseStudiesRoute
+  '/cashier': typeof CashierRoute
+  '/compare-dexef': typeof CompareDexefRoute
+  '/compare-eco-nizam': typeof CompareEcoNizamRoute
   '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-hyper-design': typeof CompareHyperDesignRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
+  '/compare-noaat': typeof CompareNoaatRoute
+  '/compare-tawlety': typeof CompareTawletyRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
   '/how-it-works': typeof HowItWorksRoute
+  '/inventory': typeof InventoryRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/rate': typeof RateRoute
+  '/reports': typeof ReportsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/reviews': typeof ReviewsRoute
+  '/staff': typeof StaffRoute
   '/staff-login': typeof StaffLoginRoute
   '/system': typeof SystemRoute
   '/works-with': typeof WorksWithRoute
@@ -393,19 +470,30 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/branches': typeof BranchesRoute
   '/cafe-management-6-october': typeof CafeManagement6OctoberRoute
   '/cafe-management-cairo': typeof CafeManagementCairoRoute
   '/cafe-management-giza': typeof CafeManagementGizaRoute
   '/calculator': typeof CalculatorRoute
+  '/case-studies': typeof CaseStudiesRoute
+  '/cashier': typeof CashierRoute
+  '/compare-dexef': typeof CompareDexefRoute
+  '/compare-eco-nizam': typeof CompareEcoNizamRoute
   '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-hyper-design': typeof CompareHyperDesignRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
+  '/compare-noaat': typeof CompareNoaatRoute
+  '/compare-tawlety': typeof CompareTawletyRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
   '/how-it-works': typeof HowItWorksRoute
+  '/inventory': typeof InventoryRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/rate': typeof RateRoute
+  '/reports': typeof ReportsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/reviews': typeof ReviewsRoute
+  '/staff': typeof StaffRoute
   '/staff-login': typeof StaffLoginRoute
   '/system': typeof SystemRoute
   '/works-with': typeof WorksWithRoute
@@ -447,19 +535,30 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/branches': typeof BranchesRoute
   '/cafe-management-6-october': typeof CafeManagement6OctoberRoute
   '/cafe-management-cairo': typeof CafeManagementCairoRoute
   '/cafe-management-giza': typeof CafeManagementGizaRoute
   '/calculator': typeof CalculatorRoute
+  '/case-studies': typeof CaseStudiesRoute
+  '/cashier': typeof CashierRoute
+  '/compare-dexef': typeof CompareDexefRoute
+  '/compare-eco-nizam': typeof CompareEcoNizamRoute
   '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-hyper-design': typeof CompareHyperDesignRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
+  '/compare-noaat': typeof CompareNoaatRoute
+  '/compare-tawlety': typeof CompareTawletyRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
   '/how-it-works': typeof HowItWorksRoute
+  '/inventory': typeof InventoryRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/rate': typeof RateRoute
+  '/reports': typeof ReportsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/reviews': typeof ReviewsRoute
+  '/staff': typeof StaffRoute
   '/staff-login': typeof StaffLoginRoute
   '/system': typeof SystemRoute
   '/works-with': typeof WorksWithRoute
@@ -502,19 +601,30 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/branches'
     | '/cafe-management-6-october'
     | '/cafe-management-cairo'
     | '/cafe-management-giza'
     | '/calculator'
+    | '/case-studies'
+    | '/cashier'
+    | '/compare-dexef'
+    | '/compare-eco-nizam'
     | '/compare-foodics'
+    | '/compare-hyper-design'
     | '/compare-loyverse'
+    | '/compare-noaat'
+    | '/compare-tawlety'
     | '/foodics-alternative-shisha'
     | '/how-it-works'
+    | '/inventory'
     | '/partners'
     | '/pricing'
     | '/rate'
+    | '/reports'
     | '/reset-password'
     | '/reviews'
+    | '/staff'
     | '/staff-login'
     | '/system'
     | '/works-with'
@@ -555,19 +665,30 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/branches'
     | '/cafe-management-6-october'
     | '/cafe-management-cairo'
     | '/cafe-management-giza'
     | '/calculator'
+    | '/case-studies'
+    | '/cashier'
+    | '/compare-dexef'
+    | '/compare-eco-nizam'
     | '/compare-foodics'
+    | '/compare-hyper-design'
     | '/compare-loyverse'
+    | '/compare-noaat'
+    | '/compare-tawlety'
     | '/foodics-alternative-shisha'
     | '/how-it-works'
+    | '/inventory'
     | '/partners'
     | '/pricing'
     | '/rate'
+    | '/reports'
     | '/reset-password'
     | '/reviews'
+    | '/staff'
     | '/staff-login'
     | '/system'
     | '/works-with'
@@ -608,19 +729,30 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/branches'
     | '/cafe-management-6-october'
     | '/cafe-management-cairo'
     | '/cafe-management-giza'
     | '/calculator'
+    | '/case-studies'
+    | '/cashier'
+    | '/compare-dexef'
+    | '/compare-eco-nizam'
     | '/compare-foodics'
+    | '/compare-hyper-design'
     | '/compare-loyverse'
+    | '/compare-noaat'
+    | '/compare-tawlety'
     | '/foodics-alternative-shisha'
     | '/how-it-works'
+    | '/inventory'
     | '/partners'
     | '/pricing'
     | '/rate'
+    | '/reports'
     | '/reset-password'
     | '/reviews'
+    | '/staff'
     | '/staff-login'
     | '/system'
     | '/works-with'
@@ -663,19 +795,30 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  BranchesRoute: typeof BranchesRoute
   CafeManagement6OctoberRoute: typeof CafeManagement6OctoberRoute
   CafeManagementCairoRoute: typeof CafeManagementCairoRoute
   CafeManagementGizaRoute: typeof CafeManagementGizaRoute
   CalculatorRoute: typeof CalculatorRoute
+  CaseStudiesRoute: typeof CaseStudiesRoute
+  CashierRoute: typeof CashierRoute
+  CompareDexefRoute: typeof CompareDexefRoute
+  CompareEcoNizamRoute: typeof CompareEcoNizamRoute
   CompareFoodicsRoute: typeof CompareFoodicsRoute
+  CompareHyperDesignRoute: typeof CompareHyperDesignRoute
   CompareLoyverseRoute: typeof CompareLoyverseRoute
+  CompareNoaatRoute: typeof CompareNoaatRoute
+  CompareTawletyRoute: typeof CompareTawletyRoute
   FoodicsAlternativeShishaRoute: typeof FoodicsAlternativeShishaRoute
   HowItWorksRoute: typeof HowItWorksRoute
+  InventoryRoute: typeof InventoryRoute
   PartnersRoute: typeof PartnersRoute
   PricingRoute: typeof PricingRoute
   RateRoute: typeof RateRoute
+  ReportsRoute: typeof ReportsRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ReviewsRoute: typeof ReviewsRoute
+  StaffRoute: typeof StaffRoute
   StaffLoginRoute: typeof StaffLoginRoute
   SystemRoute: typeof SystemRoute
   WorksWithRoute: typeof WorksWithRoute
@@ -711,6 +854,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/branches': {
+      id: '/branches'
+      path: '/branches'
+      fullPath: '/branches'
+      preLoaderRoute: typeof BranchesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cafe-management-6-october': {
       id: '/cafe-management-6-october'
       path: '/cafe-management-6-october'
@@ -739,6 +889,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CalculatorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/case-studies': {
+      id: '/case-studies'
+      path: '/case-studies'
+      fullPath: '/case-studies'
+      preLoaderRoute: typeof CaseStudiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cashier': {
+      id: '/cashier'
+      path: '/cashier'
+      fullPath: '/cashier'
+      preLoaderRoute: typeof CashierRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-dexef': {
+      id: '/compare-dexef'
+      path: '/compare-dexef'
+      fullPath: '/compare-dexef'
+      preLoaderRoute: typeof CompareDexefRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-eco-nizam': {
+      id: '/compare-eco-nizam'
+      path: '/compare-eco-nizam'
+      fullPath: '/compare-eco-nizam'
+      preLoaderRoute: typeof CompareEcoNizamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/compare-foodics': {
       id: '/compare-foodics'
       path: '/compare-foodics'
@@ -746,11 +924,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CompareFoodicsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compare-hyper-design': {
+      id: '/compare-hyper-design'
+      path: '/compare-hyper-design'
+      fullPath: '/compare-hyper-design'
+      preLoaderRoute: typeof CompareHyperDesignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/compare-loyverse': {
       id: '/compare-loyverse'
       path: '/compare-loyverse'
       fullPath: '/compare-loyverse'
       preLoaderRoute: typeof CompareLoyverseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-noaat': {
+      id: '/compare-noaat'
+      path: '/compare-noaat'
+      fullPath: '/compare-noaat'
+      preLoaderRoute: typeof CompareNoaatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-tawlety': {
+      id: '/compare-tawlety'
+      path: '/compare-tawlety'
+      fullPath: '/compare-tawlety'
+      preLoaderRoute: typeof CompareTawletyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/foodics-alternative-shisha': {
@@ -765,6 +964,13 @@ declare module '@tanstack/react-router' {
       path: '/how-it-works'
       fullPath: '/how-it-works'
       preLoaderRoute: typeof HowItWorksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inventory': {
+      id: '/inventory'
+      path: '/inventory'
+      fullPath: '/inventory'
+      preLoaderRoute: typeof InventoryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/partners': {
@@ -788,6 +994,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reports': {
+      id: '/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof ReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -800,6 +1013,13 @@ declare module '@tanstack/react-router' {
       path: '/reviews'
       fullPath: '/reviews'
       preLoaderRoute: typeof ReviewsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff': {
+      id: '/staff'
+      path: '/staff'
+      fullPath: '/staff'
+      preLoaderRoute: typeof StaffRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/staff-login': {
@@ -1134,19 +1354,30 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  BranchesRoute: BranchesRoute,
   CafeManagement6OctoberRoute: CafeManagement6OctoberRoute,
   CafeManagementCairoRoute: CafeManagementCairoRoute,
   CafeManagementGizaRoute: CafeManagementGizaRoute,
   CalculatorRoute: CalculatorRoute,
+  CaseStudiesRoute: CaseStudiesRoute,
+  CashierRoute: CashierRoute,
+  CompareDexefRoute: CompareDexefRoute,
+  CompareEcoNizamRoute: CompareEcoNizamRoute,
   CompareFoodicsRoute: CompareFoodicsRoute,
+  CompareHyperDesignRoute: CompareHyperDesignRoute,
   CompareLoyverseRoute: CompareLoyverseRoute,
+  CompareNoaatRoute: CompareNoaatRoute,
+  CompareTawletyRoute: CompareTawletyRoute,
   FoodicsAlternativeShishaRoute: FoodicsAlternativeShishaRoute,
   HowItWorksRoute: HowItWorksRoute,
+  InventoryRoute: InventoryRoute,
   PartnersRoute: PartnersRoute,
   PricingRoute: PricingRoute,
   RateRoute: RateRoute,
+  ReportsRoute: ReportsRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ReviewsRoute: ReviewsRoute,
+  StaffRoute: StaffRoute,
   StaffLoginRoute: StaffLoginRoute,
   SystemRoute: SystemRoute,
   WorksWithRoute: WorksWithRoute,

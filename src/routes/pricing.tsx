@@ -159,6 +159,11 @@ function PricingPage() {
           { to: "/system", label: "سيستم إدارة كافيهات في مصر" },
           { to: "/features", label: "كل مميزات النظام" },
           { to: "/compare-foodics", label: "CAFE OS ولا Foodics؟" },
+          { to: "/compare-dexef", label: "CAFE OS ولا DEXEF؟" },
+          { to: "/compare-hyper-design", label: "CAFE OS ولا Hyper Design؟" },
+          { to: "/compare-noaat", label: "CAFE OS ولا Noaat؟" },
+          { to: "/compare-eco-nizam", label: "CAFE OS ولا Eco Nozom؟" },
+          { to: "/compare-tawlety", label: "CAFE OS ولا Tawlety؟" },
           { to: "/compare-loyverse", label: "CAFE OS ولا Loyverse؟" },
         ]}
       />

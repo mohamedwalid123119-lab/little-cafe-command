@@ -914,7 +914,8 @@ async function handleReviewsList(_request: Request, env: ReportEnv): Promise<Res
  * page is noindex and should not be advertised.
  */
 const SITEMAP_PATHS: { path: string; priority: string; changefreq: string }[] = [
-  { path: "/", priority: "1.0", changefreq: "weekly" },
+  // "/" redirects to /auth (the owner's decision: the sign-in page is the home
+  // page), so it is not listed — a sitemap lists the URL that answers.
   { path: "/auth", priority: "1.0", changefreq: "weekly" },
   { path: "/pricing", priority: "0.9", changefreq: "weekly" },
   { path: "/system", priority: "0.9", changefreq: "weekly" },
@@ -936,6 +937,11 @@ const SITEMAP_PATHS: { path: string; priority: string; changefreq: string }[] = 
   { path: "/blog/best-cafe-management-software-egypt", priority: "0.7", changefreq: "weekly" },
   { path: "/compare-foodics", priority: "0.7", changefreq: "weekly" },
   { path: "/compare-loyverse", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-dexef", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-hyper-design", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-noaat", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-eco-nizam", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-tawlety", priority: "0.7", changefreq: "weekly" },
   { path: "/foodics-alternative-shisha", priority: "0.9", changefreq: "weekly" },
   { path: "/works-with", priority: "0.7", changefreq: "weekly" },
   { path: "/calculator", priority: "0.7", changefreq: "weekly" },
