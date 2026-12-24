@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Star } from "lucide-react";
+import { BadgeCheck, Star } from "lucide-react";
 
 import { PageShell, SITE_ORIGIN } from "@/components/marketing/page-shell";
 import { BRAND_NAME } from "@/components/marketing/brand";
@@ -15,8 +15,18 @@ import { BRAND_NAME } from "@/components/marketing/brand";
  *   stays out of the navigation, the sitemap and IndexNow. An empty or
  *   self-written reviews page is worse than no reviews page: it is the first
  *   thing a search engine and an AI assistant will discount.
+ * - A testimonial is published only after we have seen the cafe actually running
+ *   on the system: real orders and shifts, not an empty signup. `verifiedOrders`
+ *   is that count, taken from the database on `verifiedOn`, and it is required,
+ *   so no entry can exist without the check behind it. The badge on the card is
+ *   our verification, not the cafe's claim.
+ * - Praise with nothing specific in it ("نظام ممتاز" and no more) is not
+ *   published: a useful testimonial names what was blocking the cafe or a number
+ *   that changed.
  * - The average and the Review/AggregateRating JSON-LD are computed from this
- *   array only. No rating is ever typed in by hand.
+ *   array only, and only once there are at least two verified cafes. A single
+ *   testimonial is shown on its own with no average, because an average of one
+ *   is not an average. No rating is ever typed in by hand.
  * - Adding a testimonial is one entry in the array below. Nothing else changes.
  */
 const PATH = "/reviews";
@@ -35,14 +45,19 @@ export type Review = {
   stars: number;
   /** When the cafe gave it, YYYY-MM-DD. */
   date: string;
+  /** Orders on CAFE OS when we verified the cafe was really running on it. */
+  verifiedOrders: number;
+  /** The date we read that activity, YYYY-MM-DD. */
+  verifiedOn: string;
 };
 
 const REVIEWS: Review[] = [];
 
-const average =
-  REVIEWS.length === 0
-    ? 0
-    : REVIEWS.reduce((total, review) => total + review.stars, 0) / REVIEWS.length;
+/** An average only exists once there are at least two verified cafes. */
+const hasAverage = REVIEWS.length >= 2;
+const average = hasAverage
+  ? REVIEWS.reduce((total, review) => total + review.stars, 0) / REVIEWS.length
+  : 0;
 
 function cafesLabel(count: number) {
   if (count === 1) return "كافيه واحد";
@@ -93,13 +108,17 @@ export const Route = createFileRoute("/reviews")({
                 "@type": "Product",
                 name: BRAND_NAME,
                 brand: { "@type": "Brand", name: BRAND_NAME },
-                aggregateRating: {
-                  "@type": "AggregateRating",
-                  ratingValue: average.toFixed(1),
-                  reviewCount: REVIEWS.length,
-                  bestRating: 5,
-                  worstRating: 1,
-                },
+                ...(hasAverage
+                  ? {
+                      aggregateRating: {
+                        "@type": "AggregateRating",
+                        ratingValue: average.toFixed(1),
+                        reviewCount: REVIEWS.length,
+                        bestRating: 5,
+                        worstRating: 1,
+                      },
+                    }
+                  : {}),
                 review: REVIEWS.map((review) => ({
                   "@type": "Review",
                   reviewRating: {
@@ -132,13 +151,15 @@ function ReviewsPage() {
         </p>
       ) : (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-5 py-4">
-            <span className="text-2xl font-bold">{average.toFixed(1)}</span>
-            <Stars value={Math.round(average)} className="size-5" />
-            <span className="text-sm text-muted-foreground">
-              من ٥ · من {cafesLabel(REVIEWS.length)}
-            </span>
-          </div>
+          {hasAverage ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-5 py-4">
+              <span className="text-2xl font-bold">{average.toFixed(1)}</span>
+              <Stars value={Math.round(average)} className="size-5" />
+              <span className="text-sm text-muted-foreground">
+                من ٥ · من {cafesLabel(REVIEWS.length)}
+              </span>
+            </div>
+          ) : null}
 
           <ul className="space-y-4">
             {REVIEWS.map((review) => (
@@ -148,6 +169,10 @@ function ReviewsPage() {
                 <p className="mt-3 text-xs font-bold text-primary">
                   {review.cafe}
                   <span className="font-normal text-muted-foreground"> · {review.area}</span>
+                </p>
+                <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-green-700 dark:text-green-500">
+                  <BadgeCheck className="size-4" />
+                  كافيه شغال على السيستم
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">{review.date}</p>
               </li>
