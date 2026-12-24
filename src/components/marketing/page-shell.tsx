@@ -89,7 +89,8 @@ export function PageShell({
       <WhatsAppFab />
 
       <footer className="border-t bg-card">
-        <div className="mx-auto max-w-5xl px-4 py-8 md:px-8">
+        {/* pb-24 on a phone so the fixed WhatsApp button never sits on a footer link. */}
+        <div className="mx-auto max-w-5xl px-4 pb-24 pt-8 md:px-8 sm:pb-8">
           <p className="mb-2 text-sm font-semibold">
             <a href="/reviews" className="text-primary underline underline-offset-4">
               آراء الكافيهات اللي بتستخدم CAFE OS

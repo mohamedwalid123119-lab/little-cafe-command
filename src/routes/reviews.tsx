@@ -28,7 +28,7 @@ import {
  *   run JavaScript still reads every word.
  */
 const PATH = "/reviews";
-const TITLE = "آراء كافيهات عن CAFE OS — نظام إدارة كافيهات مصري";
+const TITLE = "آراء كافيهات عن CAFE\u00A0OS — نظام إدارة كافيهات مصري";
 const DESCRIPTION =
   "شهادات كافيهات مصرية بتستخدم CAFE OS، بكلامها هي، باسم الكافيه والمنطقة، وبتقييمها هي.";
 
@@ -89,7 +89,7 @@ function ReviewsPage() {
   return (
     <PageShell
       eyebrow="آراء كافيهات"
-      title="آراء كافيهات عن CAFE OS"
+      title={"آراء كافيهات عن CAFE\u00A0OS"}
       intro={
         reviews.length === 0
           ? `${BRAND_LEGAL}، نظام كافيهات مصري. كل شهادة هنا بتتنشر بكلام صاحب الكافيه نفسه وبتقييمه هو، باسم الكافيه والمنطقة.`
