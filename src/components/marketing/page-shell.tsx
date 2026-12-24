@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Coffee } from "lucide-react";
 
+import { ProofBlock } from "./proof-block";
+import { BRAND_LEGAL, BRAND_SEARCH, BRAND_SEARCH_PHRASE } from "./brand";
+
 export const SITE_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
 
 /**
@@ -20,6 +23,10 @@ export const MARKETING_PAGES = [
   { to: "/cafe-management-giza", label: "كافيهات الجيزة" },
   { to: "/cafe-management-6-october", label: "كافيهات ٦ أكتوبر" },
   { to: "/blog/best-cafe-management-software-egypt", label: "دليل اختيار النظام" },
+  { to: "/system", label: "السيستم" },
+  { to: "/pricing", label: "الأسعار" },
+  { to: "/compare-foodics", label: "CAFE OS ولا Foodics؟" },
+  { to: "/compare-loyverse", label: "CAFE OS ولا Loyverse؟" },
 ] as const;
 
 export function PageShell({
@@ -40,6 +47,7 @@ export function PageShell({
           <Link to="/auth" className="flex items-center gap-2 font-bold text-primary">
             <Coffee className="size-5" />
             CAFE OS
+            <span className="text-xs font-medium text-muted-foreground">{BRAND_SEARCH_PHRASE}</span>
           </Link>
           <nav className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <Link to="/features" className="hover:text-primary">المميزات</Link>
@@ -61,6 +69,8 @@ export function PageShell({
         <div className="space-y-8 text-[15px] leading-8">{children}</div>
       </article>
 
+      <ProofBlock />
+
       <footer className="border-t bg-card">
         <div className="mx-auto max-w-5xl px-4 py-8 md:px-8">
           <p className="mb-4 text-sm font-semibold">صفحات CAFE OS</p>
@@ -74,7 +84,7 @@ export function PageShell({
             ))}
           </ul>
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
-            CAFE OS من تأسيس وتطوير وتسويق شركة Eagle Group ·{" "}
+            {BRAND_LEGAL} · {BRAND_SEARCH_PHRASE} ·{" "}
             <a href="mailto:eaglegroup20001@gmail.com" dir="ltr" className="font-semibold font-medium underline underline-offset-4 hover:text-primary">
               eaglegroup20001@gmail.com
             </a>
@@ -136,7 +146,7 @@ export function breadcrumbStructuredData(name: string, path: string) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "CAFE OS", item: `${SITE_ORIGIN}/auth` },
+      { "@type": "ListItem", position: 1, name: BRAND_SEARCH, item: `${SITE_ORIGIN}/auth` },
       { "@type": "ListItem", position: 2, name, item: `${SITE_ORIGIN}${path}` },
     ],
   };

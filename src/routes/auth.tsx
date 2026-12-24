@@ -35,6 +35,8 @@ import { authService } from "@/lib/auth/service";
 import { supabase } from "@/integrations/supabase/client";
 import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
+import { ProofBlock } from "@/components/marketing/proof-block";
+import { BRAND_LEGAL, BRAND_SEARCH, BRAND_SEARCH_PHRASE } from "@/components/marketing/brand";
 
 const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
 const STAFF_LOGIN_DOMAIN = "login.cafeos.invalid";
@@ -66,10 +68,10 @@ const APP_ORIGIN = IS_CONTROL_APP ? "https://cafe-os-control.cafeos.workers.dev"
 // owners actually search for. Keep the copy true to the product: a cafe management
 // system, not only a cashier.
 const SEO_TITLE =
-  "CAFE OS | نظام إدارة كافيهات في مصر — مبيعات ومخزون وتكاليف ومنيو QR";
-const SEO_OG_TITLE = "CAFE OS | نظام إدارة كافيهات في مصر";
+  "CAFE OS | نظام كافيهات مصر — مبيعات ومخزون وتكاليف ومنيو QR";
+const SEO_OG_TITLE = "CAFE OS | نظام كافيهات مصر";
 const SEO_DESCRIPTION =
-  "CAFE OS نظام إدارة كافيهات في مصر — مش كاشير بس: كاشير كافيه للمبيعات والطاولات، إدارة مخزون وتكاليف الكافيه والريسبي، منيو QR وورديات وتقارير، وتجربة مجانية.";
+  "CAFE OS نظام كافيهات مصر — مش كاشير بس: كاشير كافيه للمبيعات والطاولات، إدارة مخزون وتكاليف الكافيه والريسبي، منيو QR وورديات وتقارير، وتجربة مجانية.";
 const SEO_CANONICAL = `${APP_ORIGIN}/auth`;
 const SEO_SAME_AS = [
   "https://www.facebook.com/cafe.os.eg",
@@ -94,12 +96,12 @@ const SEO_STRUCTURED_DATA = {
       "@type": "Organization",
       "@id": `${APP_ORIGIN}/#organization`,
       name: "CAFE OS",
-      alternateName: "Little Cafe Command",
+      alternateName: ["نظام كافيهات مصر", "Little Cafe Command", "CAFE OS Egypt by Eagle Group"],
       url: APP_ORIGIN,
       logo: `${APP_ORIGIN}/icons/cafe-os.svg`,
       parentOrganization: { "@type": "Organization", name: "Eagle Group" },
       description:
-        "CAFE OS نظام إدارة كافيهات في مصر، من تطوير شركة Eagle Group.",
+        "CAFE OS نظام كافيهات مصر، من تطوير شركة Eagle Group.",
       areaServed: { "@type": "Country", name: "Egypt" },
       sameAs: SEO_SAME_AS,
       contactPoint: [
@@ -116,6 +118,7 @@ const SEO_STRUCTURED_DATA = {
       "@type": "SoftwareApplication",
       "@id": `${APP_ORIGIN}/#software`,
       name: "CAFE OS",
+      alternateName: "نظام كافيهات مصر",
       applicationCategory: "BusinessApplication",
       applicationSubCategory: "نظام إدارة كافيهات",
       operatingSystem: "Web",
@@ -149,7 +152,7 @@ export const Route = createFileRoute("/auth")({
             { property: "og:title", content: SEO_OG_TITLE },
             { property: "og:description", content: SEO_DESCRIPTION },
             { property: "og:type", content: "website" },
-            { property: "og:site_name", content: "CAFE OS" },
+            { property: "og:site_name", content: BRAND_SEARCH },
             { property: "og:locale", content: "ar_EG" },
             { property: "og:url", content: SEO_CANONICAL },
             { name: "twitter:card", content: "summary" },
@@ -1425,6 +1428,9 @@ function AuthPage() {
         </div>
       </section>
 
+      {/* PROOF */}
+      <ProofBlock />
+
       {/* WHERE IT RUNS */}
       <section id="egypt" className="scroll-mt-24 border-t py-20 md:py-24">
         <div className="mx-auto max-w-4xl px-4 md:px-8">
@@ -1564,6 +1570,7 @@ function AuthPage() {
           <Link to="/auth" className="flex items-center gap-2 font-bold text-primary">
             <Coffee className="size-5" />
             CAFE OS
+            <span className="text-xs font-medium text-muted-foreground">{BRAND_SEARCH_PHRASE}</span>
           </Link>
 
           <div className="flex flex-wrap justify-center gap-5 text-xs text-muted-foreground">
@@ -1601,11 +1608,17 @@ function AuthPage() {
             <a href="/cafe-management-giza" className="hover:text-primary">كافيهات الجيزة</a>
             <a href="/cafe-management-6-october" className="hover:text-primary">كافيهات ٦ أكتوبر</a>
             <a href="/blog/best-cafe-management-software-egypt" className="hover:text-primary">دليل اختيار النظام</a>
+            <a href="/system" className="hover:text-primary">السيستم</a>
+            <a href="/pricing" className="hover:text-primary">الأسعار</a>
+            <a href="/compare-foodics" className="hover:text-primary">CAFE OS ولا Foodics؟</a>
+            <a href="/compare-loyverse" className="hover:text-primary">CAFE OS ولا Loyverse؟</a>
           </nav>
         </div>
         <div className="mx-auto max-w-7xl px-4 pb-40 md:px-8 md:pb-8">
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
-            CAFE OS من تأسيس وتطوير وتسويق شركة Eagle Group
+            {BRAND_LEGAL}
+            {" · "}
+            {BRAND_SEARCH_PHRASE}
             {" · "}
             للتواصل:{" "}
             <a
