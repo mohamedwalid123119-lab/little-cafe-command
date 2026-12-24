@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Coffee } from "lucide-react";
 
 import { ProofBlock } from "./proof-block";
+import { WhatsAppFab } from "./whatsapp-fab";
 import { BRAND_LEGAL, BRAND_SEARCH, BRAND_SEARCH_PHRASE } from "./brand";
 
 export const SITE_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
@@ -84,6 +85,8 @@ export function PageShell({
       </article>
 
       <ProofBlock />
+
+      <WhatsAppFab />
 
       <footer className="border-t bg-card">
         <div className="mx-auto max-w-5xl px-4 py-8 md:px-8">
