@@ -16,6 +16,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AppPreferencesProvider } from "@/components/app-preferences";
 import { authService } from "@/lib/auth/service";
 import { forgetCachedScreens } from "@/lib/offline-shell";
+import { ORGANIZATION_SCHEMA } from "@/lib/organization-schema";
 
 import appCss from "../styles.css?url";
 
@@ -111,6 +112,9 @@ export const Route = createRootRouteWithContext<{
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    scripts: IS_CONTROL_APP
+      ? []
+      : [{ type: "application/ld+json", children: JSON.stringify(ORGANIZATION_SCHEMA) }],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg", type: "image/svg+xml" },

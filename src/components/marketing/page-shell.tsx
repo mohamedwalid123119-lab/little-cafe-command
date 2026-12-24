@@ -128,6 +128,13 @@ export function PageShell({
               className="font-semibold font-medium underline underline-offset-4 hover:text-primary"
             >
               eaglegroup20001@gmail.com
+            </a>{" \u00b7 "}
+            <a
+              href="tel:+201060286674"
+              dir="ltr"
+              className="font-semibold font-medium underline underline-offset-4 hover:text-primary"
+            >
+              0106 028 6674
             </a>
           </p>
         </div>
