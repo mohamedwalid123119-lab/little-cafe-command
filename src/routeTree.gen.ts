@@ -19,8 +19,13 @@ import { Route as CafeManagementGizaRouteImport } from './routes/cafe-management
 import { Route as CalculatorRouteImport } from './routes/calculator'
 import { Route as CaseStudiesRouteImport } from './routes/case-studies'
 import { Route as CashierRouteImport } from './routes/cashier'
+import { Route as CompareDexefRouteImport } from './routes/compare-dexef'
+import { Route as CompareEcoNizamRouteImport } from './routes/compare-eco-nizam'
 import { Route as CompareFoodicsRouteImport } from './routes/compare-foodics'
+import { Route as CompareHyperDesignRouteImport } from './routes/compare-hyper-design'
 import { Route as CompareLoyverseRouteImport } from './routes/compare-loyverse'
+import { Route as CompareNoaatRouteImport } from './routes/compare-noaat'
+import { Route as CompareTawletyRouteImport } from './routes/compare-tawlety'
 import { Route as FoodicsAlternativeShishaRouteImport } from './routes/foodics-alternative-shisha'
 import { Route as HowItWorksRouteImport } from './routes/how-it-works'
 import { Route as InventoryRouteImport } from './routes/inventory'
@@ -117,14 +122,39 @@ const CashierRoute = CashierRouteImport.update({
   path: '/cashier',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CompareDexefRoute = CompareDexefRouteImport.update({
+  id: '/compare-dexef',
+  path: '/compare-dexef',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareEcoNizamRoute = CompareEcoNizamRouteImport.update({
+  id: '/compare-eco-nizam',
+  path: '/compare-eco-nizam',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CompareFoodicsRoute = CompareFoodicsRouteImport.update({
   id: '/compare-foodics',
   path: '/compare-foodics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CompareHyperDesignRoute = CompareHyperDesignRouteImport.update({
+  id: '/compare-hyper-design',
+  path: '/compare-hyper-design',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CompareLoyverseRoute = CompareLoyverseRouteImport.update({
   id: '/compare-loyverse',
   path: '/compare-loyverse',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareNoaatRoute = CompareNoaatRouteImport.update({
+  id: '/compare-noaat',
+  path: '/compare-noaat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareTawletyRoute = CompareTawletyRouteImport.update({
+  id: '/compare-tawlety',
+  path: '/compare-tawlety',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FoodicsAlternativeShishaRoute =
@@ -383,8 +413,13 @@ export interface FileRoutesByFullPath {
   '/calculator': typeof CalculatorRoute
   '/case-studies': typeof CaseStudiesRoute
   '/cashier': typeof CashierRoute
+  '/compare-dexef': typeof CompareDexefRoute
+  '/compare-eco-nizam': typeof CompareEcoNizamRoute
   '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-hyper-design': typeof CompareHyperDesignRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
+  '/compare-noaat': typeof CompareNoaatRoute
+  '/compare-tawlety': typeof CompareTawletyRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
   '/how-it-works': typeof HowItWorksRoute
   '/inventory': typeof InventoryRoute
@@ -442,8 +477,13 @@ export interface FileRoutesByTo {
   '/calculator': typeof CalculatorRoute
   '/case-studies': typeof CaseStudiesRoute
   '/cashier': typeof CashierRoute
+  '/compare-dexef': typeof CompareDexefRoute
+  '/compare-eco-nizam': typeof CompareEcoNizamRoute
   '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-hyper-design': typeof CompareHyperDesignRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
+  '/compare-noaat': typeof CompareNoaatRoute
+  '/compare-tawlety': typeof CompareTawletyRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
   '/how-it-works': typeof HowItWorksRoute
   '/inventory': typeof InventoryRoute
@@ -502,8 +542,13 @@ export interface FileRoutesById {
   '/calculator': typeof CalculatorRoute
   '/case-studies': typeof CaseStudiesRoute
   '/cashier': typeof CashierRoute
+  '/compare-dexef': typeof CompareDexefRoute
+  '/compare-eco-nizam': typeof CompareEcoNizamRoute
   '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-hyper-design': typeof CompareHyperDesignRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
+  '/compare-noaat': typeof CompareNoaatRoute
+  '/compare-tawlety': typeof CompareTawletyRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
   '/how-it-works': typeof HowItWorksRoute
   '/inventory': typeof InventoryRoute
@@ -563,8 +608,13 @@ export interface FileRouteTypes {
     | '/calculator'
     | '/case-studies'
     | '/cashier'
+    | '/compare-dexef'
+    | '/compare-eco-nizam'
     | '/compare-foodics'
+    | '/compare-hyper-design'
     | '/compare-loyverse'
+    | '/compare-noaat'
+    | '/compare-tawlety'
     | '/foodics-alternative-shisha'
     | '/how-it-works'
     | '/inventory'
@@ -622,8 +672,13 @@ export interface FileRouteTypes {
     | '/calculator'
     | '/case-studies'
     | '/cashier'
+    | '/compare-dexef'
+    | '/compare-eco-nizam'
     | '/compare-foodics'
+    | '/compare-hyper-design'
     | '/compare-loyverse'
+    | '/compare-noaat'
+    | '/compare-tawlety'
     | '/foodics-alternative-shisha'
     | '/how-it-works'
     | '/inventory'
@@ -681,8 +736,13 @@ export interface FileRouteTypes {
     | '/calculator'
     | '/case-studies'
     | '/cashier'
+    | '/compare-dexef'
+    | '/compare-eco-nizam'
     | '/compare-foodics'
+    | '/compare-hyper-design'
     | '/compare-loyverse'
+    | '/compare-noaat'
+    | '/compare-tawlety'
     | '/foodics-alternative-shisha'
     | '/how-it-works'
     | '/inventory'
@@ -742,8 +802,13 @@ export interface RootRouteChildren {
   CalculatorRoute: typeof CalculatorRoute
   CaseStudiesRoute: typeof CaseStudiesRoute
   CashierRoute: typeof CashierRoute
+  CompareDexefRoute: typeof CompareDexefRoute
+  CompareEcoNizamRoute: typeof CompareEcoNizamRoute
   CompareFoodicsRoute: typeof CompareFoodicsRoute
+  CompareHyperDesignRoute: typeof CompareHyperDesignRoute
   CompareLoyverseRoute: typeof CompareLoyverseRoute
+  CompareNoaatRoute: typeof CompareNoaatRoute
+  CompareTawletyRoute: typeof CompareTawletyRoute
   FoodicsAlternativeShishaRoute: typeof FoodicsAlternativeShishaRoute
   HowItWorksRoute: typeof HowItWorksRoute
   InventoryRoute: typeof InventoryRoute
@@ -838,6 +903,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CashierRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compare-dexef': {
+      id: '/compare-dexef'
+      path: '/compare-dexef'
+      fullPath: '/compare-dexef'
+      preLoaderRoute: typeof CompareDexefRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-eco-nizam': {
+      id: '/compare-eco-nizam'
+      path: '/compare-eco-nizam'
+      fullPath: '/compare-eco-nizam'
+      preLoaderRoute: typeof CompareEcoNizamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/compare-foodics': {
       id: '/compare-foodics'
       path: '/compare-foodics'
@@ -845,11 +924,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CompareFoodicsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compare-hyper-design': {
+      id: '/compare-hyper-design'
+      path: '/compare-hyper-design'
+      fullPath: '/compare-hyper-design'
+      preLoaderRoute: typeof CompareHyperDesignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/compare-loyverse': {
       id: '/compare-loyverse'
       path: '/compare-loyverse'
       fullPath: '/compare-loyverse'
       preLoaderRoute: typeof CompareLoyverseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-noaat': {
+      id: '/compare-noaat'
+      path: '/compare-noaat'
+      fullPath: '/compare-noaat'
+      preLoaderRoute: typeof CompareNoaatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-tawlety': {
+      id: '/compare-tawlety'
+      path: '/compare-tawlety'
+      fullPath: '/compare-tawlety'
+      preLoaderRoute: typeof CompareTawletyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/foodics-alternative-shisha': {
@@ -1261,8 +1361,13 @@ const rootRouteChildren: RootRouteChildren = {
   CalculatorRoute: CalculatorRoute,
   CaseStudiesRoute: CaseStudiesRoute,
   CashierRoute: CashierRoute,
+  CompareDexefRoute: CompareDexefRoute,
+  CompareEcoNizamRoute: CompareEcoNizamRoute,
   CompareFoodicsRoute: CompareFoodicsRoute,
+  CompareHyperDesignRoute: CompareHyperDesignRoute,
   CompareLoyverseRoute: CompareLoyverseRoute,
+  CompareNoaatRoute: CompareNoaatRoute,
+  CompareTawletyRoute: CompareTawletyRoute,
   FoodicsAlternativeShishaRoute: FoodicsAlternativeShishaRoute,
   HowItWorksRoute: HowItWorksRoute,
   InventoryRoute: InventoryRoute,

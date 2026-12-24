@@ -45,6 +45,7 @@ const STAFF_LOGIN_DOMAIN = "login.cafeos.invalid";
 // The one public contact number used on this page: the WhatsApp button and the footer.
 const CONTACT_PHONE_E164 = "+201060286674";
 const CONTACT_PHONE_DISPLAY = "0106 028 6674";
+const CONTACT_EMAIL = "eaglegroup20001@gmail.com";
 const WHATSAPP_NUMBER = CONTACT_PHONE_E164.replace(/\D/g, "");
 const WHATSAPP_MESSAGE = "السلام عليكم، عايز أعرف أكتر عن CAFE OS";
 function normalizeEgyptianPhoneForLogin(value: string) {
@@ -111,8 +112,17 @@ const SEO_STRUCTURED_DATA = {
       description:
         "CAFE OS — نظام تشغيل الكافيهات في مصر، من تطوير شركة Eagle Group. من الوصفة للتكلفة، من المخزون للأرباح.",
       areaServed: { "@type": "Country", name: "Egypt" },
+      telephone: CONTACT_PHONE_E164,
+      email: CONTACT_EMAIL,
       sameAs: SEO_SAME_AS,
       contactPoint: [
+        {
+          "@type": "ContactPoint",
+          telephone: CONTACT_PHONE_E164,
+          contactType: "customer service",
+          areaServed: "EG",
+          availableLanguage: ["ar", "en"],
+        },
         {
           "@type": "ContactPoint",
           telephone: CONTACT_PHONE_E164,
