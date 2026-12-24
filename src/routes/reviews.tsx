@@ -1,24 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Star } from "lucide-react";
 
 import { PageShell, SITE_ORIGIN } from "@/components/marketing/page-shell";
+import { BRAND_NAME } from "@/components/marketing/brand";
 
 /**
- * Cafe testimonials, published in the cafe's own words.
+ * Cafe testimonials, published in the cafe's own words and with its own rating.
  *
  * Rules this page lives by:
- * - A testimonial is written by the cafe, not by us. Nothing is paraphrased,
- *   polished or invented, and no entry is added until the cafe has seen the
- *   wording and agreed that it is published with its name and area.
- * - While REVIEWS is empty the page is noindex and stays out of the navigation,
- *   the sitemap and IndexNow. An empty or self-written reviews page is worse
- *   than no reviews page: it is the first thing a search engine and an AI
- *   assistant will discount.
+ * - A testimonial and its stars come from the cafe, through /rate. Nothing is
+ *   paraphrased, polished or invented, and no entry is added until the cafe has
+ *   seen the wording and agreed that it is published with its name and area.
+ * - While REVIEWS is empty the page is noindex, carries no structured data and
+ *   stays out of the navigation, the sitemap and IndexNow. An empty or
+ *   self-written reviews page is worse than no reviews page: it is the first
+ *   thing a search engine and an AI assistant will discount.
+ * - The average and the Review/AggregateRating JSON-LD are computed from this
+ *   array only. No rating is ever typed in by hand.
  * - Adding a testimonial is one entry in the array below. Nothing else changes.
  */
 const PATH = "/reviews";
 const TITLE = "آراء كافيهات بتستخدم CAFE OS";
 const DESCRIPTION =
-  "شهادات كافيهات مصرية بتستخدم CAFE OS، بكلامها هي، باسم الكافيه والمنطقة.";
+  "شهادات كافيهات مصرية بتستخدم CAFE OS، بكلامها هي، باسم الكافيه والمنطقة، وبتقييمها هي.";
 
 export type Review = {
   /** The cafe's own name, as it agreed to publish it. */
@@ -27,11 +31,42 @@ export type Review = {
   area: string;
   /** The cafe's own words. Never edited by us. */
   quote: string;
+  /** The stars the cafe gave on /rate, 1 to 5. */
+  stars: number;
   /** When the cafe gave it, YYYY-MM-DD. */
   date: string;
 };
 
 const REVIEWS: Review[] = [];
+
+const average =
+  REVIEWS.length === 0
+    ? 0
+    : REVIEWS.reduce((total, review) => total + review.stars, 0) / REVIEWS.length;
+
+function cafesLabel(count: number) {
+  if (count === 1) return "كافيه واحد";
+  if (count === 2) return "كافيهين";
+  if (count <= 10) return `${count} كافيهات`;
+  return `${count} كافيه`;
+}
+
+function Stars({ value, className = "size-4" }: { value: number; className?: string }) {
+  return (
+    <span dir="ltr" className="inline-flex items-center gap-0.5" aria-label={`${value} من ٥`}>
+      {[1, 2, 3, 4, 5].map((star) => (
+        <Star
+          key={star}
+          className={
+            value >= star
+              ? `${className} fill-primary text-primary`
+              : `${className} text-muted-foreground/40`
+          }
+        />
+      ))}
+    </span>
+  );
+}
 
 export const Route = createFileRoute("/reviews")({
   head: () => ({
@@ -46,6 +81,40 @@ export const Route = createFileRoute("/reviews")({
             { property: "og:url", content: `${SITE_ORIGIN}${PATH}` },
           ]),
     ],
+    links: REVIEWS.length === 0 ? [] : [{ rel: "canonical", href: `${SITE_ORIGIN}${PATH}` }],
+    scripts:
+      REVIEWS.length === 0
+        ? []
+        : [
+            {
+              type: "application/ld+json",
+              children: JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "Product",
+                name: BRAND_NAME,
+                brand: { "@type": "Brand", name: BRAND_NAME },
+                aggregateRating: {
+                  "@type": "AggregateRating",
+                  ratingValue: average.toFixed(1),
+                  reviewCount: REVIEWS.length,
+                  bestRating: 5,
+                  worstRating: 1,
+                },
+                review: REVIEWS.map((review) => ({
+                  "@type": "Review",
+                  reviewRating: {
+                    "@type": "Rating",
+                    ratingValue: review.stars,
+                    bestRating: 5,
+                    worstRating: 1,
+                  },
+                  author: { "@type": "Organization", name: review.cafe },
+                  reviewBody: review.quote,
+                  datePublished: review.date,
+                })),
+              }),
+            },
+          ],
   }),
   component: ReviewsPage,
 });
@@ -55,25 +124,36 @@ function ReviewsPage() {
     <PageShell
       eyebrow="آراء كافيهات"
       title="كافيهات بتتكلم عن تجربتها"
-      intro="كل شهادة هنا بكلام صاحب الكافيه نفسه، منشورة باسم الكافيه والمنطقة، وبموافقته."
+      intro="كل شهادة هنا بكلام صاحب الكافيه نفسه وبتقييمه هو، منشورة باسم الكافيه والمنطقة، وبموافقته."
     >
       {REVIEWS.length === 0 ? (
         <p className="rounded-2xl border bg-card px-5 py-6 text-sm leading-8 text-muted-foreground">
           لسه مفيش شهادات منشورة. أول ما كافيه يوافق إن كلامه يتنشر باسمه، هيتحط هنا زي ما هو.
         </p>
       ) : (
-        <ul className="space-y-4">
-          {REVIEWS.map((review) => (
-            <li key={`${review.cafe}-${review.date}`} className="rounded-2xl border bg-card p-5">
-              <p className="text-sm leading-8">{review.quote}</p>
-              <p className="mt-3 text-xs font-bold text-primary">
-                {review.cafe}
-                <span className="font-normal text-muted-foreground"> · {review.area}</span>
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">{review.date}</p>
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-5 py-4">
+            <span className="text-2xl font-bold">{average.toFixed(1)}</span>
+            <Stars value={Math.round(average)} className="size-5" />
+            <span className="text-sm text-muted-foreground">
+              من ٥ · من {cafesLabel(REVIEWS.length)}
+            </span>
+          </div>
+
+          <ul className="space-y-4">
+            {REVIEWS.map((review) => (
+              <li key={`${review.cafe}-${review.date}`} className="rounded-2xl border bg-card p-5">
+                <Stars value={review.stars} />
+                <p className="mt-3 text-sm leading-8">{review.quote}</p>
+                <p className="mt-3 text-xs font-bold text-primary">
+                  {review.cafe}
+                  <span className="font-normal text-muted-foreground"> · {review.area}</span>
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{review.date}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </PageShell>
   );

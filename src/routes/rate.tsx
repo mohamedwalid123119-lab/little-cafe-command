@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, MessageCircle } from "lucide-react";
+import { Check, MessageCircle, Star } from "lucide-react";
 
 import { PageShell, SITE_ORIGIN } from "@/components/marketing/page-shell";
 
@@ -16,6 +16,9 @@ import { PageShell, SITE_ORIGIN } from "@/components/marketing/page-shell";
  * state and leave only through the WhatsApp link the visitor taps. Keep it that
  * way. The page is noindex: it is a form to hand to one cafe, not a page for a
  * search engine.
+ *
+ * The rating is the cafe's own: five stars it picks itself, carried into the
+ * WhatsApp message as plain text so it survives as words, not as an icon.
  */
 const PATH = "/rate";
 const TITLE = "قيّم تجربتك مع CAFE OS";
@@ -94,10 +97,12 @@ function RatePage() {
   const [firstWin, setFirstWin] = useState("");
   const [firstWinOther, setFirstWinOther] = useState("");
   const [recommend, setRecommend] = useState("");
+  const [stars, setStars] = useState(0);
   const [note, setNote] = useState("");
   const [sent, setSent] = useState(false);
 
   const ready =
+    stars > 0 &&
     cafe.trim().length > 1 &&
     area.trim().length > 1 &&
     blocker !== "" &&
@@ -114,6 +119,7 @@ function RatePage() {
       `الكافيه: ${cafe.trim()}`,
       `المنطقة: ${area.trim()}`,
       "",
+      `التقييم: ${stars} من ٥`,
       `قبل CAFE OS، أكتر حاجة كانت بتعطلني: ${
         blocker === "حاجة تانية" ? blockerOther.trim() : blocker
       }`,
@@ -158,6 +164,33 @@ function RatePage() {
             />
           </label>
         </div>
+
+        <fieldset className="space-y-2">
+          <legend className="mb-2 text-sm font-bold leading-7">تقييمك للسيستم من ٥ نجوم</legend>
+          <div dir="ltr" className="flex items-center justify-end gap-1">
+            {[1, 2, 3, 4, 5].map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={`${value} من ٥`}
+                aria-pressed={stars >= value}
+                onClick={() => setStars(value)}
+                className="rounded-lg p-1 transition hover:scale-105"
+              >
+                <Star
+                  className={
+                    stars >= value
+                      ? "size-9 fill-primary text-primary"
+                      : "size-9 text-muted-foreground/50"
+                  }
+                />
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {stars > 0 ? `اخترت ${stars} من ٥` : "اختار من ١ لـ٥ نجوم"}
+          </p>
+        </fieldset>
 
         <Choice
           label="١) قبل CAFE OS، إيه كان أكتر حاجة بتعطلك؟"
