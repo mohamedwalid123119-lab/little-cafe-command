@@ -108,7 +108,8 @@ const SEO_STRUCTURED_DATA = {
       url: APP_ORIGIN,
       logo: `${APP_ORIGIN}/icons/cafe-os.svg`,
       parentOrganization: { "@type": "Organization", name: "Eagle Group" },
-      description: "CAFE OS نظام كافيهات مصر، من تطوير شركة Eagle Group.",
+      description:
+        "CAFE OS — نظام تشغيل الكافيهات في مصر، من تطوير شركة Eagle Group. من الوصفة للتكلفة، من المخزون للأرباح.",
       areaServed: { "@type": "Country", name: "Egypt" },
       sameAs: SEO_SAME_AS,
       contactPoint: [
@@ -984,8 +985,9 @@ function AuthPage() {
             </h2>
 
             <p className="mt-6 max-w-xl text-base leading-8 text-muted-foreground md:text-lg">
-              اجمع إدارة المبيعات والمخازن والموظفين والمشتريات والتقارير في نظام واحد. CAFE OS —
-              اللي بيتكتب بالعربي «كوفي أو إس» — تحكم أفضل، وتنظيم أوضح، ومتابعة أسهل.
+              CAFE OS — نظام تشغيل الكافيهات في مصر. من الوصفة للتكلفة، من المخزون للأرباح. اجمع
+              إدارة المبيعات والمخازن والموظفين والمشتريات والتقارير في نظام واحد — اللي بيتكتب
+              بالعربي «كوفي أو إس» — تحكم أفضل، وتنظيم أوضح، ومتابعة أسهل.
             </p>
 
             <Button size="lg" onClick={openRegistration} className="mt-8 h-14 gap-3 px-8 text-base">

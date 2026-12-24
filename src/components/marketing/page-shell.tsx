@@ -15,6 +15,12 @@ export const SITE_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
  * before anyone signs in.
  */
 export const MARKETING_PAGES = [
+  { to: "/cashier", label: "الكاشير والطلبات" },
+  { to: "/inventory", label: "المخزون والوصفات والتكلفة" },
+  { to: "/staff", label: "الموظفين والشيفتات" },
+  { to: "/reports", label: "التقارير والربح الحقيقي" },
+  { to: "/branches", label: "الفروع والاشتراكات" },
+  { to: "/case-studies", label: "دراسات حالة" },
   { to: "/features", label: "كل المميزات" },
   { to: "/features/cashier", label: "كاشير الكافيه" },
   { to: "/features/inventory", label: "المخزون والتكلفة" },
