@@ -12,12 +12,25 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CafeManagement6OctoberRouteImport } from './routes/cafe-management-6-october'
+import { Route as CafeManagementCairoRouteImport } from './routes/cafe-management-cairo'
+import { Route as CafeManagementGizaRouteImport } from './routes/cafe-management-giza'
+import { Route as CompareFoodicsRouteImport } from './routes/compare-foodics'
+import { Route as CompareLoyverseRouteImport } from './routes/compare-loyverse'
+import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as StaffLoginRouteImport } from './routes/staff-login'
+import { Route as SystemRouteImport } from './routes/system'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedSupportRouteImport } from './routes/_authenticated/support'
+import { Route as BlogBestCafeManagementSoftwareEgyptRouteImport } from './routes/blog/best-cafe-management-software-egypt'
+import { Route as FeaturesIndexRouteImport } from './routes/features/index'
+import { Route as FeaturesCashierRouteImport } from './routes/features/cashier'
+import { Route as FeaturesInventoryRouteImport } from './routes/features/inventory'
+import { Route as FeaturesQrMenuRouteImport } from './routes/features/qr-menu'
+import { Route as FeaturesShiftsReportsRouteImport } from './routes/features/shifts-reports'
 import { Route as MenuTokenRouteImport } from './routes/menu.$token'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppAccountRouteImport } from './routes/_authenticated/app.account'
@@ -56,6 +69,36 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CafeManagement6OctoberRoute = CafeManagement6OctoberRouteImport.update({
+  id: '/cafe-management-6-october',
+  path: '/cafe-management-6-october',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CafeManagementCairoRoute = CafeManagementCairoRouteImport.update({
+  id: '/cafe-management-cairo',
+  path: '/cafe-management-cairo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CafeManagementGizaRoute = CafeManagementGizaRouteImport.update({
+  id: '/cafe-management-giza',
+  path: '/cafe-management-giza',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareFoodicsRoute = CompareFoodicsRouteImport.update({
+  id: '/compare-foodics',
+  path: '/compare-foodics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareLoyverseRoute = CompareLoyverseRouteImport.update({
+  id: '/compare-loyverse',
+  path: '/compare-loyverse',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -64,6 +107,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const StaffLoginRoute = StaffLoginRouteImport.update({
   id: '/staff-login',
   path: '/staff-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SystemRoute = SystemRouteImport.update({
+  id: '/system',
+  path: '/system',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
@@ -85,6 +133,37 @@ const AuthenticatedSupportRoute = AuthenticatedSupportRouteImport.update({
   id: '/support',
   path: '/support',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const BlogBestCafeManagementSoftwareEgyptRoute =
+  BlogBestCafeManagementSoftwareEgyptRouteImport.update({
+    id: '/blog/best-cafe-management-software-egypt',
+    path: '/blog/best-cafe-management-software-egypt',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const FeaturesIndexRoute = FeaturesIndexRouteImport.update({
+  id: '/features/',
+  path: '/features/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesCashierRoute = FeaturesCashierRouteImport.update({
+  id: '/features/cashier',
+  path: '/features/cashier',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesInventoryRoute = FeaturesInventoryRouteImport.update({
+  id: '/features/inventory',
+  path: '/features/inventory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesQrMenuRoute = FeaturesQrMenuRouteImport.update({
+  id: '/features/qr-menu',
+  path: '/features/qr-menu',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesShiftsReportsRoute = FeaturesShiftsReportsRouteImport.update({
+  id: '/features/shifts-reports',
+  path: '/features/shifts-reports',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const MenuTokenRoute = MenuTokenRouteImport.update({
   id: '/menu/$token',
@@ -218,13 +297,26 @@ const AuthenticatedAppSuppliersRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/cafe-management-6-october': typeof CafeManagement6OctoberRoute
+  '/cafe-management-cairo': typeof CafeManagementCairoRoute
+  '/cafe-management-giza': typeof CafeManagementGizaRoute
+  '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-loyverse': typeof CompareLoyverseRoute
+  '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/staff-login': typeof StaffLoginRoute
+  '/system': typeof SystemRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/app': typeof AuthenticatedAppRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/support': typeof AuthenticatedSupportRoute
+  '/blog/best-cafe-management-software-egypt': typeof BlogBestCafeManagementSoftwareEgyptRoute
+  '/features/cashier': typeof FeaturesCashierRoute
+  '/features/inventory': typeof FeaturesInventoryRoute
+  '/features/qr-menu': typeof FeaturesQrMenuRoute
+  '/features/shifts-reports': typeof FeaturesShiftsReportsRoute
   '/menu/$token': typeof MenuTokenRoute
+  '/features/': typeof FeaturesIndexRoute
   '/app/account': typeof AuthenticatedAppAccountRoute
   '/app/barista': typeof AuthenticatedAppBaristaRoute
   '/app/cost': typeof AuthenticatedAppCostRoute
@@ -251,12 +343,25 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/cafe-management-6-october': typeof CafeManagement6OctoberRoute
+  '/cafe-management-cairo': typeof CafeManagementCairoRoute
+  '/cafe-management-giza': typeof CafeManagementGizaRoute
+  '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-loyverse': typeof CompareLoyverseRoute
+  '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/staff-login': typeof StaffLoginRoute
+  '/system': typeof SystemRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/support': typeof AuthenticatedSupportRoute
+  '/blog/best-cafe-management-software-egypt': typeof BlogBestCafeManagementSoftwareEgyptRoute
+  '/features/cashier': typeof FeaturesCashierRoute
+  '/features/inventory': typeof FeaturesInventoryRoute
+  '/features/qr-menu': typeof FeaturesQrMenuRoute
+  '/features/shifts-reports': typeof FeaturesShiftsReportsRoute
   '/menu/$token': typeof MenuTokenRoute
+  '/features': typeof FeaturesIndexRoute
   '/app/account': typeof AuthenticatedAppAccountRoute
   '/app/barista': typeof AuthenticatedAppBaristaRoute
   '/app/cost': typeof AuthenticatedAppCostRoute
@@ -285,13 +390,26 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/cafe-management-6-october': typeof CafeManagement6OctoberRoute
+  '/cafe-management-cairo': typeof CafeManagementCairoRoute
+  '/cafe-management-giza': typeof CafeManagementGizaRoute
+  '/compare-foodics': typeof CompareFoodicsRoute
+  '/compare-loyverse': typeof CompareLoyverseRoute
+  '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/staff-login': typeof StaffLoginRoute
+  '/system': typeof SystemRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/app': typeof AuthenticatedAppRouteWithChildren
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/support': typeof AuthenticatedSupportRoute
+  '/blog/best-cafe-management-software-egypt': typeof BlogBestCafeManagementSoftwareEgyptRoute
+  '/features/cashier': typeof FeaturesCashierRoute
+  '/features/inventory': typeof FeaturesInventoryRoute
+  '/features/qr-menu': typeof FeaturesQrMenuRoute
+  '/features/shifts-reports': typeof FeaturesShiftsReportsRoute
   '/menu/$token': typeof MenuTokenRoute
+  '/features/': typeof FeaturesIndexRoute
   '/_authenticated/app/account': typeof AuthenticatedAppAccountRoute
   '/_authenticated/app/barista': typeof AuthenticatedAppBaristaRoute
   '/_authenticated/app/cost': typeof AuthenticatedAppCostRoute
@@ -320,13 +438,26 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/cafe-management-6-october'
+    | '/cafe-management-cairo'
+    | '/cafe-management-giza'
+    | '/compare-foodics'
+    | '/compare-loyverse'
+    | '/pricing'
     | '/reset-password'
     | '/staff-login'
+    | '/system'
     | '/admin'
     | '/app'
     | '/onboarding'
     | '/support'
+    | '/blog/best-cafe-management-software-egypt'
+    | '/features/cashier'
+    | '/features/inventory'
+    | '/features/qr-menu'
+    | '/features/shifts-reports'
     | '/menu/$token'
+    | '/features/'
     | '/app/account'
     | '/app/barista'
     | '/app/cost'
@@ -353,12 +484,25 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/cafe-management-6-october'
+    | '/cafe-management-cairo'
+    | '/cafe-management-giza'
+    | '/compare-foodics'
+    | '/compare-loyverse'
+    | '/pricing'
     | '/reset-password'
     | '/staff-login'
+    | '/system'
     | '/admin'
     | '/onboarding'
     | '/support'
+    | '/blog/best-cafe-management-software-egypt'
+    | '/features/cashier'
+    | '/features/inventory'
+    | '/features/qr-menu'
+    | '/features/shifts-reports'
     | '/menu/$token'
+    | '/features'
     | '/app/account'
     | '/app/barista'
     | '/app/cost'
@@ -386,13 +530,26 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/cafe-management-6-october'
+    | '/cafe-management-cairo'
+    | '/cafe-management-giza'
+    | '/compare-foodics'
+    | '/compare-loyverse'
+    | '/pricing'
     | '/reset-password'
     | '/staff-login'
+    | '/system'
     | '/_authenticated/admin'
     | '/_authenticated/app'
     | '/_authenticated/onboarding'
     | '/_authenticated/support'
+    | '/blog/best-cafe-management-software-egypt'
+    | '/features/cashier'
+    | '/features/inventory'
+    | '/features/qr-menu'
+    | '/features/shifts-reports'
     | '/menu/$token'
+    | '/features/'
     | '/_authenticated/app/account'
     | '/_authenticated/app/barista'
     | '/_authenticated/app/cost'
@@ -421,9 +578,22 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  CafeManagement6OctoberRoute: typeof CafeManagement6OctoberRoute
+  CafeManagementCairoRoute: typeof CafeManagementCairoRoute
+  CafeManagementGizaRoute: typeof CafeManagementGizaRoute
+  CompareFoodicsRoute: typeof CompareFoodicsRoute
+  CompareLoyverseRoute: typeof CompareLoyverseRoute
+  PricingRoute: typeof PricingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   StaffLoginRoute: typeof StaffLoginRoute
+  SystemRoute: typeof SystemRoute
+  BlogBestCafeManagementSoftwareEgyptRoute: typeof BlogBestCafeManagementSoftwareEgyptRoute
+  FeaturesCashierRoute: typeof FeaturesCashierRoute
+  FeaturesInventoryRoute: typeof FeaturesInventoryRoute
+  FeaturesQrMenuRoute: typeof FeaturesQrMenuRoute
+  FeaturesShiftsReportsRoute: typeof FeaturesShiftsReportsRoute
   MenuTokenRoute: typeof MenuTokenRoute
+  FeaturesIndexRoute: typeof FeaturesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -449,6 +619,48 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cafe-management-6-october': {
+      id: '/cafe-management-6-october'
+      path: '/cafe-management-6-october'
+      fullPath: '/cafe-management-6-october'
+      preLoaderRoute: typeof CafeManagement6OctoberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cafe-management-cairo': {
+      id: '/cafe-management-cairo'
+      path: '/cafe-management-cairo'
+      fullPath: '/cafe-management-cairo'
+      preLoaderRoute: typeof CafeManagementCairoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cafe-management-giza': {
+      id: '/cafe-management-giza'
+      path: '/cafe-management-giza'
+      fullPath: '/cafe-management-giza'
+      preLoaderRoute: typeof CafeManagementGizaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-foodics': {
+      id: '/compare-foodics'
+      path: '/compare-foodics'
+      fullPath: '/compare-foodics'
+      preLoaderRoute: typeof CompareFoodicsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare-loyverse': {
+      id: '/compare-loyverse'
+      path: '/compare-loyverse'
+      fullPath: '/compare-loyverse'
+      preLoaderRoute: typeof CompareLoyverseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -461,6 +673,13 @@ declare module '@tanstack/react-router' {
       path: '/staff-login'
       fullPath: '/staff-login'
       preLoaderRoute: typeof StaffLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/system': {
+      id: '/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof SystemRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin': {
@@ -490,6 +709,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/support'
       preLoaderRoute: typeof AuthenticatedSupportRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/blog/best-cafe-management-software-egypt': {
+      id: '/blog/best-cafe-management-software-egypt'
+      path: '/blog/best-cafe-management-software-egypt'
+      fullPath: '/blog/best-cafe-management-software-egypt'
+      preLoaderRoute: typeof BlogBestCafeManagementSoftwareEgyptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/': {
+      id: '/features/'
+      path: '/features'
+      fullPath: '/features/'
+      preLoaderRoute: typeof FeaturesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/cashier': {
+      id: '/features/cashier'
+      path: '/features/cashier'
+      fullPath: '/features/cashier'
+      preLoaderRoute: typeof FeaturesCashierRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/inventory': {
+      id: '/features/inventory'
+      path: '/features/inventory'
+      fullPath: '/features/inventory'
+      preLoaderRoute: typeof FeaturesInventoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/qr-menu': {
+      id: '/features/qr-menu'
+      path: '/features/qr-menu'
+      fullPath: '/features/qr-menu'
+      preLoaderRoute: typeof FeaturesQrMenuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/shifts-reports': {
+      id: '/features/shifts-reports'
+      path: '/features/shifts-reports'
+      fullPath: '/features/shifts-reports'
+      preLoaderRoute: typeof FeaturesShiftsReportsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/menu/$token': {
       id: '/menu/$token'
@@ -732,9 +993,23 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  CafeManagement6OctoberRoute: CafeManagement6OctoberRoute,
+  CafeManagementCairoRoute: CafeManagementCairoRoute,
+  CafeManagementGizaRoute: CafeManagementGizaRoute,
+  CompareFoodicsRoute: CompareFoodicsRoute,
+  CompareLoyverseRoute: CompareLoyverseRoute,
+  PricingRoute: PricingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   StaffLoginRoute: StaffLoginRoute,
+  SystemRoute: SystemRoute,
+  BlogBestCafeManagementSoftwareEgyptRoute:
+    BlogBestCafeManagementSoftwareEgyptRoute,
+  FeaturesCashierRoute: FeaturesCashierRoute,
+  FeaturesInventoryRoute: FeaturesInventoryRoute,
+  FeaturesQrMenuRoute: FeaturesQrMenuRoute,
+  FeaturesShiftsReportsRoute: FeaturesShiftsReportsRoute,
   MenuTokenRoute: MenuTokenRoute,
+  FeaturesIndexRoute: FeaturesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

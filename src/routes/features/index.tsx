@@ -61,7 +61,7 @@ const FAQS = [
   },
 ];
 
-export const Route = createFileRoute("/features")({
+export const Route = createFileRoute("/features/")({
   head: () => ({
     meta: [
       { title: TITLE },

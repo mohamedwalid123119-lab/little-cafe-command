@@ -11,10 +11,10 @@ const DESCRIPTION =
 // The approved plan prices. They come from the product owner's plan settings,
 // not from a marketing estimate — never edit one without his approval.
 const PLANS = [
-  { name: "شهري", price: "1,500", period: "جنيه / شهر", note: "تدفع شهر بشهر" },
-  { name: "3 شهور", price: "3,500", period: "جنيه / 3 شهور", note: "أوفر من الشهري" },
-  { name: "6 شهور", price: "6,000", period: "جنيه / 6 شهور", note: "أوفر من 3 شهور" },
-  { name: "سنوي", price: "10,000", period: "جنيه / سنة", note: "أوفر باقة" },
+  { name: "شهري", price: "1,500", period: "جنيه / شهر", note: "تدفع شهر بشهر", best: false },
+  { name: "3 شهور", price: "3,500", period: "جنيه / 3 شهور", note: "أوفر من الشهري", best: false },
+  { name: "6 شهور", price: "6,000", period: "جنيه / 6 شهور", note: "أوفر من 3 شهور", best: false },
+  { name: "سنوي", price: "10,000", period: "جنيه / سنة", note: "أوفر باقة على المدة الطويلة", best: true },
 ];
 
 const INCLUDED = [
@@ -46,7 +46,7 @@ const FAQS = [
   },
   {
     q: "في رسوم إعداد؟",
-    a: "مفيش رسوم إعداد مذكورة في الباقات المعروضة هنا. لو حصل أي تغيير بنكتبه على الصفحة دي.",
+    a: "مفيش رسوم إعداد مذكورة في الباقات اللي فوق. أي تغيير في الأسعار أو الرسوم بيتكتب على الصفحة دي.",
   },
 ];
 
@@ -83,7 +83,15 @@ function PricingPage() {
     >
       <section className="grid gap-4 sm:grid-cols-2">
         {PLANS.map((plan) => (
-          <div key={plan.name} className="rounded-2xl border bg-card p-6">
+          <div
+            key={plan.name}
+            className={`relative rounded-2xl border bg-card p-6 ${plan.best ? "border-primary shadow-sm" : ""}`}
+          >
+            {plan.best && (
+              <span className="absolute left-4 top-4 rounded-full bg-primary px-3 py-1 text-[11px] font-bold text-primary-foreground">
+                أوفر
+              </span>
+            )}
             <p className="text-sm font-semibold text-primary">{plan.name}</p>
             <p className="mt-3 text-3xl font-bold">{plan.price}</p>
             <p className="mt-1 text-xs text-muted-foreground">{plan.period}</p>
