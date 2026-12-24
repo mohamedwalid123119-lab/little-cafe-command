@@ -15,8 +15,34 @@ export interface ProofStat {
   label: string;
 }
 
-/** Menu items currently on the demo tenant's menu. */
-export const PROOF_STATS: ProofStat[] = [];
+/**
+ * Facts that are checkable from the public site itself, with their source:
+ * - ٤ cafes: the published rows on /reviews (public.cafe_reviews), same count the
+ *   page shows.
+ * - ٥ أقسام: the five sections that exist as their own pages (/cashier,
+ *   /inventory, /staff, /reports, /branches).
+ * - ٧ أيام: the trial length set in the owner's plan settings (trial_days = 7),
+ *   which is what every page already says.
+ */
+export const PROOF_STATS: ProofStat[] = [
+  { value: "٥", label: "أقسام في نظام واحد: كاشير، مخزون، موظفين، تقارير، فروع" },
+  { value: "٧", label: "أيام تجربة على كافيهك قبل أي دفع" },
+];
+
+/**
+ * The number of cafes that wrote a testimonial, taken from the same rows
+ * /reviews renders — never typed in. Returns null when nobody has written one
+ * yet, so the block shows no cafe count at all.
+ */
+export function reviewCountStat(count: number): ProofStat | null {
+  if (!Number.isFinite(count) || count <= 0) return null;
+  const digits = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+  const value = String(count)
+    .split("")
+    .map((d) => digits[Number(d)] ?? d)
+    .join("");
+  return { value, label: "كافيهات كتبوا رأيهم بنفسهم على صفحة الآراء" };
+}
 
 /**
  * Screenshots of real screens of the running system, stored in /public/proof/.

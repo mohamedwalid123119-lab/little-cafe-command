@@ -1528,7 +1528,7 @@ function AuthPage() {
       </section>
 
       {/* PROOF */}
-      <ProofBlock />
+      <ProofBlock reviewCount={Route.useLoaderData().length} />
 
       {/* WHERE IT RUNS */}
       <section id="egypt" className="scroll-mt-24 border-t py-20 md:py-24">

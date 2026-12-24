@@ -907,6 +907,75 @@ async function handleReviewsList(_request: Request, env: ReportEnv): Promise<Res
   }
 }
 
+/**
+ * The sitemap is generated from the pages that actually exist and from the
+ * state of the reviews page, not from a hand-kept file: /reviews is listed only
+ * while there is at least one published testimonial, because an empty reviews
+ * page is noindex and should not be advertised.
+ */
+const SITEMAP_PATHS: { path: string; priority: string; changefreq: string }[] = [
+  { path: "/", priority: "1.0", changefreq: "weekly" },
+  { path: "/auth", priority: "1.0", changefreq: "weekly" },
+  { path: "/pricing", priority: "0.9", changefreq: "weekly" },
+  { path: "/system", priority: "0.9", changefreq: "weekly" },
+  { path: "/how-it-works", priority: "0.9", changefreq: "weekly" },
+  { path: "/cashier", priority: "0.8", changefreq: "weekly" },
+  { path: "/inventory", priority: "0.8", changefreq: "weekly" },
+  { path: "/staff", priority: "0.8", changefreq: "weekly" },
+  { path: "/reports", priority: "0.8", changefreq: "weekly" },
+  { path: "/branches", priority: "0.8", changefreq: "weekly" },
+  { path: "/case-studies", priority: "0.8", changefreq: "weekly" },
+  { path: "/features", priority: "0.8", changefreq: "weekly" },
+  { path: "/features/cashier", priority: "0.8", changefreq: "weekly" },
+  { path: "/features/inventory", priority: "0.8", changefreq: "weekly" },
+  { path: "/features/qr-menu", priority: "0.8", changefreq: "weekly" },
+  { path: "/features/shifts-reports", priority: "0.8", changefreq: "weekly" },
+  { path: "/cafe-management-cairo", priority: "0.7", changefreq: "weekly" },
+  { path: "/cafe-management-giza", priority: "0.7", changefreq: "weekly" },
+  { path: "/cafe-management-6-october", priority: "0.7", changefreq: "weekly" },
+  { path: "/blog/best-cafe-management-software-egypt", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-foodics", priority: "0.7", changefreq: "weekly" },
+  { path: "/compare-loyverse", priority: "0.7", changefreq: "weekly" },
+  { path: "/foodics-alternative-shisha", priority: "0.9", changefreq: "weekly" },
+  { path: "/works-with", priority: "0.7", changefreq: "weekly" },
+  { path: "/calculator", priority: "0.7", changefreq: "weekly" },
+  { path: "/partners", priority: "0.7", changefreq: "weekly" },
+];
+
+async function handleSitemap(_request: Request, env: ReportEnv): Promise<Response> {
+  const origin = "https://little-cafe-command.cafeos.workers.dev";
+  let hasReviews = false;
+  try {
+    const rows = await serviceRpc<unknown>(env, "list_cafe_reviews", { p_limit: 1 });
+    hasReviews = Array.isArray(rows) && rows.length > 0;
+  } catch (error) {
+    // If the read fails, keep the reviews page out rather than advertising a
+    // page that may be rendering empty.
+    console.error("sitemap: reviews read failed", error);
+  }
+
+  const entries = SITEMAP_PATHS.map((entry) => entry);
+  if (hasReviews) entries.splice(6, 0, { path: "/reviews", priority: "0.9", changefreq: "weekly" });
+
+  const body =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    entries
+      .map(
+        (entry) =>
+          `  <url>\n    <loc>${origin}${entry.path}</loc>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>\n`,
+      )
+      .join("") +
+    "</urlset>\n";
+
+  return new Response(body, {
+    headers: {
+      "content-type": "application/xml; charset=utf-8",
+      "cache-control": "public, max-age=300",
+    },
+  });
+}
+
 async function handlePushSend(request: Request, env: ReportEnv): Promise<Response> {
   const secret = request.headers.get("x-push-secret") ?? "";
   const event = (await request.json().catch(() => null)) as PushEvent | null;
@@ -1011,6 +1080,9 @@ export default {
     if (path === "/api/signup/notify") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleSignupNotify(request, env as ReportEnv);
+    }
+    if (path === "/sitemap.xml") {
+      return handleSitemap(request, env as ReportEnv);
     }
     if (path === "/api/reviews") {
       if (request.method === "POST") return handleReviewSubmit(request, env as ReportEnv);

@@ -1,6 +1,6 @@
 import { ShieldCheck } from "lucide-react";
 
-import { PROOF_SCREENS, PROOF_STATS, REAL_CAFE_LINE, REAL_CAFE_NOTE } from "./proof-data";
+import { PROOF_SCREENS, PROOF_STATS, REAL_CAFE_LINE, REAL_CAFE_NOTE, reviewCountStat } from "./proof-data";
 
 /**
  * The proof block: real screens of the running system, numbers read from the
@@ -11,8 +11,10 @@ import { PROOF_SCREENS, PROOF_STATS, REAL_CAFE_LINE, REAL_CAFE_NOTE } from "./pr
  * worse than no section at all, so the copy only talks about screenshots and
  * numbers when they are actually there. See proof-data.ts for the rule.
  */
-export function ProofBlock({ id = "proof" }: { id?: string }) {
-  if (PROOF_SCREENS.length === 0 && PROOF_STATS.length === 0) return null;
+export function ProofBlock({ id = "proof", reviewCount }: { id?: string; reviewCount?: number }) {
+  const reviewStat = reviewCount === undefined ? null : reviewCountStat(reviewCount);
+  const stats = reviewStat ? [reviewStat, ...PROOF_STATS] : PROOF_STATS;
+  if (PROOF_SCREENS.length === 0 && stats.length === 0) return null;
 
   return (
     <section id={id} className="scroll-mt-24 border-t bg-muted/30 py-20 md:py-24">
@@ -30,9 +32,9 @@ export function ProofBlock({ id = "proof" }: { id?: string }) {
           </p>
         </div>
 
-        {PROOF_STATS.length > 0 && (
+        {stats.length > 0 && (
           <div className="mb-10 grid gap-4 sm:grid-cols-3">
-            {PROOF_STATS.map((stat) => (
+            {stats.map((stat) => (
               <div key={stat.label} className="rounded-2xl border bg-card p-6 text-center">
                 <p className="text-3xl font-bold text-primary">{stat.value}</p>
                 <p className="mt-2 text-sm text-muted-foreground">{stat.label}</p>
