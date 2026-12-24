@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import {
   Faq,
@@ -74,7 +74,12 @@ function Page() {
 
       <Faq items={FAQS} />
 
-      <RelatedLinks items={related} />
+      <RelatedLinks items={[
+          { to: "/cashier", label: "الكاشير والطلبات" },
+          { to: "/reports", label: "التقارير والربح الحقيقي" },
+          { to: "/branches", label: "الفروع والاشتراكات" },
+          { to: "/features/shifts-reports", label: "الورديات والتقارير" },
+        ]} />
     </PageShell>
   );
 }
