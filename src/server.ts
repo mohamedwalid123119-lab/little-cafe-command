@@ -914,7 +914,8 @@ async function handleReviewsList(_request: Request, env: ReportEnv): Promise<Res
  * page is noindex and should not be advertised.
  */
 const SITEMAP_PATHS: { path: string; priority: string; changefreq: string }[] = [
-  { path: "/", priority: "1.0", changefreq: "weekly" },
+  // "/" redirects to /auth (the owner's decision: the sign-in page is the home
+  // page), so it is not listed — a sitemap lists the URL that answers.
   { path: "/auth", priority: "1.0", changefreq: "weekly" },
   { path: "/pricing", priority: "0.9", changefreq: "weekly" },
   { path: "/system", priority: "0.9", changefreq: "weekly" },
