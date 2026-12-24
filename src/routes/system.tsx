@@ -117,6 +117,7 @@ function SystemPage() {
 
       <RelatedLinks
         items={[
+          { to: "/how-it-works", label: "إزاي السيستم بيشتغل خطوة بخطوة" },
           { to: "/pricing", label: "أسعار CAFE OS" },
           { to: "/compare-foodics", label: "CAFE OS ولا Foodics؟" },
           { to: "/compare-loyverse", label: "CAFE OS ولا Loyverse؟" },

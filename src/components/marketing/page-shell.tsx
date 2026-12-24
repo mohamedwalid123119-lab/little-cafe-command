@@ -24,6 +24,7 @@ export const MARKETING_PAGES = [
   { to: "/cafe-management-6-october", label: "كافيهات ٦ أكتوبر" },
   { to: "/blog/best-cafe-management-software-egypt", label: "دليل اختيار النظام" },
   { to: "/system", label: "السيستم" },
+  { to: "/how-it-works", label: "إزاي السيستم بيشتغل" },
   { to: "/pricing", label: "الأسعار" },
   { to: "/compare-foodics", label: "CAFE OS ولا Foodics؟" },
   { to: "/foodics-alternative-shisha", label: "بديل فودكس للكافيهات اللي فيها شيشة" },
