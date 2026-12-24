@@ -97,7 +97,14 @@ const SEO_STRUCTURED_DATA = {
       "@type": "Organization",
       "@id": `${APP_ORIGIN}/#organization`,
       name: "CAFE OS",
-      alternateName: ["نظام كافيهات مصر", "Little Cafe Command", "CAFE OS Egypt by Eagle Group"],
+      alternateName: [
+        "نظام كافيهات مصر",
+        "كوفي أو إس",
+        "كافيه أو إس",
+        "Cafe OS Egypt",
+        "Little Cafe Command",
+        "CAFE OS Egypt by Eagle Group",
+      ],
       url: APP_ORIGIN,
       logo: `${APP_ORIGIN}/icons/cafe-os.svg`,
       parentOrganization: { "@type": "Organization", name: "Eagle Group" },
@@ -977,8 +984,8 @@ function AuthPage() {
             </h2>
 
             <p className="mt-6 max-w-xl text-base leading-8 text-muted-foreground md:text-lg">
-              اجمع إدارة المبيعات والمخازن والموظفين والمشتريات والتقارير في نظام واحد. تحكم أفضل،
-              وتنظيم أوضح، ومتابعة أسهل.
+              اجمع إدارة المبيعات والمخازن والموظفين والمشتريات والتقارير في نظام واحد. CAFE OS —
+              اللي بيتكتب بالعربي «كوفي أو إس» — تحكم أفضل، وتنظيم أوضح، ومتابعة أسهل.
             </p>
 
             <Button size="lg" onClick={openRegistration} className="mt-8 h-14 gap-3 px-8 text-base">

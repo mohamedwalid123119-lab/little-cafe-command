@@ -106,7 +106,7 @@ const PRODUCT_SCHEMA = {
   "@type": "Product",
   "@id": `${SITE_ORIGIN}${PATH}#product`,
   name: "CAFE OS",
-  alternateName: BRAND_SEARCH,
+  alternateName: ["نظام كافيهات مصر", "كوفي أو إس", "كافيه أو إس", "Cafe OS Egypt"],
   description:
     "نظام إدارة كافيهات في مصر: كاشير وطاولات، قسم شيشة بشاشة وطابعة للصنايعي، مخزون وتكلفة الكوب، منيو QR، ورديات وتقارير، وعمل بدون إنترنت. باقة واحدة بكل المميزات.",
   brand: { "@type": "Brand", name: BRAND_LEGAL },

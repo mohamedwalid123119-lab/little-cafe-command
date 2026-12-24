@@ -16,6 +16,14 @@ export const BRAND_SEARCH = `${BRAND_NAME} | ${BRAND_SEARCH_PHRASE}`;
 export const BRAND_LEGAL = "CAFE OS Egypt by Eagle Group";
 
 /**
+ * How Egyptians write the name in Arabic. People search "كوفي أو إس", not
+ * "CAFE OS", so the footer and the page intros carry the Arabic form once.
+ */
+export const BRAND_ARABIC = "كوفي أو إس";
+export const BRAND_ARABIC_VARIANTS = ["كوفي او اس", "كافيه أو إس", "كافيه او اس"];
+export const BRAND_LEGAL_AR = `${BRAND_NAME} (${BRAND_ARABIC}) — نظام كافيهات مصري من Eagle Group`;
+
+/**
  * Appends the search phrase to a page title that already names the product,
  * without repeating it when the title already carries the phrase.
  */

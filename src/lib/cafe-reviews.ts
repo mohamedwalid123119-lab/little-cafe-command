@@ -118,6 +118,7 @@ export function reviewsProductJsonLd(reviews: CafeReview[]) {
     "@context": "https://schema.org",
     "@type": "Product",
     name: BRAND_NAME,
+    alternateName: ["كوفي أو إس", "كافيه أو إس", "Cafe OS Egypt"],
     brand: { "@type": "Brand", name: BRAND_NAME },
     ...(aggregateRatingOf(reviews) ? { aggregateRating: aggregateRatingOf(reviews) } : {}),
     review: reviewEntriesOf(reviews),

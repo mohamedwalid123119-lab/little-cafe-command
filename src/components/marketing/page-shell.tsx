@@ -4,7 +4,7 @@ import { Coffee } from "lucide-react";
 
 import { ProofBlock } from "./proof-block";
 import { WhatsAppFab } from "./whatsapp-fab";
-import { BRAND_LEGAL, BRAND_SEARCH, BRAND_SEARCH_PHRASE } from "./brand";
+import { BRAND_LEGAL, BRAND_LEGAL_AR, BRAND_SEARCH, BRAND_SEARCH_PHRASE } from "./brand";
 
 export const SITE_ORIGIN = "https://little-cafe-command.cafeos.workers.dev";
 
@@ -107,6 +107,9 @@ export function PageShell({
             ))}
           </ul>
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
+            {BRAND_LEGAL_AR}
+          </p>
+          <p className="pb-5 text-center text-xs leading-7 text-muted-foreground">
             {BRAND_LEGAL} · {BRAND_SEARCH_PHRASE} ·{" "}
             <a
               href="mailto:eaglegroup20001@gmail.com"
