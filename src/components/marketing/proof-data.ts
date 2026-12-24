@@ -26,10 +26,10 @@ export const PROOF_SCREENS: { src: string; alt: string; caption: string }[] = []
 
 /**
  * The one claim about a real cafe that the site is allowed to make until the
- * owner approves naming it. Location is the cafe's governorate; never add a
- * name, a logo or a quote without that approval.
+ * owner approves naming it. No name, no governorate, no numbers from that
+ * cafe's data — those are his, not marketing material.
  */
-export const REAL_CAFE_LINE = "النظام شغال في كافيه حقيقي في الجيزة.";
+export const REAL_CAFE_LINE = "النظام شغال في كافيه حقيقي.";
 
 export const REAL_CAFE_NOTE =
   "مش بنذكر اسمه لحد ما صاحب الكافيه يوافق، وبنحترم إن بياناته بياناته.";
