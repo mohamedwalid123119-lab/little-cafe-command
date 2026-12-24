@@ -9,13 +9,8 @@ import {
   faqStructuredData,
 } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
-import {
-  averageOf,
-  cafesLabel,
-  hasAnnouncedAverage,
-  loadCafeReviews,
-  reviewsProductJsonLd,
-} from "@/lib/cafe-reviews";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const PATH = "/pricing";
 const TITLE = "أسعار CAFE OS | نظام كافيهات مصر";
@@ -74,9 +69,8 @@ export const Route = createFileRoute("/pricing")({
   // The page states the real rating when there is one, so it reads the same
   // published testimonials /reviews reads. Empty is a valid answer: no schema.
   loader: async () => loadCafeReviews(),
-  head: ({ loaderData }) => {
-    const reviews = loaderData ?? [];
-    return {
+  head: () => {
+      return {
       meta: [
         { title: TITLE },
         { name: "description", content: DESCRIPTION },
@@ -97,14 +91,6 @@ export const Route = createFileRoute("/pricing")({
           type: "application/ld+json",
           children: JSON.stringify(breadcrumbStructuredData("الأسعار", PATH)),
         },
-        ...(reviews.length > 0
-          ? [
-              {
-                type: "application/ld+json",
-                children: JSON.stringify(reviewsProductJsonLd(reviews)),
-              },
-            ]
-          : []),
       ],
     };
   },
@@ -160,26 +146,7 @@ function PricingPage() {
         </p>
       </section>
 
-      <section className="rounded-2xl border bg-card p-5">
-        <h2 className="mb-2 text-xl font-bold">آراء كافيهات بتستخدم CAFE OS</h2>
-        <p className="text-sm leading-8 text-muted-foreground">
-          {(() => {
-            const reviews = Route.useLoaderData();
-            if (reviews.length === 0) {
-              return "لسه مفيش شهادات منشورة. كل شهادة بتتنشر بكلام صاحب الكافيه نفسه وبتقييمه.";
-            }
-            return hasAnnouncedAverage(reviews)
-              ? `${cafesLabel(reviews.length)} شاركوا تجربتهم، ومتوسط تقييمهم ${averageOf(reviews).toFixed(1)} من ٥. الكلام بكلامهم زي ما هو.`
-              : `${cafesLabel(reviews.length)} شارك تجربته، بكلامه زي ما هو.`;
-          })()}
-        </p>
-        <Link
-          to="/reviews"
-          className="mt-3 inline-block text-sm font-bold text-primary underline underline-offset-4"
-        >
-          شوف آراء كافيهات بتستخدم CAFE OS
-        </Link>
-      </section>
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
 
       <Faq items={FAQS} />
 

@@ -124,9 +124,29 @@ export function reviewsProductJsonLd(reviews: CafeReview[]) {
   };
 }
 
+const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+
+/**
+ * Arabic-Indic digits for anything a person reads. Latin digits next to Arabic
+ * words get reordered by bidi (a "5.0 من 5.0" line reads backwards), so every
+ * human-facing number on the reviews surface goes through here.
+ */
+export function toArabicDigits(value: number | string): string {
+  return String(value).replace(/[0-9]/g, (digit) => ARABIC_DIGITS[Number(digit)]);
+}
+
+/**
+ * The average, in words a person reads: Arabic-Indic digits, no decimal point.
+ * Rounded to the nearest star so the line never carries a bidi-unsafe "4.5".
+ */
+export function starsLabel(value: number): string {
+  const rounded = Math.min(5, Math.max(1, Math.round(value)));
+  return `${toArabicDigits(rounded)} نجوم من ٥`;
+}
+
 export function cafesLabel(count: number) {
   if (count === 1) return "كافيه واحد";
   if (count === 2) return "كافيهين";
-  if (count <= 10) return `${count} كافيهات`;
-  return `${count} كافيه`;
+  if (count <= 10) return `${toArabicDigits(count)} كافيهات`;
+  return `${toArabicDigits(count)} كافيه`;
 }

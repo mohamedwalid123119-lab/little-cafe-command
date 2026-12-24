@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { Faq, PageShell, RelatedLinks, SITE_ORIGIN, breadcrumbStructuredData, faqStructuredData } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const PATH = "/compare-loyverse";
 const TITLE = "CAFE OS ولا Loyverse؟ مقارنة لكافيه في مصر | نظام كافيهات مصر";
@@ -80,6 +82,7 @@ export const Route = createFileRoute("/compare-loyverse")({
       { type: "application/ld+json", children: JSON.stringify(breadcrumbStructuredData("مقارنة Loyverse", PATH)) },
     ],
   }),
+  loader: async () => loadCafeReviews(),
   component: CompareLoyversePage,
 });
 
@@ -90,6 +93,7 @@ function CompareLoyversePage() {
       title="CAFE OS ولا Loyverse؟"
       intro={`${BRAND_LEGAL}. أرقام Loyverse هنا من صفحة أسعارهم الرسمية، واللينك تحت. أي حاجة مش موثقة بنكتبها كسؤال مش كحقيقة.`}
     >
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
       <section>
         <h2 className="mb-3 text-xl font-bold">الأرقام المنشورة</h2>
         <p className="mb-4 text-sm leading-8 text-muted-foreground">

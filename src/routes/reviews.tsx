@@ -9,6 +9,8 @@ import {
   hasAnnouncedAverage,
   loadCafeReviews,
   reviewsProductJsonLd,
+  starsLabel,
+  toArabicDigits,
 } from "@/lib/cafe-reviews";
 
 /**
@@ -67,7 +69,7 @@ export const Route = createFileRoute("/reviews")({
 
 function Stars({ value, className = "size-4" }: { value: number; className?: string }) {
   return (
-    <span dir="ltr" className="inline-flex items-center gap-0.5" aria-label={`${value} من ٥`}>
+    <span dir="ltr" className="inline-flex items-center gap-0.5" aria-label={`${toArabicDigits(value)} نجوم من ٥`}>
       {[1, 2, 3, 4, 5].map((star) => (
         <Star
           key={star}
@@ -94,7 +96,7 @@ function ReviewsPage() {
         reviews.length === 0
           ? `${BRAND_LEGAL}، نظام كافيهات مصري. كل شهادة هنا بتتنشر بكلام صاحب الكافيه نفسه وبتقييمه هو، باسم الكافيه والمنطقة.`
           : showAverage
-            ? `${BRAND_LEGAL}، نظام كافيهات مصري. ${cafesLabel(reviews.length)} شاركوا تجربتهم، ومتوسط تقييمهم ${averageOf(reviews).toFixed(1)} من ٥. الكلام بكلامهم زي ما هو.`
+            ? `${BRAND_LEGAL}، نظام كافيهات مصري. ${cafesLabel(reviews.length)} شاركوا تجربتهم، ومتوسط تقييمهم ${starsLabel(averageOf(reviews))}. الكلام بكلامهم زي ما هو.`
             : `${BRAND_LEGAL}، نظام كافيهات مصري. ${cafesLabel(reviews.length)} شارك تجربته، بكلامه زي ما هو.`
       }
     >
@@ -106,11 +108,9 @@ function ReviewsPage() {
         <div className="space-y-6">
           {showAverage ? (
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-5 py-4">
-              <span className="text-2xl font-bold">{averageOf(reviews).toFixed(1)}</span>
+              <span className="text-2xl font-bold">{starsLabel(averageOf(reviews))}</span>
               <Stars value={Math.round(averageOf(reviews))} className="size-5" />
-              <span className="text-sm text-muted-foreground">
-                من ٥ · من {cafesLabel(reviews.length)}
-              </span>
+              <span className="text-sm text-muted-foreground">من {cafesLabel(reviews.length)}</span>
             </div>
           ) : null}
 

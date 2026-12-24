@@ -3,6 +3,8 @@ import { MessageCircle, Mail } from "lucide-react";
 
 import { Faq, PageShell, RelatedLinks, SITE_ORIGIN, breadcrumbStructuredData, faqStructuredData } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const PATH = "/partners";
 const TITLE = "شراكة CAFE OS | نظام كافيهات مصر";
@@ -85,6 +87,7 @@ export const Route = createFileRoute("/partners")({
       { type: "application/ld+json", children: JSON.stringify(breadcrumbStructuredData("الشراكة", PATH)) },
     ],
   }),
+  loader: async () => loadCafeReviews(),
   component: PartnersPage,
 });
 
@@ -95,6 +98,7 @@ function PartnersPage() {
       title="شراكة CAFE OS"
       intro={`${BRAND_LEGAL}: بنوسّع CAFE OS بمندوبين وشركاء توزيع بيعرفوا الكافيهات. الشغل واضح من الأول: إنت بتعرض النظام، وإحنا بنجهزك وبنمشي معاك، والعمولة بتتفق عليها قبل ما تبدأ.`}
     >
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
       <section>
         <h2 className="mb-4 text-xl font-bold">فيه مسارين للشراكة</h2>
         <div className="grid gap-4 sm:grid-cols-2">

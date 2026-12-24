@@ -36,6 +36,8 @@ import { friendlyError } from "@/lib/errors";
 import heroCoffee from "@/assets/hero-coffee.jpg";
 import { ProofBlock } from "@/components/marketing/proof-block";
 import { BRAND_LEGAL, BRAND_SEARCH, BRAND_SEARCH_PHRASE } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const IS_CONTROL_APP = import.meta.env.VITE_APP_MODE === "control";
 const STAFF_LOGIN_DOMAIN = "login.cafeos.invalid";
@@ -215,6 +217,7 @@ export const Route = createFileRoute("/auth")({
             },
           ],
         },
+  loader: async () => loadCafeReviews(),
   component: AuthPage,
 });
 
@@ -1014,6 +1017,13 @@ function AuthPage() {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Testimonials: the same rows /reviews renders, nothing typed by hand. */}
+      <section className="px-4 pb-16 md:px-8">
+        <div className="mx-auto max-w-7xl">
+          <ReviewsTeaser reviews={Route.useLoaderData()} />
         </div>
       </section>
 

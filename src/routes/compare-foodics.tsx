@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { Faq, PageShell, RelatedLinks, SITE_ORIGIN, breadcrumbStructuredData, faqStructuredData } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const PATH = "/compare-foodics";
 const TITLE = "CAFE OS ولا Foodics؟ مقارنة للكافيه المصري | نظام كافيهات مصر";
@@ -82,6 +84,7 @@ export const Route = createFileRoute("/compare-foodics")({
       { type: "application/ld+json", children: JSON.stringify(breadcrumbStructuredData("مقارنة Foodics", PATH)) },
     ],
   }),
+  loader: async () => loadCafeReviews(),
   component: CompareFoodicsPage,
 });
 
@@ -92,6 +95,7 @@ function CompareFoodicsPage() {
       title="CAFE OS ولا Foodics؟"
       intro={`${BRAND_LEGAL}. المقارنة دي على حقائق منشورة على صفحات فودكس الرسمية، واللينك جنب كل رقم. مفيش أي كلام عنهم مش موثق، واللي مش متأكدين منه بنكتبه كسؤال.`}
     >
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
       <section>
         <h2 className="mb-3 text-xl font-bold">الأرقام المنشورة</h2>
         <p className="mb-4 text-sm leading-8 text-muted-foreground">

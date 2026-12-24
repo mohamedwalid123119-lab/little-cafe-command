@@ -9,6 +9,8 @@ import {
   faqStructuredData,
 } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 /**
  * The reference page for how CAFE OS actually runs.
@@ -225,6 +227,7 @@ export const Route = createFileRoute("/how-it-works")({
       { type: "application/ld+json", children: JSON.stringify(breadcrumbStructuredData("إزاي السيستم بيشتغل", PATH)) },
     ],
   }),
+  loader: async () => loadCafeReviews(),
   component: HowItWorksPage,
 });
 
@@ -235,6 +238,7 @@ function HowItWorksPage() {
       title="إزاي CAFE OS بيشتغل؟"
       intro={`${BRAND_LEGAL}، نظام كافيهات مصري. الصفحة دي بتوصف كل خطوة في النظام زي ما هي مبنية فعلًا: مين بيعمل إيه، والطلب بيمشي إزاي، والمخزون والفلوس بيتحسبوا إزاي. الوصف هنا هو نفس اللي بيحصل على الشاشة.`}
     >
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
       <section>
         <h2 className="mb-4 text-xl font-bold">مسار الطلب خطوة بخطوة</h2>
         <ol className="space-y-4">

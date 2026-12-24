@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { Faq, PageShell, RelatedLinks, SITE_ORIGIN, breadcrumbStructuredData, faqStructuredData } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const PATH = "/system";
 const TITLE = "سيستم إدارة كافيهات في مصر | CAFE OS";
@@ -71,6 +73,7 @@ export const Route = createFileRoute("/system")({
       { type: "application/ld+json", children: JSON.stringify(breadcrumbStructuredData("السيستم", PATH)) },
     ],
   }),
+  loader: async () => loadCafeReviews(),
   component: SystemPage,
 });
 
@@ -81,6 +84,7 @@ function SystemPage() {
       title="سيستم إدارة كافيهات في مصر"
       intro={`${BRAND_LEGAL}: نظام واحد بيمسك تشغيل الكافيه من أول الطلب لحد تقرير قفل الوردية. مش كاشير بس — إدارة كاملة، وباقة واحدة فيها كل المميزات.`}
     >
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
       <section>
         <h2 className="mb-4 text-xl font-bold">إيه اللي بيديره CAFE OS؟</h2>
         <div className="grid gap-4 sm:grid-cols-2">

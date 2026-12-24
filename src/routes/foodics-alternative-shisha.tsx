@@ -8,6 +8,8 @@ import {
   faqStructuredData,
 } from "@/components/marketing/page-shell";
 import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
+import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
+import { loadCafeReviews } from "@/lib/cafe-reviews";
 
 const PATH = "/foodics-alternative-shisha";
 const TITLE = "بديل فودكس للكافيهات اللي فيها شيشة في مصر | نظام كافيهات مصر";
@@ -144,6 +146,7 @@ export const Route = createFileRoute("/foodics-alternative-shisha")({
       { type: "application/ld+json", children: JSON.stringify(PRODUCT_SCHEMA) },
     ],
   }),
+  loader: async () => loadCafeReviews(),
   component: ShishaFoodicsPage,
 });
 
@@ -154,6 +157,7 @@ function ShishaFoodicsPage() {
       title="بديل فودكس للكافيهات اللي فيها شيشة في مصر"
       intro={`${BRAND_LEGAL}. الصفحة دي للكافيه اللي بيقدّم شيشة وبيدور على نظام كاشير وإدارة أرخص من فودكس. كل رقم عن فودكس هنا من صفحة أسعارهم المصرية المنشورة، واللينك في آخر الصفحة — الأرقام دي بتاعتهم وممكن تتغير في أي وقت، راجعها عندهم قبل أي قرار.`}
     >
+      <ReviewsTeaser reviews={Route.useLoaderData()} />
       <section>
         <h2 className="mb-3 text-xl font-bold">الخلاصة في ٤ سطور</h2>
         <ul className="space-y-2 text-sm leading-8 text-muted-foreground">
