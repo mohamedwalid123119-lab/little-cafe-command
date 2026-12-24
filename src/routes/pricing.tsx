@@ -6,7 +6,7 @@ import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
 const PATH = "/pricing";
 const TITLE = "أسعار CAFE OS | نظام كافيهات مصر";
 const DESCRIPTION =
-  "أسعار CAFE OS، نظام كافيهات مصر: باقة واحدة بكل المميزات — 1,500 جنيه شهري، 3,500 لمدة 3 شهور، 6,000 لمدة 6 شهور، 10,000 في السنة. كل الباقات فيها نفس المميزات بالكامل، وتجربة ٧ أيام.";
+  "أسعار CAFE OS، نظام كافيهات مصر: باقة واحدة بكل المميزات — 1,500 جنيه شهري، 3,500 لمدة 3 شهور، 6,000 لمدة 6 شهور، 10,000 في السنة. كل الباقات فيها نفس المميزات بالكامل، وتجربة ١٤ يوم.";
 
 // The approved plan prices. They come from the product owner's plan settings,
 // not from a marketing estimate — never edit one without his approval.
@@ -38,7 +38,7 @@ const FAQS = [
   },
   {
     q: "في تجربة قبل الدفع؟",
-    a: "أيوه، ٧ أيام تجربة على كافيهك قبل أي اشتراك.",
+    a: "أيوه، ١٤ يوم تجربة على كافيهك قبل أي اشتراك.",
   },
   {
     q: "السعر لكل كافيه ولا لكل مستخدم؟",
@@ -116,9 +116,9 @@ function PricingPage() {
       </section>
 
       <section>
-        <h2 className="mb-3 text-xl font-bold">تجربة ٧ أيام</h2>
+        <h2 className="mb-3 text-xl font-bold">تجربة ١٤ يوم</h2>
         <p className="text-sm leading-8 text-muted-foreground">
-          بتبدأ بـ٧ أيام تجربة على كافيهك من غير دفع. لو النظام عجبك بتختار مدة
+          بتبدأ بـ١٤ يوم تجربة على كافيهك من غير دفع. لو النظام عجبك بتختار مدة
           الاشتراك وتكمل. الاشتراك للكافيه مش لكل مستخدم، وكل المميزات مفتوحة في التجربة.
         </p>
       </section>

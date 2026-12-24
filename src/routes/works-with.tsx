@@ -98,7 +98,7 @@ function WorksWithPage() {
         <h2 className="mb-3 text-xl font-bold">والباقي؟</h2>
         <p className="text-sm leading-8 text-muted-foreground">
           أي حاجة مش موجودة في القايمة دي بنبنيها على الطلب. قوللنا كافيهك محتاج
-          إيه بالظبط، وبنشوفها معاك قبل ما تشترك. الأسهل تبدأ بتجربة ٧ أيام على
+          إيه بالظبط، وبنشوفها معاك قبل ما تشترك. الأسهل تبدأ بتجربة ١٤ يوم على
           شغلك الحقيقي، وتشوف بنفسك النظام بيمسك إيه.
         </p>
         <p className="mt-3 text-sm leading-8 text-muted-foreground">

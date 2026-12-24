@@ -39,7 +39,7 @@ const ROWS: { topic: string; cafeOs: string; loyverse: string }[] = [
   },
   {
     topic: "التجربة",
-    cafeOs: "٧ أيام على كافيهك قبل الدفع.",
+    cafeOs: "١٤ يوم على كافيهك قبل الدفع.",
     loyverse: "الأساسي مجاني بدون كارت، وكل أد-أون عليه 14 يوم تجربة.",
   },
 ];

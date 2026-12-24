@@ -41,7 +41,7 @@ const ROWS: { topic: string; cafeOs: string; foodics: string }[] = [
   },
   {
     topic: "التجربة",
-    cafeOs: "٧ أيام تجربة على كافيهك قبل الدفع.",
+    cafeOs: "١٤ يوم تجربة على كافيهك قبل الدفع.",
     foodics: "التجربة والتواصل بيتم من خلال فريقهم — راجع صفحتهم للتفاصيل الحالية.",
   },
 ];
@@ -141,7 +141,7 @@ function CompareFoodicsPage() {
       <section>
         <h2 className="mb-3 text-xl font-bold">CAFE OS في سطر</h2>
         <p className="text-sm leading-8 text-muted-foreground">
-          باقة واحدة بكل المميزات بـ1,500 جنيه شهري، تجربة ٧ أيام، واجهة
+          باقة واحدة بكل المميزات بـ1,500 جنيه شهري، تجربة ١٤ يوم، واجهة
           ومطبوعات بالعربي وحساب بالجنيه، قسم شيشة وشاشة صنايعي، منيو QR، وشغل
           بدون إنترنت.{" "}
           <Link to="/pricing" className="font-semibold text-primary underline underline-offset-4">
