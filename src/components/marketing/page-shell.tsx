@@ -49,10 +49,12 @@ export function PageShell({
     <main dir="rtl" className="min-h-screen bg-background text-foreground">
       <header className="border-b bg-card/60">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 md:px-8">
-          <Link to="/auth" className="flex items-center gap-2 font-bold text-primary">
-            <Coffee className="size-5" />
+          <Link to="/auth" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-bold text-primary">
+            <Coffee className="size-5 shrink-0" />
             CAFE OS
-            <span className="text-xs font-medium text-muted-foreground">{BRAND_SEARCH_PHRASE}</span>
+            <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
+              {BRAND_SEARCH_PHRASE}
+            </span>
           </Link>
           <nav className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <Link to="/features" className="hover:text-primary">المميزات</Link>
