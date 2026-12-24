@@ -19,6 +19,7 @@ import { Route as CalculatorRouteImport } from './routes/calculator'
 import { Route as CompareFoodicsRouteImport } from './routes/compare-foodics'
 import { Route as CompareLoyverseRouteImport } from './routes/compare-loyverse'
 import { Route as FoodicsAlternativeShishaRouteImport } from './routes/foodics-alternative-shisha'
+import { Route as HowItWorksRouteImport } from './routes/how-it-works'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -109,6 +110,11 @@ const FoodicsAlternativeShishaRoute =
     path: '/foodics-alternative-shisha',
     getParentRoute: () => rootRouteImport,
   } as any)
+const HowItWorksRoute = HowItWorksRouteImport.update({
+  id: '/how-it-works',
+  path: '/how-it-works',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PartnersRoute = PartnersRouteImport.update({
   id: '/partners',
   path: '/partners',
@@ -329,6 +335,7 @@ export interface FileRoutesByFullPath {
   '/compare-foodics': typeof CompareFoodicsRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
+  '/how-it-works': typeof HowItWorksRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -379,6 +386,7 @@ export interface FileRoutesByTo {
   '/compare-foodics': typeof CompareFoodicsRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
+  '/how-it-works': typeof HowItWorksRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -430,6 +438,7 @@ export interface FileRoutesById {
   '/compare-foodics': typeof CompareFoodicsRoute
   '/compare-loyverse': typeof CompareLoyverseRoute
   '/foodics-alternative-shisha': typeof FoodicsAlternativeShishaRoute
+  '/how-it-works': typeof HowItWorksRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -482,6 +491,7 @@ export interface FileRouteTypes {
     | '/compare-foodics'
     | '/compare-loyverse'
     | '/foodics-alternative-shisha'
+    | '/how-it-works'
     | '/partners'
     | '/pricing'
     | '/reset-password'
@@ -532,6 +542,7 @@ export interface FileRouteTypes {
     | '/compare-foodics'
     | '/compare-loyverse'
     | '/foodics-alternative-shisha'
+    | '/how-it-works'
     | '/partners'
     | '/pricing'
     | '/reset-password'
@@ -582,6 +593,7 @@ export interface FileRouteTypes {
     | '/compare-foodics'
     | '/compare-loyverse'
     | '/foodics-alternative-shisha'
+    | '/how-it-works'
     | '/partners'
     | '/pricing'
     | '/reset-password'
@@ -634,6 +646,7 @@ export interface RootRouteChildren {
   CompareFoodicsRoute: typeof CompareFoodicsRoute
   CompareLoyverseRoute: typeof CompareLoyverseRoute
   FoodicsAlternativeShishaRoute: typeof FoodicsAlternativeShishaRoute
+  HowItWorksRoute: typeof HowItWorksRoute
   PartnersRoute: typeof PartnersRoute
   PricingRoute: typeof PricingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -719,6 +732,13 @@ declare module '@tanstack/react-router' {
       path: '/foodics-alternative-shisha'
       fullPath: '/foodics-alternative-shisha'
       preLoaderRoute: typeof FoodicsAlternativeShishaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/how-it-works': {
+      id: '/how-it-works'
+      path: '/how-it-works'
+      fullPath: '/how-it-works'
+      preLoaderRoute: typeof HowItWorksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/partners': {
@@ -1081,6 +1101,7 @@ const rootRouteChildren: RootRouteChildren = {
   CompareFoodicsRoute: CompareFoodicsRoute,
   CompareLoyverseRoute: CompareLoyverseRoute,
   FoodicsAlternativeShishaRoute: FoodicsAlternativeShishaRoute,
+  HowItWorksRoute: HowItWorksRoute,
   PartnersRoute: PartnersRoute,
   PricingRoute: PricingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
