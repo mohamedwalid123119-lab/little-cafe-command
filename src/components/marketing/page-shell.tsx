@@ -26,6 +26,7 @@ export const MARKETING_PAGES = [
   { to: "/system", label: "السيستم" },
   { to: "/pricing", label: "الأسعار" },
   { to: "/compare-foodics", label: "CAFE OS ولا Foodics؟" },
+  { to: "/foodics-alternative-shisha", label: "بديل فودكس للكافيهات اللي فيها شيشة" },
   { to: "/compare-loyverse", label: "CAFE OS ولا Loyverse؟" },
   { to: "/works-with", label: "بيشتغل مع إيه" },
   { to: "/calculator", label: "حاسبة تكلفة الكوب" },
