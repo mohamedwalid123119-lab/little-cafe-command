@@ -1477,6 +1477,12 @@ function AuthPage() {
               </div>
             ))}
           </div>
+
+          <p className="mt-10 text-center text-sm">
+            <a href="/how-it-works" className="font-semibold text-primary underline underline-offset-4 hover:opacity-90">
+              شوف مسار الطلب والأدوار وصلاحياتها بالتفصيل
+            </a>
+          </p>
         </div>
       </section>
 
@@ -1661,6 +1667,7 @@ function AuthPage() {
             <a href="/cafe-management-6-october" className="hover:text-primary">كافيهات ٦ أكتوبر</a>
             <a href="/blog/best-cafe-management-software-egypt" className="hover:text-primary">دليل اختيار النظام</a>
             <a href="/system" className="hover:text-primary">السيستم</a>
+            <a href="/how-it-works" className="hover:text-primary">إزاي السيستم بيشتغل</a>
             <a href="/pricing" className="hover:text-primary">الأسعار</a>
             <a href="/compare-foodics" className="hover:text-primary">CAFE OS ولا Foodics؟</a>
             <a href="/compare-loyverse" className="hover:text-primary">CAFE OS ولا Loyverse؟</a>
