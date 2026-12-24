@@ -6,7 +6,7 @@ import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
 const PATH = "/works-with";
 const TITLE = "CAFE OS بيشتغل مع إيه | نظام كافيهات مصر";
 const DESCRIPTION =
-  "الحاجات اللي CAFE OS، نظام كافيهات مصر، بيشتغل معاها فعلًا: طابعة حرارية 80 مم من كروم، درج الكاشير والوردية، تقارير الشيفت على تليجرام، إنستاباي وفودافون كاش كطرق دفع مسجلة، والعمل بدون إنترنت.";
+  "الحاجات اللي CAFE OS، نظام كافيهات مصر، بيشتغل معاها فعلًا: طابعة حرارية 80 مم من كروم، درج الكاشير والوردية، تقارير الشيفت على تليجرام بعد ربط شات المالك، إنستاباي وفودافون كاش كطرق دفع مسجلة، والعمل بدون إنترنت.";
 
 /**
  * Only what the running system actually does. Every item here is a shipped
