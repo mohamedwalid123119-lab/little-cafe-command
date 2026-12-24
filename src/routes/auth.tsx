@@ -128,6 +128,58 @@ const SEO_STRUCTURED_DATA = {
       publisher: { "@id": `${APP_ORIGIN}/#organization` },
       featureList: SEO_FEATURES,
     },
+    {
+      "@type": "Product",
+      "@id": `${APP_ORIGIN}/#product`,
+      name: "CAFE OS",
+      alternateName: "نظام كافيهات مصر",
+      description:
+        "نظام إدارة كافيهات: كاشير وطاولات، مخزون وخامات وتكلفة الكوب، منيو QR، ورديات وتقارير، وعمل بدون إنترنت. باقة واحدة بكل المميزات.",
+      brand: { "@id": `${APP_ORIGIN}/#organization` },
+      category: "نظام إدارة كافيهات",
+      image: `${APP_ORIGIN}/icons/cafe-os.svg`,
+      url: `${APP_ORIGIN}/pricing`,
+      areaServed: { "@type": "Country", name: "Egypt" },
+      // Same four plans and the same EGP prices that are printed on /pricing.
+      offers: [
+        {
+          "@type": "Offer",
+          name: "اشتراك شهري",
+          description: "شهر واحد، بكل المميزات",
+          price: "1500",
+          priceCurrency: "EGP",
+          url: `${APP_ORIGIN}/pricing`,
+          eligibleRegion: { "@type": "Country", name: "Egypt" },
+        },
+        {
+          "@type": "Offer",
+          name: "اشتراك 3 شهور",
+          description: "3 شهور، بكل المميزات",
+          price: "3500",
+          priceCurrency: "EGP",
+          url: `${APP_ORIGIN}/pricing`,
+          eligibleRegion: { "@type": "Country", name: "Egypt" },
+        },
+        {
+          "@type": "Offer",
+          name: "اشتراك 6 شهور",
+          description: "6 شهور، بكل المميزات",
+          price: "6000",
+          priceCurrency: "EGP",
+          url: `${APP_ORIGIN}/pricing`,
+          eligibleRegion: { "@type": "Country", name: "Egypt" },
+        },
+        {
+          "@type": "Offer",
+          name: "اشتراك سنوي",
+          description: "سنة كاملة، بكل المميزات",
+          price: "10000",
+          priceCurrency: "EGP",
+          url: `${APP_ORIGIN}/pricing`,
+          eligibleRegion: { "@type": "Country", name: "Egypt" },
+        },
+      ],
+    },
   ],
 };
 
