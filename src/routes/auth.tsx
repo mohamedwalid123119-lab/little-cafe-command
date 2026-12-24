@@ -1612,6 +1612,9 @@ function AuthPage() {
             <a href="/pricing" className="hover:text-primary">الأسعار</a>
             <a href="/compare-foodics" className="hover:text-primary">CAFE OS ولا Foodics؟</a>
             <a href="/compare-loyverse" className="hover:text-primary">CAFE OS ولا Loyverse؟</a>
+            <a href="/works-with" className="hover:text-primary">بيشتغل مع إيه</a>
+            <a href="/calculator" className="hover:text-primary">حاسبة تكلفة الكوب</a>
+            <a href="/partners" className="hover:text-primary">شراكة CAFE OS</a>
           </nav>
         </div>
         <div className="mx-auto max-w-7xl px-4 pb-40 md:px-8 md:pb-8">

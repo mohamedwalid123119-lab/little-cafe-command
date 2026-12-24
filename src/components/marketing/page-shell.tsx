@@ -27,6 +27,9 @@ export const MARKETING_PAGES = [
   { to: "/pricing", label: "الأسعار" },
   { to: "/compare-foodics", label: "CAFE OS ولا Foodics؟" },
   { to: "/compare-loyverse", label: "CAFE OS ولا Loyverse؟" },
+  { to: "/works-with", label: "بيشتغل مع إيه" },
+  { to: "/calculator", label: "حاسبة تكلفة الكوب" },
+  { to: "/partners", label: "شراكة CAFE OS" },
 ] as const;
 
 export function PageShell({
