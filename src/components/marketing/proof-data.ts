@@ -48,7 +48,28 @@ export function reviewCountStat(count: number): ProofStat | null {
  * Screenshots of real screens of the running system, stored in /public/proof/.
  * Only add a file here once it was captured from the live app.
  */
-export const PROOF_SCREENS: { src: string; alt: string; caption: string }[] = [];
+export const PROOF_SCREENS: { src: string; alt: string; caption: string }[] = [
+  {
+    src: "/proof/pos-orders.png",
+    alt: "شاشة نقطة البيع في CAFE OS: وردية مفتوحة على فرع رئيسي، ومحصلات الوردية",
+    caption: "نقطة البيع: وردية مفتوحة، الطاولات، ومحصلات كل طريقة دفع — من كافيه حقيقي شغال على النظام.",
+  },
+  {
+    src: "/proof/inventory.png",
+    alt: "شاشة المخزون في CAFE OS: الخامات المتاحة، الحركات، الجرد، الهالك والتالف",
+    caption: "المخزون: خامات وحركات وجرد وهالك في شاشة واحدة.",
+  },
+  {
+    src: "/proof/recipes.png",
+    alt: "شاشة الريسبيات في CAFE OS: جدول ربط المنتجات بالخامات وتكلفة كل منتج",
+    caption: "الريسبي: كل منتج مربوط بخاماته، والتكلفة بتتحسب من الخامات نفسها.",
+  },
+  {
+    src: "/proof/cost-profit.png",
+    alt: "شاشة التكلفة والأرباح في CAFE OS: تحليل تكلفة المنتجات وربحية كل منتج",
+    caption: "التكلفة والأرباح: تحليل تكلفة كل منتج وهامش ربحه.",
+  },
+];
 
 /**
  * The one claim about a real cafe that the site is allowed to make until the
