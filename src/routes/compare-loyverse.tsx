@@ -6,7 +6,7 @@ import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
 const PATH = "/compare-loyverse";
 const TITLE = "CAFE OS ولا Loyverse؟ مقارنة لكافيه في مصر | نظام كافيهات مصر";
 const DESCRIPTION =
-  "مقارنة CAFE OS و Loyverse: لوي فيرس مجاني بأد-أونز مدفوعة بالدولار لكل فرع، وCAFE OS باقة واحدة بالجنيه فيها كل المميزات. الأرقام من صفحتهم الرسمية بمصدر.";
+  "مقارنة CAFE OS، نظام كافيهات مصر، و Loyverse: لوي فيرس مجاني بأد-أونز مدفوعة بالدولار لكل فرع، وCAFE OS باقة واحدة بالجنيه فيها كل المميزات. الأرقام من صفحتهم الرسمية بمصدر.";
 
 const LOYVERSE_SOURCE = "https://www.loyverse.com/pricing";
 

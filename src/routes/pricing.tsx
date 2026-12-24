@@ -6,7 +6,7 @@ import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
 const PATH = "/pricing";
 const TITLE = "أسعار CAFE OS | نظام كافيهات مصر";
 const DESCRIPTION =
-  "أسعار CAFE OS: باقة واحدة بكل المميزات — 1,500 جنيه شهري، 3,500 لمدة 3 شهور، 6,000 لمدة 6 شهور، 10,000 في السنة. كل الباقات فيها نفس المميزات بالكامل، وتجربة ٧ أيام.";
+  "أسعار CAFE OS، نظام كافيهات مصر: باقة واحدة بكل المميزات — 1,500 جنيه شهري، 3,500 لمدة 3 شهور، 6,000 لمدة 6 شهور، 10,000 في السنة. كل الباقات فيها نفس المميزات بالكامل، وتجربة ٧ أيام.";
 
 // The approved plan prices. They come from the product owner's plan settings,
 // not from a marketing estimate — never edit one without his approval.

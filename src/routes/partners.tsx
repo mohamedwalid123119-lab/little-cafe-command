@@ -7,7 +7,7 @@ import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
 const PATH = "/partners";
 const TITLE = "شراكة CAFE OS | نظام كافيهات مصر";
 const DESCRIPTION =
-  "برنامج شراكة CAFE OS: مندوب بالعمولة بيعرض النظام على الكافيهات، ومورّد أو شريك توزيع بيوصله لعملائه. العمولة بتتفق عليها قبل ما تبدأ، والتواصل واتساب أو إيميل.";
+  "شراكة CAFE OS، نظام كافيهات مصر: مندوب بالعمولة بيعرض النظام على الكافيهات، ومورّد أو شريك توزيع بيوصله لعملائه. العمولة بتتفق عليها قبل ما تبدأ، والتواصل واتساب أو إيميل.";
 
 /** The owner's own number, given for partner enquiries. */
 const WHATSAPP_NUMBER = "201060286674";

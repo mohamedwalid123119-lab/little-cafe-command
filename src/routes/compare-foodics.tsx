@@ -6,7 +6,7 @@ import { BRAND_LEGAL, BRAND_SEARCH } from "@/components/marketing/brand";
 const PATH = "/compare-foodics";
 const TITLE = "CAFE OS ولا Foodics؟ مقارنة للكافيه المصري | نظام كافيهات مصر";
 const DESCRIPTION =
-  "مقارنة CAFE OS و Foodics لكافيه في مصر: أسعار فودكس المنشورة على صفحتهم الرسمية، اللي ظاهر في صفحاتهم عن الشيشة، وإيه اللي CAFE OS بيعمله في الباقة الواحدة — بمصادر.";
+  "مقارنة CAFE OS، نظام كافيهات مصر، و Foodics لكافيه في مصر: أسعار فودكس المنشورة على صفحتهم الرسمية، اللي ظاهر في صفحاتهم عن الشيشة، وإيه اللي CAFE OS بيعمله في الباقة الواحدة — بمصادر.";
 
 const FOODICS_SOURCE = "https://www.foodics.com/foodics-pricing-egypt/";
 const FOODICS_OVERVIEW = "https://www.foodics.com/";
