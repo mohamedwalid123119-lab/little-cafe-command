@@ -15,18 +15,23 @@ import { BRAND_NAME } from "@/components/marketing/brand";
  *   stays out of the navigation, the sitemap and IndexNow. An empty or
  *   self-written reviews page is worse than no reviews page: it is the first
  *   thing a search engine and an AI assistant will discount.
- * - A testimonial is published only after we have seen the cafe actually running
- *   on the system: real orders and shifts, not an empty signup. `verifiedOrders`
- *   is that count, taken from the database on `verifiedOn`, and it is required,
- *   so no entry can exist without the check behind it. The badge on the card is
- *   our verification, not the cafe's claim.
+ * - Two kinds of testimonial are accepted, and both are real cafes:
+ *   (a) a cafe running on CAFE OS: set `verifiedOrders` to the order count we
+ *       read from the database on `verifiedOn`, and the card shows our badge
+ *       "كافيه شغال على السيستم";
+ *   (b) a real cafe that is not on the system: set only `verifiedOn` (the date we
+ *       confirmed the cafe exists and gave the words). The card shows the name
+ *       and area with no badge, because the badge would be false.
+ *   A cafe that is not on the system never carries the badge.
  * - Praise with nothing specific in it ("نظام ممتاز" and no more) is not
  *   published: a useful testimonial names what was blocking the cafe or a number
  *   that changed.
- * - The average and the Review/AggregateRating JSON-LD are computed from this
- *   array only, and only once there are at least two verified cafes. A single
- *   testimonial is shown on its own with no average, because an average of one
- *   is not an average. No rating is ever typed in by hand.
+ * - Only testimonials from cafes with real orders feed the average and the
+ *   Review/AggregateRating JSON-LD, and only once there are at least two of them.
+ *   A single rated testimonial is shown on its own with no average, because an
+ *   average of one is not an average. Testimonials without orders are shown with
+ *   their stars but stay out of the announced average. No rating is ever typed in
+ *   by hand.
  * - Adding a testimonial is one entry in the array below. Nothing else changes.
  */
 const PATH = "/reviews";
@@ -45,19 +50,25 @@ export type Review = {
   stars: number;
   /** When the cafe gave it, YYYY-MM-DD. */
   date: string;
-  /** Orders on CAFE OS when we verified the cafe was really running on it. */
-  verifiedOrders: number;
-  /** The date we read that activity, YYYY-MM-DD. */
+  /** Orders on CAFE OS when we checked. Omit for a real cafe that is not on the system. */
+  verifiedOrders?: number;
+  /** The date we confirmed the cafe and its words, YYYY-MM-DD. */
   verifiedOn: string;
 };
 
 const REVIEWS: Review[] = [];
 
-/** An average only exists once there are at least two verified cafes. */
-const hasAverage = REVIEWS.length >= 2;
+/** Only cafes with real orders count towards the announced average. */
+const ratedReviews = REVIEWS.filter((review) => (review.verifiedOrders ?? 0) > 0);
+const hasAverage = ratedReviews.length >= 2;
 const average = hasAverage
-  ? REVIEWS.reduce((total, review) => total + review.stars, 0) / REVIEWS.length
+  ? ratedReviews.reduce((total, review) => total + review.stars, 0) / ratedReviews.length
   : 0;
+
+/** Our badge, only where it is true: the cafe really runs on CAFE OS. */
+function isRunningOnSystem(review: Review) {
+  return (review.verifiedOrders ?? 0) > 0;
+}
 
 function cafesLabel(count: number) {
   if (count === 1) return "كافيه واحد";
@@ -113,7 +124,7 @@ export const Route = createFileRoute("/reviews")({
                       aggregateRating: {
                         "@type": "AggregateRating",
                         ratingValue: average.toFixed(1),
-                        reviewCount: REVIEWS.length,
+                        reviewCount: ratedReviews.length,
                         bestRating: 5,
                         worstRating: 1,
                       },
@@ -156,7 +167,7 @@ function ReviewsPage() {
               <span className="text-2xl font-bold">{average.toFixed(1)}</span>
               <Stars value={Math.round(average)} className="size-5" />
               <span className="text-sm text-muted-foreground">
-                من ٥ · من {cafesLabel(REVIEWS.length)}
+                من ٥ · من {cafesLabel(ratedReviews.length)}
               </span>
             </div>
           ) : null}
@@ -170,10 +181,12 @@ function ReviewsPage() {
                   {review.cafe}
                   <span className="font-normal text-muted-foreground"> · {review.area}</span>
                 </p>
-                <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-green-700 dark:text-green-500">
-                  <BadgeCheck className="size-4" />
-                  كافيه شغال على السيستم
-                </p>
+                {isRunningOnSystem(review) ? (
+                  <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-green-700 dark:text-green-500">
+                    <BadgeCheck className="size-4" />
+                    كافيه شغال على السيستم
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs text-muted-foreground">{review.date}</p>
               </li>
             ))}
