@@ -73,7 +73,7 @@ const FAQS = [
 export const Route = createFileRoute("/pricing")({
   // The page states the real rating when there is one, so it reads the same
   // published testimonials /reviews reads. Empty is a valid answer: no schema.
-  loader: () => loadCafeReviews(),
+  loader: async () => loadCafeReviews(),
   head: ({ loaderData }) => {
     const reviews = loaderData ?? [];
     return {

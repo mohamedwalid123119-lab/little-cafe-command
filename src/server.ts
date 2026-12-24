@@ -859,9 +859,10 @@ async function handleReviewSubmit(request: Request, env: ReportEnv): Promise<Res
   if (!body) return jsonResponse({ ok: false, reason: "invalid_body" }, 400);
 
   // Honeypot: a person never fills a field they cannot see, a script usually does.
-  if (typeof body.website === "string" && body.website.trim() !== "") {
-    return jsonResponse({ ok: false, reason: "rejected" }, 400);
-  }
+  // A filled honeypot is stored as 'hidden' rather than thrown away: losing a real
+  // testimonial because a browser autofilled an invisible field is worse than one
+  // spam row nobody reads. The sender is told it worked either way.
+  const honeypotFilled = typeof body.company_url_confirm === "string" && body.company_url_confirm.trim() !== "";
 
   const field = (value: unknown, max: number) =>
     typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -881,6 +882,7 @@ async function handleReviewSubmit(request: Request, env: ReportEnv): Promise<Res
         p_q3: field(body.q3, 40),
         p_extra: field(body.extra, 400) || null,
         p_ip_hash: ipHash,
+        p_hidden: honeypotFilled,
       },
     );
     if (!result?.ok) {

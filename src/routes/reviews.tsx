@@ -33,7 +33,7 @@ const DESCRIPTION =
   "شهادات كافيهات مصرية بتستخدم CAFE OS، بكلامها هي، باسم الكافيه والمنطقة، وبتقييمها هي.";
 
 export const Route = createFileRoute("/reviews")({
-  loader: () => loadCafeReviews(),
+  loader: async () => loadCafeReviews(),
   head: ({ loaderData }) => {
     const reviews = loaderData ?? [];
     return {

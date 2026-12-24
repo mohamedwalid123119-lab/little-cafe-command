@@ -1,4 +1,5 @@
-import { SITE_ORIGIN } from "@/components/marketing/page-shell";
+import { createServerFn } from "@tanstack/react-start";
+
 import { BRAND_NAME } from "@/components/marketing/brand";
 
 /**
@@ -26,19 +27,45 @@ export type CafeReview = {
   created_at: string;
 };
 
-export async function loadCafeReviews(): Promise<CafeReview[]> {
-  try {
-    const response = await fetch(`${SITE_ORIGIN}/api/reviews`);
-    if (!response.ok) return [];
-    const payload = (await response.json()) as { reviews?: unknown };
-    if (!Array.isArray(payload.reviews)) return [];
-    return (payload.reviews as CafeReview[]).filter(
-      (row) => row && typeof row.cafe_name === "string" && Number(row.rating) >= 1,
-    );
-  } catch {
-    return [];
-  }
-}
+/**
+ * Reads the published testimonials on the server.
+ *
+ * Why a server function and not fetch("/api/reviews"): the first version fetched
+ * the Worker's own /api route from inside the SSR loader. A Worker cannot fetch
+ * its own hostname, so the call failed, the loader swallowed it, and the page
+ * rendered as empty while the row was in the database. This goes straight to the
+ * same SECURITY DEFINER function the API uses, on the server, and TanStack turns
+ * it into an RPC for client-side navigation.
+ */
+export const loadCafeReviews = createServerFn({ method: "GET" }).handler(
+  async (): Promise<CafeReview[]> => {
+    const url = process.env["SUPABASE_URL"]?.replace(/\/+$/, "");
+    const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    if (!url || !key) {
+      console.error("reviews: SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY is not set");
+      return [];
+    }
+    try {
+      const response = await fetch(`${url}/rest/v1/rpc/list_cafe_reviews`, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: key },
+        body: JSON.stringify({ p_limit: 100 }),
+      });
+      if (!response.ok) {
+        console.error("reviews: list_cafe_reviews failed", response.status);
+        return [];
+      }
+      const rows = (await response.json()) as unknown;
+      if (!Array.isArray(rows)) return [];
+      return (rows as CafeReview[]).filter(
+        (row) => row && typeof row.cafe_name === "string" && Number(row.rating) >= 1,
+      );
+    } catch (error) {
+      console.error("reviews: list_cafe_reviews threw", error);
+      return [];
+    }
+  },
+);
 
 export function averageOf(reviews: CafeReview[]): number {
   if (reviews.length === 0) return 0;

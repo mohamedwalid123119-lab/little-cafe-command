@@ -83,6 +83,32 @@ function Choice({
   );
 }
 
+/** The same answers, ready to send by hand when the button cannot reach the API. */
+function whatsappFallback(input: {
+  cafe: string;
+  area: string;
+  stars: number;
+  q1: string;
+  q2: string;
+  q3: string;
+  extra: string;
+}) {
+  const lines = [
+    "مرحبًا CAFE OS، دي شهادة كافيه:",
+    "",
+    `الكافيه: ${input.cafe || "-"}`,
+    `المنطقة: ${input.area || "-"}`,
+    "",
+    `التقييم: ${input.stars} من ٥`,
+    `قبل CAFE OS، أكتر حاجة كانت بتعطلني: ${input.q1 || "-"}`,
+    `أول حاجة حسّيت بفرق فيها: ${input.q2 || "-"}`,
+    `بنصح كافيه تاني بيه: ${input.q3 || "-"}`,
+  ];
+  if (input.extra) lines.push("", `كلام إضافي: ${input.extra}`);
+  lines.push("", "موافق إن الكلام ده ينشر على الموقع باسم الكافيه والمنطقة.");
+  return `https://wa.me/201060286674?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
 function RatePage() {
   const [cafe, setCafe] = useState("");
   const [area, setArea] = useState("");
@@ -93,8 +119,10 @@ function RatePage() {
   const [recommend, setRecommend] = useState("");
   const [note, setNote] = useState("");
   const [stars, setStars] = useState(0);
-  // Honeypot: off-screen, never announced, never focusable. Only a script fills it.
-  const [website, setWebsite] = useState("");
+  // Honeypot: off-screen, never announced, never focusable, and named so a
+  // password manager has no reason to fill it. A filled value stores the entry as
+  // hidden instead of losing it.
+  const [companyUrlConfirm, setCompanyUrlConfirm] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "done">("idle");
   const [error, setError] = useState("");
 
@@ -124,7 +152,7 @@ function RatePage() {
           q2: firstWin === "حاجة تانية" ? firstWinOther.trim() : firstWin,
           q3: recommend,
           extra: note.trim(),
-          website,
+          company_url_confirm: companyUrlConfirm,
         }),
       });
       const result = (await response.json().catch(() => null)) as {
@@ -146,6 +174,16 @@ function RatePage() {
       setError("الشبكة قطعت. جرب تاني.");
     }
   }
+
+  const fallbackInput = {
+    cafe: cafe.trim(),
+    area: area.trim(),
+    stars,
+    q1: blocker === "حاجة تانية" ? blockerOther.trim() : blocker,
+    q2: firstWin === "حاجة تانية" ? firstWinOther.trim() : firstWin,
+    q3: recommend,
+    extra: note.trim(),
+  };
 
   if (state === "done") {
     return (
@@ -281,15 +319,15 @@ function RatePage() {
           aria-hidden="true"
           className="pointer-events-none absolute -left-[9999px] top-auto h-0 w-0 overflow-hidden"
         >
-          <label>
-            Website
-            <input
-              tabIndex={-1}
-              autoComplete="off"
-              value={website}
-              onChange={(event) => setWebsite(event.target.value)}
-            />
-          </label>
+          <label htmlFor="company_url_confirm">Company URL confirmation</label>
+          <input
+            id="company_url_confirm"
+            name="company_url_confirm"
+            tabIndex={-1}
+            autoComplete="off"
+            value={companyUrlConfirm}
+            onChange={(event) => setCompanyUrlConfirm(event.target.value)}
+          />
         </div>
 
         <p className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm leading-7">
@@ -308,9 +346,29 @@ function RatePage() {
 
         {error ? (
           <p className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm leading-7">
-            {error}
+            {error}{" "}
+            <a
+              href={whatsappFallback(fallbackInput)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold underline underline-offset-4"
+            >
+              أو ابعتها على واتساب
+            </a>
           </p>
         ) : null}
+
+        <p className="text-center text-xs text-muted-foreground">
+          لو الزرار مش شغال،{" "}
+          <a
+            href={whatsappFallback(fallbackInput)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold underline underline-offset-4"
+          >
+            ابعتها على واتساب
+          </a>
+        </p>
 
         <p className="text-xs leading-6 text-muted-foreground">
           بنسجل الاسم والمنطقة والتقييم وإجاباتك بس. مفيش بريد ولا رقم، ومفيش تتبع.
