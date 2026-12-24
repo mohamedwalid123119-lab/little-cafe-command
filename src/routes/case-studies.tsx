@@ -9,7 +9,7 @@ import {
   faqStructuredData,
 } from "@/components/marketing/page-shell";
 import { ReviewsTeaser } from "@/components/marketing/reviews-teaser";
-import { loadCafeReviews } from "@/lib/cafe-reviews";
+import { loadCafeReviews, toArabicDigits } from "@/lib/cafe-reviews";
 
 /**
  * Case studies, built only from what the cafes wrote on /rate.
@@ -84,7 +84,7 @@ function CaseStudiesPage() {
                 {review.cafe_name} · {review.area}
               </h2>
               <p className="mt-1 text-xs font-bold text-primary">
-                {review.rating} من ٥ — كافيه بيستخدم CAFE OS
+                {toArabicDigits(Number(review.rating))} من ٥ — كافيه بيستخدم CAFE OS
               </p>
               <dl className="mt-4 space-y-3 text-sm leading-8">
                 <div>
