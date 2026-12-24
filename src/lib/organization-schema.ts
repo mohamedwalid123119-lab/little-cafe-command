@@ -19,6 +19,8 @@ export const ORG_SAME_AS = [
   "https://www.facebook.com/cafe.os.eg",
   "https://www.instagram.com/cafe.os.eg",
   "https://www.tiktok.com/@cafe.os",
+  "https://dev.to/cafeos",
+  "https://alternativeto.net/software/cafe-os/",
 ];
 
 export const ORGANIZATION_SCHEMA = {
