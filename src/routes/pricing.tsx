@@ -119,7 +119,7 @@ function PricingPage() {
         <h2 className="mb-3 text-xl font-bold">تجربة ٧ أيام</h2>
         <p className="text-sm leading-8 text-muted-foreground">
           بتبدأ بـ٧ أيام تجربة على كافيهك من غير دفع. لو النظام عجبك بتختار مدة
-          الاشتراك وتكمل.
+          الاشتراك وتكمل. الاشتراك للكافيه مش لكل مستخدم، وكل المميزات مفتوحة في التجربة.
         </p>
       </section>
 

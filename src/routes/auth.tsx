@@ -800,11 +800,26 @@ function AuthPage() {
             </div>
 
             <p className="mt-5 text-xs leading-7 text-gray-400">
-              تجربة مجانية: أنشئ حساب كافيهك وابدأ من غير أي التزام.
+              تجربة ٧ أيام من غير دفع: أنشئ حساب كافيهك وجهّزه، وبعد التجربة تقرر.
             </p>
           </div>
 
           <div className="registration-card-glow order-1 rounded-2xl border border-[#6d5525] bg-[#171715] p-2.5 shadow-2xl sm:p-7 lg:order-2">
+            <div className="mb-3 rounded-xl border border-[#d6b45c]/25 bg-[#d6b45c]/5 px-3 py-2.5 text-center">
+              <p className="text-xs font-bold text-[#d6b45c]">CAFE OS من Eagle Group، نظام كافيهات مصري</p>
+              <p className="mt-1 text-[11px] leading-6 text-gray-300">
+                كاشير وطاولات، شيشة، باريستا، مخزون وخامات، ريسبي وتكلفة الكوب، ومنيو QR في نظام واحد.
+              </p>
+              <p className="mt-1 text-[11px] text-gray-400">
+                <Link to="/how-it-works" className="text-[#d6b45c] hover:underline">
+                  إزاي بيشتغل
+                </Link>
+                <span className="mx-1">·</span>
+                <Link to="/pricing" className="text-[#d6b45c] hover:underline">
+                  الأسعار
+                </Link>
+              </p>
+            </div>
             <div className="mb-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-[#d6b45c]/30 bg-[#d6b45c]/5 px-3 py-2 text-center">
               <span className="text-xs text-gray-300">موظف في كافيه؟</span>
               <button

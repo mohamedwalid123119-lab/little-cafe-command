@@ -301,6 +301,36 @@ function HowItWorksPage() {
       </section>
 
       <section>
+        <h2 className="mb-3 text-xl font-bold">الشيشة والريسبي في كافيه مصري</h2>
+        <ul className="space-y-3 text-sm leading-8 text-muted-foreground">
+          <li>
+            <strong className="text-foreground">قسم الشيشة:</strong> قسم في المنيو زي أي قسم، ومحطته
+            صنايعي الشيشة. أصناف الشيشة بتظهر على شاشته وطابعته، وبتتسجل في نفس فاتورة الجست مع
+            باقي الأصناف.
+          </li>
+          <li>
+            <strong className="text-foreground">ريسبي رأس الشيشة:</strong> لو سجلت المعسل خامة
+            بالجرام وربطته بوصفة الرأس، كل رأس بيخصم المعسل من المخزون، وتكلفة الرأس بتتجمع من
+            طبقات الشراء بطريقة FIFO زي أي منتج تاني.
+          </li>
+          <li>
+            <strong className="text-foreground">الفحم والتغليف والهالك:</strong> أي حاجة بتتصرف مع
+            الرأس بتتسجل كخامة في نفس الوصفة (الفحم بالعدد مثلًا)، والتغليف ونسبة الهالك جزء من
+            حساب التكلفة.
+          </li>
+          <li>
+            <strong className="text-foreground">الوقف:</strong> صنف الشيشة اللي معسله خلص النظام
+            بيمنع بيعه، والصنايعي بيوقف الصنف بزرار «86» من محطته فيختفي من البيع والمنيو.
+          </li>
+          <li>
+            <strong className="text-foreground">الريسبي مش للشيشة بس:</strong> نفس الوصفة بتتحسب
+            للكوب: بن بالجرام، لبن بالمللي، كوب وتغطية بالعدد، والتكلفة بتتقسم على عدد الحصص اللي
+            الوصفة بتطلعها.
+          </li>
+        </ul>
+      </section>
+
+      <section>
         <h2 className="mb-3 text-xl font-bold">المخزون والمشتريات</h2>
         <ul className="space-y-3 text-sm leading-8 text-muted-foreground">
           <li>
