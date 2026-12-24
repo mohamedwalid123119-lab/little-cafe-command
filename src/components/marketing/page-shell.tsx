@@ -49,7 +49,10 @@ export function PageShell({
     <main dir="rtl" className="min-h-screen bg-background text-foreground">
       <header className="border-b bg-card/60">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 md:px-8">
-          <Link to="/auth" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-bold text-primary">
+          <Link
+            to="/auth"
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap font-bold text-primary"
+          >
             <Coffee className="size-5 shrink-0" />
             CAFE OS
             <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
@@ -57,8 +60,12 @@ export function PageShell({
             </span>
           </Link>
           <nav className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <Link to="/features" className="hover:text-primary">المميزات</Link>
-            <Link to="/blog/best-cafe-management-software-egypt" className="hover:text-primary">دليل الاختيار</Link>
+            <Link to="/features" className="hover:text-primary">
+              المميزات
+            </Link>
+            <Link to="/blog/best-cafe-management-software-egypt" className="hover:text-primary">
+              دليل الاختيار
+            </Link>
             <Link
               to="/auth"
               className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90"
@@ -80,6 +87,11 @@ export function PageShell({
 
       <footer className="border-t bg-card">
         <div className="mx-auto max-w-5xl px-4 py-8 md:px-8">
+          <p className="mb-2 text-sm font-semibold">
+            <a href="/reviews" className="text-primary underline underline-offset-4">
+              آراء الكافيهات اللي بتستخدم CAFE OS
+            </a>
+          </p>
           <p className="mb-4 text-sm font-semibold">صفحات CAFE OS</p>
           <ul className="mb-6 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
             {MARKETING_PAGES.map((page) => (
@@ -92,7 +104,11 @@ export function PageShell({
           </ul>
           <p className="border-t pt-5 text-center text-xs leading-7 text-muted-foreground">
             {BRAND_LEGAL} · {BRAND_SEARCH_PHRASE} ·{" "}
-            <a href="mailto:eaglegroup20001@gmail.com" dir="ltr" className="font-semibold font-medium underline underline-offset-4 hover:text-primary">
+            <a
+              href="mailto:eaglegroup20001@gmail.com"
+              dir="ltr"
+              className="font-semibold font-medium underline underline-offset-4 hover:text-primary"
+            >
               eaglegroup20001@gmail.com
             </a>
           </p>
@@ -110,7 +126,10 @@ export function RelatedLinks({ items }: { items: { to: string; label: string }[]
       <ul className="grid gap-2 text-sm">
         {items.map((item) => (
           <li key={item.to}>
-            <a href={item.to} className="font-medium underline underline-offset-4 hover:text-primary">
+            <a
+              href={item.to}
+              className="font-medium underline underline-offset-4 hover:text-primary"
+            >
               {item.label}
             </a>
           </li>

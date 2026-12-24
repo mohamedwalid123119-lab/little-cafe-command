@@ -1,30 +1,24 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, MessageCircle, Star } from "lucide-react";
+import { Check, Send, Star } from "lucide-react";
 
 import { PageShell, SITE_ORIGIN } from "@/components/marketing/page-shell";
 
 /**
- * The page a cafe owner opens from WhatsApp to describe their own experience.
+ * The page a cafe owner opens from WhatsApp to rate CAFE OS and describe its own
+ * experience.
  *
- * Why it exists: the only credible proof CAFE OS can publish is a cafe saying,
- * in its own words, what changed. This page collects that in three fixed
- * questions and hands the finished text to WhatsApp, so the cafe sends it from
- * its own phone.
+ * Why it exists: the only credible proof CAFE OS can publish is a cafe saying, in
+ * its own words, what changed. The answers go to POST /api/reviews, which stores
+ * them in public.cafe_reviews and returns the id; /reviews reads them back.
  *
- * There is no backend, no storage and no account: the answers live in the page
- * state and leave only through the WhatsApp link the visitor taps. Keep it that
- * way. The page is noindex: it is a form to hand to one cafe, not a page for a
- * search engine.
- *
- * The rating is the cafe's own: five stars it picks itself, carried into the
- * WhatsApp message as plain text so it survives as words, not as an icon.
+ * The rating is the cafe's own: five stars it picks itself, required before the
+ * form can be sent. Nothing here writes a testimonial on the cafe's behalf.
  */
 const PATH = "/rate";
 const TITLE = "قيّم تجربتك مع CAFE OS";
 const DESCRIPTION =
   "ثلاثة أسئلة قصيرة لكافيه بيستخدم CAFE OS: إيه اللي كان بيعطلك، وإيه أول حاجة اتغيرت، وهل تنصح بيه.";
-const WHATSAPP_NUMBER = "201060286674";
 
 const BLOCKERS = ["تكلفة الكوب", "المخزون والهالك", "الزحمة والطلبات", "حاجة تانية"];
 const FIRST_WINS = [
@@ -97,9 +91,12 @@ function RatePage() {
   const [firstWin, setFirstWin] = useState("");
   const [firstWinOther, setFirstWinOther] = useState("");
   const [recommend, setRecommend] = useState("");
-  const [stars, setStars] = useState(0);
   const [note, setNote] = useState("");
-  const [sent, setSent] = useState(false);
+  const [stars, setStars] = useState(0);
+  // Honeypot: off-screen, never announced, never focusable. Only a script fills it.
+  const [website, setWebsite] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "done">("idle");
+  const [error, setError] = useState("");
 
   const ready =
     stars > 0 &&
@@ -111,28 +108,63 @@ function RatePage() {
     (blocker !== "حاجة تانية" || blockerOther.trim().length > 1) &&
     (firstWin !== "حاجة تانية" || firstWinOther.trim().length > 1);
 
-  function send() {
-    if (!ready) return;
-    const lines = [
-      "مرحبًا CAFE OS، دي شهادة كافيه:",
-      "",
-      `الكافيه: ${cafe.trim()}`,
-      `المنطقة: ${area.trim()}`,
-      "",
-      `التقييم: ${stars} من ٥`,
-      `قبل CAFE OS، أكتر حاجة كانت بتعطلني: ${
-        blocker === "حاجة تانية" ? blockerOther.trim() : blocker
-      }`,
-      `أول حاجة حسّيت بفرق فيها: ${
-        firstWin === "حاجة تانية" ? firstWinOther.trim() : firstWin
-      }`,
-      `بنصح كافيه تاني بيه: ${recommend}`,
-    ];
-    if (note.trim()) lines.push("", `كلام إضافي: ${note.trim()}`);
-    lines.push("", "موافق إن الكلام ده ينشر على الموقع باسم الكافيه والمنطقة.");
-    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join("\n"))}`;
-    window.open(url, "_blank", "noopener,noreferrer");
-    setSent(true);
+  async function send() {
+    if (!ready || state === "sending") return;
+    setState("sending");
+    setError("");
+    try {
+      const response = await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          cafeName: cafe.trim(),
+          area: area.trim(),
+          rating: stars,
+          q1: blocker === "حاجة تانية" ? blockerOther.trim() : blocker,
+          q2: firstWin === "حاجة تانية" ? firstWinOther.trim() : firstWin,
+          q3: recommend,
+          extra: note.trim(),
+          website,
+        }),
+      });
+      const result = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        reason?: string;
+      } | null;
+      if (response.ok && result?.ok) {
+        setState("done");
+        return;
+      }
+      setState("idle");
+      setError(
+        result?.reason === "rate_limited"
+          ? "وصلت الحد الأقصى من الشبكة دي النهاردة. جرب تاني بكرة."
+          : "الإرسال ماحصلش. راجع البيانات وجرب تاني.",
+      );
+    } catch {
+      setState("idle");
+      setError("الشبكة قطعت. جرب تاني.");
+    }
+  }
+
+  if (state === "done") {
+    return (
+      <PageShell
+        eyebrow="شهادة كافيه"
+        title="وصلت، شكرًا"
+        intro="شهادتك اتسجلت، وهتظهر على صفحة الآراء باسم الكافيه والمنطقة."
+      >
+        <div className="rounded-2xl border bg-card p-6 text-sm leading-8">
+          <p className="flex items-center gap-2 font-bold text-primary">
+            <Check className="size-5" />
+            تم التسجيل
+          </p>
+          <p className="mt-2 text-muted-foreground">
+            لو حابب تعدّل حاجة، ابعت لمحمد على واتساب وهنظبطها. شكرًا إنك خدت الدقيقة دي.
+          </p>
+        </div>
+      </PageShell>
+    );
   }
 
   return (
@@ -148,6 +180,7 @@ function RatePage() {
             <input
               value={cafe}
               onChange={(event) => setCafe(event.target.value)}
+              maxLength={80}
               className="mt-1 min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base"
               placeholder="اسم الكافيه زي ما تحب يظهر"
               autoComplete="organization"
@@ -158,6 +191,7 @@ function RatePage() {
             <input
               value={area}
               onChange={(event) => setArea(event.target.value)}
+              maxLength={80}
               className="mt-1 min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base"
               placeholder="مثال: الجيزة، الدقي"
               autoComplete="address-level2"
@@ -202,6 +236,7 @@ function RatePage() {
           <input
             value={blockerOther}
             onChange={(event) => setBlockerOther(event.target.value)}
+            maxLength={120}
             className="min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base"
             placeholder="اكتبها في سطر"
           />
@@ -217,6 +252,7 @@ function RatePage() {
           <input
             value={firstWinOther}
             onChange={(event) => setFirstWinOther(event.target.value)}
+            maxLength={120}
             className="min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base"
             placeholder="اكتبها في سطر"
           />
@@ -235,10 +271,26 @@ function RatePage() {
             value={note}
             onChange={(event) => setNote(event.target.value)}
             rows={4}
+            maxLength={400}
             className="mt-1 w-full rounded-xl border bg-background px-3 py-2 text-base leading-7"
             placeholder="بالطريقة اللي تحبها، بكلامك"
           />
         </label>
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-[9999px] top-auto h-0 w-0 overflow-hidden"
+        >
+          <label>
+            Website
+            <input
+              tabIndex={-1}
+              autoComplete="off"
+              value={website}
+              onChange={(event) => setWebsite(event.target.value)}
+            />
+          </label>
+        </div>
 
         <p className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm leading-7">
           <strong>قبل ما تبعتها:</strong> كلامك هينشر على الموقع باسم الكافيه والمنطقة، زي ما هو.
@@ -246,24 +298,23 @@ function RatePage() {
 
         <button
           type="button"
-          onClick={send}
-          disabled={!ready}
+          onClick={() => void send()}
+          disabled={!ready || state === "sending"}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-base font-bold text-primary-foreground transition disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <MessageCircle className="size-5" />
-          ابعتها على واتساب
+          <Send className="size-5" />
+          {state === "sending" ? "بتبعت..." : "ابعتها"}
         </button>
 
-        <p className="text-xs leading-6 text-muted-foreground">
-          الزرار بيفتح واتساب على رسالة مجهزة فيها إجاباتك، وإنت اللي بتبعتها من موبايلك. الصفحة دي
-          مبتخزنش حاجة ومبتطلبش حساب ولا بريد ولا رقم.
-        </p>
-
-        {sent ? (
-          <p className="rounded-xl border border-green-600/40 bg-green-600/10 px-4 py-3 text-sm leading-7">
-            اتفتح واتساب في تاب جديد. ابعت الرسالة من هناك، ووصلت لنا. شكرًا إنك خدت الدقيقة دي.
+        {error ? (
+          <p className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm leading-7">
+            {error}
           </p>
         ) : null}
+
+        <p className="text-xs leading-6 text-muted-foreground">
+          بنسجل الاسم والمنطقة والتقييم وإجاباتك بس. مفيش بريد ولا رقم، ومفيش تتبع.
+        </p>
       </div>
     </PageShell>
   );

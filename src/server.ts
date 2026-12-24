@@ -14,7 +14,13 @@ import { buildSignupNotificationText, PLATFORM_OWNER_CHAT_ID } from "./lib/platf
 import { buildExpiryNoticeText, type ExpiryNotice } from "./lib/platform-expiry";
 import { needsPlatformCopy } from "./lib/platform-chat";
 import { deriveWebhookSecret } from "./lib/telegram-auth";
-import { sendToDevice, signingKeyFor, type PushDevice, type PushMessage, type Vapid } from "./lib/web-push";
+import {
+  sendToDevice,
+  signingKeyFor,
+  type PushDevice,
+  type PushMessage,
+  type Vapid,
+} from "./lib/web-push";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -57,7 +63,6 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-
 type ReportEnv = {
   TELEGRAM_BOT_TOKEN?: string;
   SUPABASE_URL?: string;
@@ -68,7 +73,11 @@ const TELEGRAM_API = "https://api.telegram.org";
 
 type SentMessage = { ok: boolean; messageId: number | null };
 
-async function sendTelegram(token: string, chatId: number | string, text: string): Promise<SentMessage> {
+async function sendTelegram(
+  token: string,
+  chatId: number | string,
+  text: string,
+): Promise<SentMessage> {
   const response = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -78,7 +87,9 @@ async function sendTelegram(token: string, chatId: number | string, text: string
     console.error("telegram send failed", response.status, await response.text());
     return { ok: false, messageId: null };
   }
-  const answer = (await response.json().catch(() => null)) as { result?: { message_id?: number } } | null;
+  const answer = (await response.json().catch(() => null)) as {
+    result?: { message_id?: number };
+  } | null;
   return { ok: true, messageId: answer?.result?.message_id ?? null };
 }
 
@@ -102,7 +113,10 @@ type PendingSignup = {
  * owner's own chat constant, never to a tenant's report chats, because it is a
  * platform notice rather than a cafe's report.
  */
-async function sendPendingSignupNotifications(env: ReportEnv, onlyTenant?: string): Promise<number> {
+async function sendPendingSignupNotifications(
+  env: ReportEnv,
+  onlyTenant?: string,
+): Promise<number> {
   const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
   if (!token) return 0;
 
@@ -163,7 +177,9 @@ async function sendExpiryNotices(env: ReportEnv): Promise<number> {
   const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
   if (!token) return 0;
 
-  const rows = await serviceRpc<PendingExpiry[]>(env, "telegram_pending_expiry_notices", { _token: token });
+  const rows = await serviceRpc<PendingExpiry[]>(env, "telegram_pending_expiry_notices", {
+    _token: token,
+  });
 
   let sent = 0;
   for (const row of Array.isArray(rows) ? rows : []) {
@@ -176,7 +192,11 @@ async function sendExpiryNotices(env: ReportEnv): Promise<number> {
       periodEnd: row.period_end,
       daysLeft: Number(row.days_left ?? 0),
     };
-    const result = await sendTelegram(token, PLATFORM_OWNER_CHAT_ID, fitTelegramMessage(buildExpiryNoticeText(notice)));
+    const result = await sendTelegram(
+      token,
+      PLATFORM_OWNER_CHAT_ID,
+      fitTelegramMessage(buildExpiryNoticeText(notice)),
+    );
     try {
       await serviceRpc(env, "telegram_mark_expiry_notice_sent", {
         _token: token,
@@ -195,7 +215,8 @@ async function sendExpiryNotices(env: ReportEnv): Promise<number> {
 
 /** Every chat this report goes to. A cafe can have more than one; the first is the owner's. */
 function chatsFor(row: DueReportRow): Array<number | string> {
-  const list = Array.isArray(row.chat_ids) && row.chat_ids.length > 0 ? row.chat_ids : [row.chat_id];
+  const list =
+    Array.isArray(row.chat_ids) && row.chat_ids.length > 0 ? row.chat_ids : [row.chat_id];
   const chats: Array<number | string> = [];
   for (const chat of list) {
     if (chat == null) continue;
@@ -299,7 +320,9 @@ async function sendPlatformOnlyShifts(env: ReportEnv): Promise<number> {
   const token = cleanSecret(env.TELEGRAM_BOT_TOKEN);
   if (!token) return 0;
 
-  const rows = await serviceRpc<DueReportRow[]>(env, "telegram_platform_due_shifts", { _token: token });
+  const rows = await serviceRpc<DueReportRow[]>(env, "telegram_platform_due_shifts", {
+    _token: token,
+  });
   let sent = 0;
 
   for (const row of Array.isArray(rows) ? rows : []) {
@@ -363,25 +386,41 @@ async function handleTelegramWebhook(request: Request, env: ReportEnv): Promise<
     request.headers.get("x-telegram-bot-api-secret-token");
   if (!expected || provided !== expected) return new Response("forbidden", { status: 403 });
 
-  const update = (await request.json().catch(() => null)) as
-    | { message?: { chat?: { id?: number }; text?: string } }
-    | null;
+  const update = (await request.json().catch(() => null)) as {
+    message?: { chat?: { id?: number }; text?: string };
+  } | null;
   const chatId = update?.message?.chat?.id;
   const text = String(update?.message?.text ?? "");
   if (!chatId || !token) return new Response("ok");
 
   const match = text.match(/^\/start(?:@\w+)?\s+([A-Za-z0-9]+)/);
   if (!match) {
-    await sendTelegram(token, chatId, "افتح CAFE OS، الإعدادات، تقرير المالك، واضغط ربط تليجرام، وبعدها ابعت الكود هنا.");
+    await sendTelegram(
+      token,
+      chatId,
+      "افتح CAFE OS، الإعدادات، تقرير المالك، واضغط ربط تليجرام، وبعدها ابعت الكود هنا.",
+    );
     return new Response("ok");
   }
 
   try {
-    await serviceRpc(env, "telegram_bind_chat", { _token: token, _code: match[1], _chat_id: chatId });
-    await sendTelegram(token, chatId, "تم ربط الشات بتقرير الكافيه اليومي. هيوصلك كل يوم في الميعاد اللي محدد في الإعدادات.");
+    await serviceRpc(env, "telegram_bind_chat", {
+      _token: token,
+      _code: match[1],
+      _chat_id: chatId,
+    });
+    await sendTelegram(
+      token,
+      chatId,
+      "تم ربط الشات بتقرير الكافيه اليومي. هيوصلك كل يوم في الميعاد اللي محدد في الإعدادات.",
+    );
   } catch (error) {
     console.error(error);
-    await sendTelegram(token, chatId, "الكود غير صحيح أو مستخدم قبل كده. خد كود جديد من الإعدادات.");
+    await sendTelegram(
+      token,
+      chatId,
+      "الكود غير صحيح أو مستخدم قبل كده. خد كود جديد من الإعدادات.",
+    );
   }
   return new Response("ok");
 }
@@ -417,9 +456,21 @@ type ShiftPayload = {
     deposits?: number;
     cash_refunded?: number;
     expenses?: number;
-    lines?: Array<{ kind?: string | null; amount?: number | null; label?: string | null; at?: string | null; who?: string | null }> | null;
+    lines?: Array<{
+      kind?: string | null;
+      amount?: number | null;
+      label?: string | null;
+      at?: string | null;
+      who?: string | null;
+    }> | null;
   } | null;
-  items?: Array<{ name: string; quantity: number; unit_price: number; total: number; category?: string | null }>;
+  items?: Array<{
+    name: string;
+    quantity: number;
+    unit_price: number;
+    total: number;
+    category?: string | null;
+  }>;
   staff?: Array<{ name: string; orders_count: number; items_count: number; sales: number }>;
   split_bills?: { count?: number; total?: number } | null;
   unpaid?: { count?: number; total?: number } | null;
@@ -471,9 +522,10 @@ function shiftReportParts(row: DueReportRow): string[] | null {
   const openedAt = session?.opened_at ?? shift.opened_at;
   const closedAt = session?.closed_at ?? shift.closed_at;
   if (!openedAt || !closedAt) return null;
-  const lateOrders = typeof shift.late_orders === "object" && shift.late_orders !== null
-    ? Number(shift.late_orders.count ?? 0)
-    : Number(shift.late_orders ?? 0);
+  const lateOrders =
+    typeof shift.late_orders === "object" && shift.late_orders !== null
+      ? Number(shift.late_orders.count ?? 0)
+      : Number(shift.late_orders ?? 0);
   const expected = session?.expected_balance ?? shift.expected_balance;
   const counted = session?.closing_balance ?? shift.closing_balance;
   // Counts arrive as {count,total}; the builder wants both numbers filled in.
@@ -630,7 +682,6 @@ async function sendDueOwnerReports(env: ReportEnv): Promise<number> {
   return delivered;
 }
 
-
 type PushEvent = {
   kind?: string;
   tenant?: string;
@@ -692,7 +743,9 @@ async function handleReportDispatch(request: Request, env: ReportEnv): Promise<R
  * for the platform owner's own chat.
  */
 async function handleSignupNotify(request: Request, env: ReportEnv): Promise<Response> {
-  const accessToken = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  const accessToken = (request.headers.get("authorization") ?? "")
+    .replace(/^Bearer\s+/i, "")
+    .trim();
   if (!accessToken) return jsonResponse({ error: "unauthorized" }, 401);
 
   try {
@@ -761,7 +814,9 @@ async function handleReportStatus(request: Request, env: ReportEnv): Promise<Res
   }
 
   try {
-    const answer = (await fetch(`${TELEGRAM_API}/bot${token}/getMe`).then((response) => response.json())) as {
+    const answer = (await fetch(`${TELEGRAM_API}/bot${token}/getMe`).then((response) =>
+      response.json(),
+    )) as {
       ok?: boolean;
       result?: { username?: string };
     };
@@ -780,6 +835,76 @@ async function handleReportStatus(request: Request, env: ReportEnv): Promise<Res
  * hands back. The worker holds no key of its own: the shared secret in the
  * request is what proves the call, and the database checks it.
  */
+/**
+ * Cafe testimonials from /rate.
+ *
+ * The table grants nothing to anon or authenticated, so this pair of handlers and
+ * the two SECURITY DEFINER functions they call are the whole surface. Validation
+ * and the three-per-day limit live in the database function, so a caller that
+ * skips this API and posts to the REST endpoint gets the same rules.
+ *
+ * The address is hashed with a fixed salt before it is stored: it exists only to
+ * count submissions per day, and it is never returned to a browser.
+ */
+async function hashSubmitterAddress(address: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${address}|cafeos-reviews-v1`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function handleReviewSubmit(request: Request, env: ReportEnv): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return jsonResponse({ ok: false, reason: "invalid_body" }, 400);
+
+  // Honeypot: a person never fills a field they cannot see, a script usually does.
+  if (typeof body.website === "string" && body.website.trim() !== "") {
+    return jsonResponse({ ok: false, reason: "rejected" }, 400);
+  }
+
+  const field = (value: unknown, max: number) =>
+    typeof value === "string" ? value.trim().slice(0, max) : "";
+  const address = (request.headers.get("cf-connecting-ip") ?? "").split(",")[0].trim();
+  const ipHash = address ? await hashSubmitterAddress(address) : null;
+
+  try {
+    const result = await serviceRpc<{ ok?: boolean; reason?: string; id?: string }>(
+      env,
+      "submit_cafe_review",
+      {
+        p_cafe_name: field(body.cafeName, 80),
+        p_area: field(body.area, 80),
+        p_rating: Number(body.rating),
+        p_q1: field(body.q1, 120),
+        p_q2: field(body.q2, 120),
+        p_q3: field(body.q3, 40),
+        p_extra: field(body.extra, 400) || null,
+        p_ip_hash: ipHash,
+      },
+    );
+    if (!result?.ok) {
+      const limited = result?.reason === "rate_limited";
+      return jsonResponse({ ok: false, reason: result?.reason ?? "rejected" }, limited ? 429 : 400);
+    }
+    return jsonResponse({ ok: true, id: result.id });
+  } catch (error) {
+    console.error("review submit failed", error);
+    return jsonResponse({ ok: false, reason: "server_error" }, 502);
+  }
+}
+
+async function handleReviewsList(_request: Request, env: ReportEnv): Promise<Response> {
+  try {
+    const rows = await serviceRpc<unknown>(env, "list_cafe_reviews", { p_limit: 100 });
+    return jsonResponse({ reviews: Array.isArray(rows) ? rows : [] });
+  } catch (error) {
+    console.error("reviews list failed", error);
+    // An empty list keeps the page renderable; the failure is in the logs.
+    return jsonResponse({ reviews: [] });
+  }
+}
+
 async function handlePushSend(request: Request, env: ReportEnv): Promise<Response> {
   const secret = request.headers.get("x-push-secret") ?? "";
   const event = (await request.json().catch(() => null)) as PushEvent | null;
@@ -884,6 +1009,11 @@ export default {
     if (path === "/api/signup/notify") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
       return handleSignupNotify(request, env as ReportEnv);
+    }
+    if (path === "/api/reviews") {
+      if (request.method === "POST") return handleReviewSubmit(request, env as ReportEnv);
+      if (request.method === "GET") return handleReviewsList(request, env as ReportEnv);
+      return new Response("method not allowed", { status: 405 });
     }
     if (path === "/api/push/send") {
       // A GET is how a station asks whether this sender exists at all.

@@ -1,4 +1,3 @@
-
 import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -60,15 +59,15 @@ function staffLoginEmail(value: string) {
 }
 
 // Production callback target: never send deployed authentication flows to localhost.
-const APP_ORIGIN = IS_CONTROL_APP ? "https://cafe-os-control.cafeos.workers.dev" : "https://little-cafe-command.cafeos.workers.dev";
-
+const APP_ORIGIN = IS_CONTROL_APP
+  ? "https://cafe-os-control.cafeos.workers.dev"
+  : "https://little-cafe-command.cafeos.workers.dev";
 
 // This public page is the only thing a search engine or an AI crawler sees before
 // signing in, so its title, description and structured data carry the words cafe
 // owners actually search for. Keep the copy true to the product: a cafe management
 // system, not only a cashier.
-const SEO_TITLE =
-  "CAFE OS | نظام كافيهات مصر — مبيعات ومخزون وتكاليف ومنيو QR";
+const SEO_TITLE = "CAFE OS | نظام كافيهات مصر — مبيعات ومخزون وتكاليف ومنيو QR";
 const SEO_OG_TITLE = "CAFE OS | نظام كافيهات مصر";
 const SEO_DESCRIPTION =
   "CAFE OS نظام كافيهات مصر — مش كاشير بس: كاشير كافيه للمبيعات والطاولات، إدارة مخزون وتكاليف الكافيه والريسبي، منيو QR وورديات وتقارير، وتجربة مجانية.";
@@ -100,8 +99,7 @@ const SEO_STRUCTURED_DATA = {
       url: APP_ORIGIN,
       logo: `${APP_ORIGIN}/icons/cafe-os.svg`,
       parentOrganization: { "@type": "Organization", name: "Eagle Group" },
-      description:
-        "CAFE OS نظام كافيهات مصر، من تطوير شركة Eagle Group.",
+      description: "CAFE OS نظام كافيهات مصر، من تطوير شركة Eagle Group.",
       areaServed: { "@type": "Country", name: "Egypt" },
       sameAs: SEO_SAME_AS,
       contactPoint: [
@@ -186,9 +184,7 @@ const SEO_STRUCTURED_DATA = {
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>) => ({
     redirect:
-      typeof s.redirect === "string" &&
-      s.redirect.startsWith("/") &&
-      !s.redirect.startsWith("//")
+      typeof s.redirect === "string" && s.redirect.startsWith("/") && !s.redirect.startsWith("//")
         ? s.redirect
         : undefined,
   }),
@@ -238,32 +234,27 @@ const features = [
   {
     icon: ChefHat,
     title: "حساب تكلفة المنتج وتكلفة الكوب",
-    description:
-      "حدد ريسبي كل منتج، والنظام يحسب تكلفة الكوب وهامش ربحه من أسعار الخامات الفعلية.",
+    description: "حدد ريسبي كل منتج، والنظام يحسب تكلفة الكوب وهامش ربحه من أسعار الخامات الفعلية.",
   },
   {
     icon: Users,
     title: "إدارة الموظفين والشفتات",
-    description:
-      "أنشئ حساب لكل موظف وحدد صلاحياته، وتابع الشفتات والدرج ومين فتح كل فاتورة.",
+    description: "أنشئ حساب لكل موظف وحدد صلاحياته، وتابع الشفتات والدرج ومين فتح كل فاتورة.",
   },
   {
     icon: Wallet,
     title: "إدارة موردين ومشتريات",
-    description:
-      "سجل الموردين وفواتير الشراء، وفاتورة الشراء بتتحول لمصروف وخامات في المخزن.",
+    description: "سجل الموردين وفواتير الشراء، وفاتورة الشراء بتتحول لمصروف وخامات في المخزن.",
   },
   {
     icon: BarChart3,
     title: "تقارير أرباح الكافيه",
-    description:
-      "راجع المبيعات والتكاليف والمصروفات ونتيجة كل شفت من تقرير واحد.",
+    description: "راجع المبيعات والتكاليف والمصروفات ونتيجة كل شفت من تقرير واحد.",
   },
   {
     icon: QrCode,
     title: "منيو رقمي وQR",
-    description:
-      "منيو مطبوع ورقمي، والضيف يمسح الكود ويطلب من ترابيزته بدون تطبيق.",
+    description: "منيو مطبوع ورقمي، والضيف يمسح الكود ويطلب من ترابيزته بدون تطبيق.",
   },
   {
     icon: LayoutDashboard,
@@ -359,7 +350,10 @@ function PwaInstallButton({ label = "ثبّت تطبيق CAFE OS" }: { label?: s
           onClick={installApp}
           className="install-cta-glow relative h-12 gap-2 overflow-hidden rounded-full border border-[#ffe3a0] bg-gradient-to-b from-[#f0cf82] to-[#bd9145] px-6 text-sm font-extrabold text-[#17120a] shadow-[0_5px_22px_rgba(198,161,91,0.24)] transition-transform duration-300 hover:scale-[1.025] hover:from-[#f7dda0] hover:to-[#cba052] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d78e] focus-visible:ring-offset-2"
         >
-          <span aria-hidden="true" className="pointer-events-none absolute inset-0 install-cta-shimmer" />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 install-cta-shimmer"
+          />
           <Smartphone className="relative z-10 size-5" />
           <span className="relative z-10">{label}</span>
           <ArrowLeft className="relative z-10 size-4" />
@@ -499,9 +493,7 @@ function AuthPage() {
 
       if (error) throw error;
     } catch (error) {
-      toast.error(
-        friendlyError(error as Parameters<typeof friendlyError>[0]),
-      );
+      toast.error(friendlyError(error as Parameters<typeof friendlyError>[0]));
       setBusy(false);
     }
   }
@@ -544,9 +536,7 @@ function AuthPage() {
         if (error) throw error;
 
         if (!data.session) {
-          toast.error(
-            "تم إنشاء الحساب، لكن تأكيد البريد لا يزال مفعلاً في إعدادات المصادقة.",
-          );
+          toast.error("تم إنشاء الحساب، لكن تأكيد البريد لا يزال مفعلاً في إعدادات المصادقة.");
           return;
         }
 
@@ -569,9 +559,16 @@ function AuthPage() {
 
       if (IS_CONTROL_APP) {
         const { data: userData, error: userError } = await supabase.auth.getUser();
-        if (userError || !userData.user) throw userError ?? new Error("تعذر التحقق من هوية الحساب.");
-        const { data: roles, error: roleError } = await supabase.from("user_roles").select("role").eq("user_id", userData.user.id);
-        if (roleError || !roles?.some((item) => item.role === "platform_admin" || item.role === "platform_support")) {
+        if (userError || !userData.user)
+          throw userError ?? new Error("تعذر التحقق من هوية الحساب.");
+        const { data: roles, error: roleError } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", userData.user.id);
+        if (
+          roleError ||
+          !roles?.some((item) => item.role === "platform_admin" || item.role === "platform_support")
+        ) {
           await authService.signOut();
           throw new Error("هذا الحساب غير مصرح له بدخول مركز التحكم.");
         }
@@ -580,9 +577,7 @@ function AuthPage() {
       toast.success("تم تسجيل الدخول بنجاح");
       navigate({ to: search.redirect ?? (IS_CONTROL_APP ? "/admin" : "/app"), replace: true });
     } catch (error) {
-      toast.error(
-        friendlyError(error as Parameters<typeof friendlyError>[0]),
-      );
+      toast.error(friendlyError(error as Parameters<typeof friendlyError>[0]));
     } finally {
       setBusy(false);
     }
@@ -591,10 +586,7 @@ function AuthPage() {
   if (IS_CONTROL_APP) return <ControlLoginPage busy={busy} onSubmit={submitEmail} />;
 
   return (
-    <main
-      dir="rtl"
-      className="min-h-screen overflow-hidden bg-background text-foreground"
-    >
+    <main dir="rtl" className="min-h-screen overflow-hidden bg-background text-foreground">
       <PwaInstallButton />
       <a
         href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`}
@@ -611,10 +603,7 @@ function AuthPage() {
       {/* HEADER */}
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-4 md:px-8">
-          <Link
-            to="/auth"
-            className="flex items-center gap-2 text-xl font-bold text-primary"
-          >
+          <Link to="/auth" className="flex items-center gap-2 text-xl font-bold text-primary">
             <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10">
               <Coffee className="size-6" />
             </span>
@@ -627,11 +616,21 @@ function AuthPage() {
           </Link>
 
           <nav className="hidden items-center gap-7 text-sm font-medium text-muted-foreground lg:flex">
-            <a href="#features" className="hover:text-primary">المميزات</a>
-            <a href="#smart-menu" className="hover:text-primary">المنيو الذكي</a>
-            <a href="#how" className="hover:text-primary">كيف يعمل؟</a>
-            <a href="#benefits" className="hover:text-primary">الفوائد</a>
-            <a href="#faq" className="hover:text-primary">الأسئلة الشائعة</a>
+            <a href="#features" className="hover:text-primary">
+              المميزات
+            </a>
+            <a href="#smart-menu" className="hover:text-primary">
+              المنيو الذكي
+            </a>
+            <a href="#how" className="hover:text-primary">
+              كيف يعمل؟
+            </a>
+            <a href="#benefits" className="hover:text-primary">
+              الفوائد
+            </a>
+            <a href="#faq" className="hover:text-primary">
+              الأسئلة الشائعة
+            </a>
           </nav>
 
           <div className="hidden items-center gap-3 md:flex">
@@ -660,22 +659,28 @@ function AuthPage() {
             onClick={() => setMobileMenu(!mobileMenu)}
             className="rounded-lg border p-2 lg:hidden"
           >
-            {mobileMenu ? (
-              <X className="size-5" />
-            ) : (
-              <Menu className="size-5" />
-            )}
+            {mobileMenu ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
         </div>
 
         {mobileMenu && (
           <div className="border-t bg-background px-5 py-5 lg:hidden">
             <nav className="flex flex-col gap-5 text-sm">
-              <a href="#features" onClick={() => setMobileMenu(false)}>المميزات</a>
-              <a href="#smart-menu" onClick={() => setMobileMenu(false)}>المنيو الذكي</a>
-              <a href="#how" onClick={() => setMobileMenu(false)}>كيف يعمل؟</a>
-              <a href="#benefits" onClick={() => setMobileMenu(false)}>الفوائد</a>
-              <a href="#faq" onClick={() => setMobileMenu(false)}>الأسئلة الشائعة</a>
+              <a href="#features" onClick={() => setMobileMenu(false)}>
+                المميزات
+              </a>
+              <a href="#smart-menu" onClick={() => setMobileMenu(false)}>
+                المنيو الذكي
+              </a>
+              <a href="#how" onClick={() => setMobileMenu(false)}>
+                كيف يعمل؟
+              </a>
+              <a href="#benefits" onClick={() => setMobileMenu(false)}>
+                الفوائد
+              </a>
+              <a href="#faq" onClick={() => setMobileMenu(false)}>
+                الأسئلة الشائعة
+              </a>
               <button
                 type="button"
                 className="text-right font-bold text-primary"
@@ -695,9 +700,7 @@ function AuthPage() {
       {/* STICKY MINI REGISTRATION BAR */}
       <div
         className={`registration-bar-glow fixed inset-x-0 top-[72px] z-40 border-b bg-background/95 shadow-lg backdrop-blur-xl transition-all duration-300 ${
-          scrolled
-            ? "translate-y-0 opacity-100"
-            : "pointer-events-none -translate-y-full opacity-0"
+          scrolled ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-full opacity-0"
         }`}
       >
         <button
@@ -710,9 +713,7 @@ function AuthPage() {
               <Coffee className="size-5" />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-sm font-bold">
-                CAFE OS
-              </span>
+              <span className="block truncate text-sm font-bold">CAFE OS</span>
               <span className="block truncate text-xs text-muted-foreground">
                 سجّل وابدأ إدارة كافيهك
               </span>
@@ -780,9 +781,9 @@ function AuthPage() {
             </h1>
 
             <p className="mt-5 max-w-xl text-sm leading-8 text-gray-300 md:text-base">
-              CAFE OS نظام إدارة كافيهات في مصر، مش كاشير بس: من المبيعات والطلبات
-              إلى المخزون والخامات وتكلفة كل منتج وهامش ربحه، ومن الموظفين
-              والورديات إلى التقارير — وكمان منيو QR يخلي الضيف يطلب من ترابيزته.
+              CAFE OS نظام إدارة كافيهات في مصر، مش كاشير بس: من المبيعات والطلبات إلى المخزون
+              والخامات وتكلفة كل منتج وهامش ربحه، ومن الموظفين والورديات إلى التقارير — وكمان منيو
+              QR يخلي الضيف يطلب من ترابيزته.
             </p>
 
             <div className="mt-7 grid gap-3 sm:grid-cols-2">
@@ -806,9 +807,12 @@ function AuthPage() {
 
           <div className="registration-card-glow order-1 rounded-2xl border border-[#6d5525] bg-[#171715] p-2.5 shadow-2xl sm:p-7 lg:order-2">
             <div className="mb-3 rounded-xl border border-[#d6b45c]/25 bg-[#d6b45c]/5 px-3 py-2.5 text-center">
-              <p className="text-xs font-bold text-[#d6b45c]">CAFE OS من Eagle Group، نظام كافيهات مصري</p>
+              <p className="text-xs font-bold text-[#d6b45c]">
+                CAFE OS من Eagle Group، نظام كافيهات مصري
+              </p>
               <p className="mt-1 text-[11px] leading-6 text-gray-300">
-                كاشير وطاولات، شيشة، باريستا، مخزون وخامات، ريسبي وتكلفة الكوب، ومنيو QR في نظام واحد.
+                كاشير وطاولات، شيشة، باريستا، مخزون وخامات، ريسبي وتكلفة الكوب، ومنيو QR في نظام
+                واحد.
               </p>
               <p className="mt-1 text-[11px] text-gray-400">
                 <Link to="/how-it-works" className="text-[#d6b45c] hover:underline">
@@ -817,6 +821,10 @@ function AuthPage() {
                 <span className="mx-1">·</span>
                 <Link to="/pricing" className="text-[#d6b45c] hover:underline">
                   الأسعار
+                </Link>
+                <span className="mx-1">·</span>
+                <Link to="/reviews" className="text-[#d6b45c] hover:underline">
+                  آراء الكافيهات
                 </Link>
               </p>
             </div>
@@ -844,45 +852,62 @@ function AuthPage() {
                 {isRegister ? "إنشاء حساب كافيه جديد" : "أهلاً بك مجدداً"}
               </h2>
               <p className="mt-1 hidden text-sm text-gray-400 sm:mt-2 sm:block">
-                {isRegister
-                  ? "أنشئ حسابك وابدأ إدارة الكافيه"
-                  : "سجل دخولك للمتابعة"}
+                {isRegister ? "أنشئ حسابك وابدأ إدارة الكافيه" : "سجل دخولك للمتابعة"}
               </p>
             </div>
 
             <div className="space-y-3">
-              {!isEmployeeLogin && <Button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleOAuth()}
-                className="h-10 w-full bg-white font-bold text-black hover:bg-gray-200 sm:h-11"
-              >
-                {busy ? (
-                  <Loader2 className="ml-2 size-4 animate-spin" />
-                ) : (
-                  <span className="ml-2 text-lg font-black">G</span>
-                )}
-                المتابعة باستخدام Google
-              </Button>}
-
+              {!isEmployeeLogin && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOAuth()}
+                  className="h-10 w-full bg-white font-bold text-black hover:bg-gray-200 sm:h-11"
+                >
+                  {busy ? (
+                    <Loader2 className="ml-2 size-4 animate-spin" />
+                  ) : (
+                    <span className="ml-2 text-lg font-black">G</span>
+                  )}
+                  المتابعة باستخدام Google
+                </Button>
+              )}
             </div>
 
             <div className="my-2 flex items-center gap-3 sm:my-4">
               <div className="h-px flex-1 bg-gray-700" />
-              <span className="text-[10px] text-gray-500 sm:text-xs">{isRegister ? "أو بالبريد الإلكتروني" : isEmployeeLogin ? "بيانات دخول الموظف" : "بالبريد الإلكتروني أو رقم الموبايل"}</span>
+              <span className="text-[10px] text-gray-500 sm:text-xs">
+                {isRegister
+                  ? "أو بالبريد الإلكتروني"
+                  : isEmployeeLogin
+                    ? "بيانات دخول الموظف"
+                    : "بالبريد الإلكتروني أو رقم الموبايل"}
+              </span>
               <div className="h-px flex-1 bg-gray-700" />
             </div>
 
             <form onSubmit={submitEmail} className="space-y-2 sm:space-y-4">
               <div className="space-y-1 sm:space-y-2">
-                <Label className="sr-only text-gray-300 sm:not-sr-only">{isRegister ? "البريد الإلكتروني" : isEmployeeLogin ? "رقم الموبايل المسجل لدى الكافيه" : "البريد الإلكتروني أو رقم الموبايل"}</Label>
+                <Label className="sr-only text-gray-300 sm:not-sr-only">
+                  {isRegister
+                    ? "البريد الإلكتروني"
+                    : isEmployeeLogin
+                      ? "رقم الموبايل المسجل لدى الكافيه"
+                      : "البريد الإلكتروني أو رقم الموبايل"}
+                </Label>
                 <Input
                   name="email"
                   type={isRegister ? "email" : "text"}
                   dir="ltr"
                   required
                   autoComplete={isRegister ? "email" : "username"}
-                  placeholder={isRegister ? "example@gmail.com" : isEmployeeLogin ? "01012345678" : "example@gmail.com أو 01012345678"}
+                  placeholder={
+                    isRegister
+                      ? "example@gmail.com"
+                      : isEmployeeLogin
+                        ? "01012345678"
+                        : "example@gmail.com أو 01012345678"
+                  }
                   className="h-9 border-gray-700 bg-[#0d0e0c] text-white sm:h-10"
                 />
               </div>
@@ -949,8 +974,8 @@ function AuthPage() {
             </h2>
 
             <p className="mt-6 max-w-xl text-base leading-8 text-muted-foreground md:text-lg">
-              اجمع إدارة المبيعات والمخازن والموظفين والمشتريات والتقارير
-              في نظام واحد. تحكم أفضل، وتنظيم أوضح، ومتابعة أسهل.
+              اجمع إدارة المبيعات والمخازن والموظفين والمشتريات والتقارير في نظام واحد. تحكم أفضل،
+              وتنظيم أوضح، ومتابعة أسهل.
             </p>
 
             <Button size="lg" onClick={openRegistration} className="mt-8 h-14 gap-3 px-8 text-base">
@@ -1041,14 +1066,12 @@ function AuthPage() {
 
             <h2 className="mt-6 text-3xl font-bold leading-relaxed md:text-5xl">
               منيو رقمي وQR وطلبات من الترابيزة
-              <span className="block text-[#d9b86d]">
-                مطبوع ورقمي وتفاعلي
-              </span>
+              <span className="block text-[#d9b86d]">مطبوع ورقمي وتفاعلي</span>
             </h2>
 
             <p className="mt-5 text-sm leading-8 text-gray-400 md:text-base">
-              من تصميم المنيو بهوية كافيهك، إلى تجربة طلب ذكية من الترابيزة.
-              خلي عميلك يشوف اختياراته ويطلب بسهولة، وخلي كل طلب يوصل للمكان الصحيح.
+              من تصميم المنيو بهوية كافيهك، إلى تجربة طلب ذكية من الترابيزة. خلي عميلك يشوف
+              اختياراته ويطلب بسهولة، وخلي كل طلب يوصل للمكان الصحيح.
             </p>
           </div>
 
@@ -1066,8 +1089,8 @@ function AuthPage() {
               </div>
 
               <p className="leading-8 text-gray-400">
-                مش مجرد قائمة أسعار. صمم منيو يعكس شخصية المكان، وينظم
-                الأصناف والتصنيفات والإضافات بطريقة واضحة وجذابة.
+                مش مجرد قائمة أسعار. صمم منيو يعكس شخصية المكان، وينظم الأصناف والتصنيفات والإضافات
+                بطريقة واضحة وجذابة.
               </p>
 
               <div className="mt-7 space-y-4">
@@ -1079,7 +1102,10 @@ function AuthPage() {
                   "نسخة رقمية مناسبة لشاشات الموبايل.",
                   "تحديث المنتجات والأسعار بدل إعادة تصميم المنيو من البداية.",
                 ].map((item) => (
-                  <div key={item} className="flex items-start gap-3 text-sm leading-7 text-gray-300">
+                  <div
+                    key={item}
+                    className="flex items-start gap-3 text-sm leading-7 text-gray-300"
+                  >
                     <Check className="mt-1 size-4 shrink-0 text-[#d9b86d]" />
                     {item}
                   </div>
@@ -1107,13 +1133,9 @@ function AuthPage() {
                     <p className="mt-3 text-[10px] font-semibold tracking-[4px] text-[#9b7941]">
                       YOUR CAFE BRAND
                     </p>
-                    <h4 className="mt-2 text-2xl font-black tracking-wide">
-                      OUR MENU
-                    </h4>
+                    <h4 className="mt-2 text-2xl font-black tracking-wide">OUR MENU</h4>
                     <div className="mx-auto mt-3 h-px w-20 bg-[#9b7941]" />
-                    <p className="mt-3 text-xs text-[#81745e]">
-                      COFFEE • DRINKS • MORE
-                    </p>
+                    <p className="mt-3 text-xs text-[#81745e]">COFFEE • DRINKS • MORE</p>
                   </div>
 
                   <div className="mt-7 space-y-5">
@@ -1150,9 +1172,7 @@ function AuthPage() {
                   </div>
 
                   <div className="mt-7 border-t border-[#c9b99c] pt-4 text-center">
-                    <p className="text-[10px] tracking-[2px] text-[#81745e]">
-                      MADE FOR YOUR CAFE
-                    </p>
+                    <p className="text-[10px] tracking-[2px] text-[#81745e]">MADE FOR YOUR CAFE</p>
                   </div>
                 </div>
 
@@ -1188,12 +1208,8 @@ function AuthPage() {
                   </div>
 
                   <div className="mt-4 rounded-xl bg-[#ece8dd] p-3">
-                    <p className="text-xs font-bold text-[#81745e]">
-                      ترابيزة رقم 08
-                    </p>
-                    <p className="mt-1 text-sm font-bold">
-                      أهلاً بك! اختار طلبك براحتك
-                    </p>
+                    <p className="text-xs font-bold text-[#81745e]">ترابيزة رقم 08</p>
+                    <p className="mt-1 text-sm font-bold">أهلاً بك! اختار طلبك براحتك</p>
                   </div>
 
                   <div className="mt-5 flex gap-2 overflow-hidden">
@@ -1201,9 +1217,7 @@ function AuthPage() {
                       <span
                         key={item}
                         className={`shrink-0 rounded-full px-3 py-2 text-[10px] font-bold ${
-                          index === 0
-                            ? "bg-[#252b23] text-white"
-                            : "bg-[#eceee8] text-gray-600"
+                          index === 0 ? "bg-[#252b23] text-white" : "bg-[#eceee8] text-gray-600"
                         }`}
                       >
                         {item}
@@ -1217,7 +1231,10 @@ function AuthPage() {
                       { name: "Iced Mocha", detail: "قهوة باردة", price: "105", icon: "🧋" },
                       { name: "Cappuccino", detail: "قهوة ساخنة", price: "95", icon: "☕" },
                     ].map((item) => (
-                      <div key={item.name} className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3">
+                      <div
+                        key={item.name}
+                        className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3"
+                      >
                         <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-[#f1eee6] text-2xl">
                           {item.icon}
                         </div>
@@ -1254,16 +1271,13 @@ function AuthPage() {
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-[#d9b86d]">SCAN • ORDER • SERVE</p>
-                  <h3 className="mt-1 text-2xl font-bold">
-                    خلي الترابيزة تستقبل الطلب بنفسها
-                  </h3>
+                  <h3 className="mt-1 text-2xl font-bold">خلي الترابيزة تستقبل الطلب بنفسها</h3>
                 </div>
               </div>
 
               <p className="leading-8 text-gray-400">
-                كل ترابيزة لها QR Code خاص بها. العميل يمسح الكود بكاميرا
-                موبايله، يفتح المنيو مباشرة، يختار الأصناف والإضافات والكميات،
-                ثم يرسل الطلب دون تحميل أي تطبيق.
+                كل ترابيزة لها QR Code خاص بها. العميل يمسح الكود بكاميرا موبايله، يفتح المنيو
+                مباشرة، يختار الأصناف والإضافات والكميات، ثم يرسل الطلب دون تحميل أي تطبيق.
               </p>
 
               <div className="mt-7 grid gap-4 sm:grid-cols-2">
@@ -1289,7 +1303,10 @@ function AuthPage() {
                     body: "الطلب ينتقل للنظام لمتابعته وتجهيزه.",
                   },
                 ].map((item) => (
-                  <div key={item.title} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <div
+                    key={item.title}
+                    className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"
+                  >
                     <item.icon className="size-6 text-[#d9b86d]" />
                     <h4 className="mt-3 font-bold">{item.title}</h4>
                     <p className="mt-2 text-xs leading-6 text-gray-400">{item.body}</p>
@@ -1302,12 +1319,8 @@ function AuthPage() {
           {/* CUSTOMER JOURNEY */}
           <div className="mt-24 border-t border-white/10 pt-16">
             <div className="mx-auto mb-12 max-w-2xl text-center">
-              <span className="text-sm font-bold text-[#d9b86d]">
-                CUSTOMER JOURNEY
-              </span>
-              <h3 className="mt-4 text-3xl font-bold md:text-4xl">
-                أربع خطوات... والطلب وصل
-              </h3>
+              <span className="text-sm font-bold text-[#d9b86d]">CUSTOMER JOURNEY</span>
+              <h3 className="mt-4 text-3xl font-bold md:text-4xl">أربع خطوات... والطلب وصل</h3>
               <p className="mt-4 leading-8 text-gray-400">
                 تجربة سهلة للعميل، وتنظيم أوضح لفريق العمل.
               </p>
@@ -1345,15 +1358,11 @@ function AuthPage() {
                   className="relative rounded-2xl border border-white/10 bg-white/[0.03] p-6 transition-all hover:border-[#c6a15b]/40 hover:bg-white/[0.06]"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-3xl font-black text-[#c6a15b]/30">
-                      {step.number}
-                    </span>
+                    <span className="text-3xl font-black text-[#c6a15b]/30">{step.number}</span>
                     <step.icon className="size-7 text-[#d9b86d]" />
                   </div>
                   <h4 className="mt-6 text-lg font-bold">{step.title}</h4>
-                  <p className="mt-3 text-sm leading-7 text-gray-400">
-                    {step.body}
-                  </p>
+                  <p className="mt-3 text-sm leading-7 text-gray-400">{step.body}</p>
                 </div>
               ))}
             </div>
@@ -1366,8 +1375,8 @@ function AuthPage() {
                 من أول ما العميل يقعد... لحد ما طلبه يوصل
               </h3>
               <p className="mt-3 max-w-2xl text-sm leading-8 text-gray-400">
-                تجربة طلب ذاتي تقلل خطوات تسجيل الطلب، وتربط كل طلب بترابيزته،
-                وتساعد فريق الكافيه على متابعة الطلبات بصورة منظمة.
+                تجربة طلب ذاتي تقلل خطوات تسجيل الطلب، وتربط كل طلب بترابيزته، وتساعد فريق الكافيه
+                على متابعة الطلبات بصورة منظمة.
               </p>
             </div>
             <Button
@@ -1390,8 +1399,8 @@ function AuthPage() {
               <span className="block text-primary">دي إدارة متكاملة</span>
             </h2>
             <p className="mt-5 leading-8 text-muted-foreground">
-              لما تكون بيانات التشغيل منظمة ومترابطة، يصبح من الأسهل متابعة
-              التفاصيل اليومية وفهم ما يحدث داخل الكافيه.
+              لما تكون بيانات التشغيل منظمة ومترابطة، يصبح من الأسهل متابعة التفاصيل اليومية وفهم ما
+              يحدث داخل الكافيه.
             </p>
 
             <div className="mt-8 grid gap-4 sm:grid-cols-2">
@@ -1430,7 +1439,10 @@ function AuthPage() {
                 { icon: Wallet, title: "الحركة المالية", sub: "المصروفات" },
                 { icon: BarChart3, title: "متابعة الأداء", sub: "التقارير" },
               ].map((item, index) => (
-                <div key={item.title} className="flex items-center gap-4 rounded-xl border bg-background p-4">
+                <div
+                  key={item.title}
+                  className="flex items-center gap-4 rounded-xl border bg-background p-4"
+                >
                   <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <item.icon className="size-5" />
                   </div>
@@ -1455,12 +1467,8 @@ function AuthPage() {
         <div className="mx-auto max-w-7xl px-4 md:px-8">
           <div className="mx-auto mb-14 max-w-xl text-center">
             <span className="text-sm font-bold text-primary">ابدأ بسهولة</span>
-            <h2 className="mt-4 text-3xl font-bold md:text-4xl">
-              من التسجيل إلى التشغيل
-            </h2>
-            <p className="mt-4 leading-8 text-muted-foreground">
-              خطوات واضحة لتبدأ إدارة كافيهك.
-            </p>
+            <h2 className="mt-4 text-3xl font-bold md:text-4xl">من التسجيل إلى التشغيل</h2>
+            <p className="mt-4 leading-8 text-muted-foreground">خطوات واضحة لتبدأ إدارة كافيهك.</p>
           </div>
 
           <div className="grid gap-6 md:grid-cols-3">
@@ -1482,19 +1490,18 @@ function AuthPage() {
               },
             ].map((step) => (
               <div key={step.number} className="rounded-2xl border bg-card p-7">
-                <span className="text-4xl font-bold text-primary/25">
-                  {step.number}
-                </span>
+                <span className="text-4xl font-bold text-primary/25">{step.number}</span>
                 <h3 className="mt-5 text-xl font-bold">{step.title}</h3>
-                <p className="mt-3 text-sm leading-7 text-muted-foreground">
-                  {step.description}
-                </p>
+                <p className="mt-3 text-sm leading-7 text-muted-foreground">{step.description}</p>
               </div>
             ))}
           </div>
 
           <p className="mt-10 text-center text-sm">
-            <a href="/how-it-works" className="font-semibold text-primary underline underline-offset-4 hover:opacity-90">
+            <a
+              href="/how-it-works"
+              className="font-semibold text-primary underline underline-offset-4 hover:opacity-90"
+            >
               شوف مسار الطلب والأدوار وصلاحياتها بالتفصيل
             </a>
           </p>
@@ -1511,15 +1518,14 @@ function AuthPage() {
             نظام كافيهات في مصر — القاهرة والجيزة و6 أكتوبر
           </h2>
           <p className="mt-5 leading-8 text-muted-foreground">
-            CAFE OS معمول لكافيهات مصر: واجهة ومطبوعات بالعربي، وحساب بالجنيه،
-            ومنيو QR يفتحه الضيف من الموبايل على طول من غير تحميل تطبيق. بيشتغل
-            من لابتوب أو تابلت أو موبايل، وتقرير قفل الشفت بيتطبع وبيوصل على تيليجرام لما الكافيه يربط شات صاحبه
-            وانت مش في الكافيه.
+            CAFE OS معمول لكافيهات مصر: واجهة ومطبوعات بالعربي، وحساب بالجنيه، ومنيو QR يفتحه الضيف
+            من الموبايل على طول من غير تحميل تطبيق. بيشتغل من لابتوب أو تابلت أو موبايل، وتقرير قفل
+            الشفت بيتطبع وبيوصل على تيليجرام لما الكافيه يربط شات صاحبه وانت مش في الكافيه.
           </p>
           <p className="mt-4 leading-8 text-muted-foreground">
-            الشفتات في القاهرة والجيزة و6 أكتوبر طويلة والنت بيقطع، وعشان كده
-            الكاشير بيكمل يبيع بدون إنترنت ويزامن أول ما النت يرجع. والدعم على
-            واتساب بالعربي، والبداية بتجربة مجانية من غير التزام.
+            الشفتات في القاهرة والجيزة و6 أكتوبر طويلة والنت بيقطع، وعشان كده الكاشير بيكمل يبيع
+            بدون إنترنت ويزامن أول ما النت يرجع. والدعم على واتساب بالعربي، والبداية بتجربة مجانية
+            من غير التزام.
           </p>
           <ul className="mt-7 grid gap-3 sm:grid-cols-2">
             {[
@@ -1569,7 +1575,10 @@ function AuthPage() {
               { icon: Zap, title: "خطوات واضحة", body: "تنظيم أسهل" },
               { icon: LayoutDashboard, title: "لوحة موحدة", body: "أقسام مترابطة" },
             ].map((item) => (
-              <div key={item.title} className="rounded-2xl border border-white/20 bg-white/10 p-5 backdrop-blur">
+              <div
+                key={item.title}
+                className="rounded-2xl border border-white/20 bg-white/10 p-5 backdrop-blur"
+              >
                 <item.icon className="size-7" />
                 <h3 className="mt-5 font-bold">{item.title}</h3>
                 <p className="mt-2 text-xs opacity-75">{item.body}</p>
@@ -1621,17 +1630,11 @@ function AuthPage() {
           <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <Coffee className="size-7" />
           </div>
-          <h2 className="mt-6 text-3xl font-bold md:text-4xl">
-            ابدأ بتنظيم كافيهك اليوم
-          </h2>
+          <h2 className="mt-6 text-3xl font-bold md:text-4xl">ابدأ بتنظيم كافيهك اليوم</h2>
           <p className="mx-auto mt-4 max-w-xl leading-8 text-muted-foreground">
             أنشئ حسابك واكتشف أدوات الإدارة المتاحة لك في CAFE OS.
           </p>
-          <Button
-            size="lg"
-            className="mt-8 h-14 gap-3 px-10 text-base"
-            onClick={openRegistration}
-          >
+          <Button size="lg" className="mt-8 h-14 gap-3 px-10 text-base" onClick={openRegistration}>
             أنشئ حساب كافيهك الآن <ArrowLeft className="size-5" />
           </Button>
         </div>
@@ -1647,10 +1650,18 @@ function AuthPage() {
           </Link>
 
           <div className="flex flex-wrap justify-center gap-5 text-xs text-muted-foreground">
-            <a href="#features" className="hover:text-primary">المميزات</a>
-            <a href="#smart-menu" className="hover:text-primary">المنيو الذكي</a>
-            <a href="#how" className="hover:text-primary">طريقة العمل</a>
-            <a href="#faq" className="hover:text-primary">الأسئلة الشائعة</a>
+            <a href="#features" className="hover:text-primary">
+              المميزات
+            </a>
+            <a href="#smart-menu" className="hover:text-primary">
+              المنيو الذكي
+            </a>
+            <a href="#how" className="hover:text-primary">
+              طريقة العمل
+            </a>
+            <a href="#faq" className="hover:text-primary">
+              الأسئلة الشائعة
+            </a>
             <button
               type="button"
               onClick={() => {
@@ -1663,32 +1674,64 @@ function AuthPage() {
             </button>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} CAFE OS
-          </p>
+          <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} CAFE OS</p>
         </div>
         <div className="mx-auto max-w-7xl px-4 md:px-8">
           <nav
             aria-label="صفحات CAFE OS"
             className="mb-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground"
           >
-            <a href="/features" className="hover:text-primary">كل المميزات</a>
-            <a href="/features/cashier" className="hover:text-primary">كاشير الكافيه</a>
-            <a href="/features/inventory" className="hover:text-primary">المخزون والتكلفة</a>
-            <a href="/features/qr-menu" className="hover:text-primary">المنيو وQR</a>
-            <a href="/features/shifts-reports" className="hover:text-primary">الورديات والتقارير</a>
-            <a href="/cafe-management-cairo" className="hover:text-primary">كافيهات القاهرة</a>
-            <a href="/cafe-management-giza" className="hover:text-primary">كافيهات الجيزة</a>
-            <a href="/cafe-management-6-october" className="hover:text-primary">كافيهات ٦ أكتوبر</a>
-            <a href="/blog/best-cafe-management-software-egypt" className="hover:text-primary">دليل اختيار النظام</a>
-            <a href="/system" className="hover:text-primary">السيستم</a>
-            <a href="/how-it-works" className="hover:text-primary">إزاي السيستم بيشتغل</a>
-            <a href="/pricing" className="hover:text-primary">الأسعار</a>
-            <a href="/compare-foodics" className="hover:text-primary">CAFE OS ولا Foodics؟</a>
-            <a href="/compare-loyverse" className="hover:text-primary">CAFE OS ولا Loyverse؟</a>
-            <a href="/works-with" className="hover:text-primary">بيشتغل مع إيه</a>
-            <a href="/calculator" className="hover:text-primary">حاسبة تكلفة الكوب</a>
-            <a href="/partners" className="hover:text-primary">شراكة CAFE OS</a>
+            <a href="/features" className="hover:text-primary">
+              كل المميزات
+            </a>
+            <a href="/features/cashier" className="hover:text-primary">
+              كاشير الكافيه
+            </a>
+            <a href="/features/inventory" className="hover:text-primary">
+              المخزون والتكلفة
+            </a>
+            <a href="/features/qr-menu" className="hover:text-primary">
+              المنيو وQR
+            </a>
+            <a href="/features/shifts-reports" className="hover:text-primary">
+              الورديات والتقارير
+            </a>
+            <a href="/cafe-management-cairo" className="hover:text-primary">
+              كافيهات القاهرة
+            </a>
+            <a href="/cafe-management-giza" className="hover:text-primary">
+              كافيهات الجيزة
+            </a>
+            <a href="/cafe-management-6-october" className="hover:text-primary">
+              كافيهات ٦ أكتوبر
+            </a>
+            <a href="/blog/best-cafe-management-software-egypt" className="hover:text-primary">
+              دليل اختيار النظام
+            </a>
+            <a href="/system" className="hover:text-primary">
+              السيستم
+            </a>
+            <a href="/how-it-works" className="hover:text-primary">
+              إزاي السيستم بيشتغل
+            </a>
+            <a href="/pricing" className="hover:text-primary">
+              الأسعار
+            </a>
+            <a href="/compare-foodics" className="hover:text-primary">
+              CAFE OS ولا Foodics؟
+            </a>
+            <a href="/compare-loyverse" className="hover:text-primary">
+              CAFE OS ولا Loyverse؟
+            </a>
+            <a href="/works-with" className="hover:text-primary">
+              بيشتغل مع إيه
+            </a>
+            <a href="/calculator" className="hover:text-primary">
+              حاسبة تكلفة الكوب
+            </a>
+            <a href="/partners" className="hover:text-primary">
+              شراكة CAFE OS
+            </a>
           </nav>
         </div>
         <div className="mx-auto max-w-7xl px-4 pb-40 md:px-8 md:pb-8">
@@ -1721,23 +1764,77 @@ function AuthPage() {
   );
 }
 
-
-function ControlLoginPage({ busy, onSubmit }: { busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+function ControlLoginPage({
+  busy,
+  onSubmit,
+}: {
+  busy: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
   return (
-    <main dir="rtl" className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 py-10 text-white">
+    <main
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 py-10 text-white"
+    >
       <PwaInstallButton label="ثبّت تطبيق مركز التحكم" />
       <section className="w-full max-w-md rounded-3xl border border-amber-500/20 bg-[#111114] p-6 shadow-2xl sm:p-8">
         <div className="mb-7 flex items-center gap-3">
-          <div className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-400"><ShieldCheck className="size-6" /></div>
-          <div><p className="text-xs font-semibold tracking-[0.2em] text-amber-400">CAFE OS</p><h1 className="text-xl font-bold">مركز التحكم المركزي</h1></div>
+          <div className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+            <ShieldCheck className="size-6" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold tracking-[0.2em] text-amber-400">CAFE OS</p>
+            <h1 className="text-xl font-bold">مركز التحكم المركزي</h1>
+          </div>
         </div>
-        <p className="mb-6 text-sm leading-6 text-zinc-400">تسجيل دخول مخصص لإدارة المنصة. حسابات الكافيهات لا تملك صلاحية الوصول إلى هذا التطبيق.</p>
+        <p className="mb-6 text-sm leading-6 text-zinc-400">
+          تسجيل دخول مخصص لإدارة المنصة. حسابات الكافيهات لا تملك صلاحية الوصول إلى هذا التطبيق.
+        </p>
         <form onSubmit={onSubmit} className="space-y-4">
-          <div className="space-y-2"><Label htmlFor="control-email" className="text-zinc-200">البريد الإلكتروني</Label><Input id="control-email" name="email" type="email" autoComplete="username" required placeholder="admin@example.com" className="border-white/10 bg-black/30 text-white" /></div>
-          <div className="space-y-2"><Label htmlFor="control-password" className="text-zinc-200">كلمة المرور</Label><Input id="control-password" name="password" type="password" autoComplete="current-password" required placeholder="••••••••" className="border-white/10 bg-black/30 text-white" /></div>
-          <Button type="submit" disabled={busy} className="h-11 w-full bg-amber-500 font-bold text-black hover:bg-amber-400">{busy ? <Loader2 className="me-2 size-4 animate-spin" /> : <ShieldCheck className="me-2 size-4" />}تسجيل الدخول</Button>
+          <div className="space-y-2">
+            <Label htmlFor="control-email" className="text-zinc-200">
+              البريد الإلكتروني
+            </Label>
+            <Input
+              id="control-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              required
+              placeholder="admin@example.com"
+              className="border-white/10 bg-black/30 text-white"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="control-password" className="text-zinc-200">
+              كلمة المرور
+            </Label>
+            <Input
+              id="control-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              placeholder="••••••••"
+              className="border-white/10 bg-black/30 text-white"
+            />
+          </div>
+          <Button
+            type="submit"
+            disabled={busy}
+            className="h-11 w-full bg-amber-500 font-bold text-black hover:bg-amber-400"
+          >
+            {busy ? (
+              <Loader2 className="me-2 size-4 animate-spin" />
+            ) : (
+              <ShieldCheck className="me-2 size-4" />
+            )}
+            تسجيل الدخول
+          </Button>
         </form>
-        <p className="mt-6 border-t border-white/10 pt-4 text-center text-xs text-zinc-500">منظومة إدارية منفصلة عن تطبيق تشغيل الكافيهات</p>
+        <p className="mt-6 border-t border-white/10 pt-4 text-center text-xs text-zinc-500">
+          منظومة إدارية منفصلة عن تطبيق تشغيل الكافيهات
+        </p>
       </section>
     </main>
   );
