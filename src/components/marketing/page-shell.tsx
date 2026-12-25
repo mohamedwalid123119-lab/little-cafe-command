@@ -88,7 +88,9 @@ export function PageShell({
         </div>
       </header>
 
-      <article className="mx-auto max-w-3xl px-4 py-10 md:px-8 md:py-14">
+      {/* pb-28 on a phone: the fixed WhatsApp button sits 68px off the bottom, so the
+          last card on a long page has to end above it or the button covers it. */}
+      <article className="mx-auto max-w-3xl px-4 pb-28 pt-10 md:px-8 md:pb-14 md:pt-14">
         <p className="mb-2 text-xs font-semibold tracking-widest text-primary">{eyebrow}</p>
         <h1 className="mb-4 text-3xl font-bold leading-snug md:text-4xl">{title}</h1>
         <p className="mb-8 text-base leading-8 text-muted-foreground">{intro}</p>
