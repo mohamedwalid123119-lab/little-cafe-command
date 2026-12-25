@@ -113,7 +113,7 @@ export function PageShell({
             </a>
           </p>
           <p className="mb-4 text-sm font-semibold">صفحات CAFE OS</p>
-          <ul className="mb-6 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+          <ul className="mb-6 grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-muted-foreground sm:grid-cols-3">
             {MARKETING_PAGES.map((page) => (
               <li key={page.to}>
                 <a href={page.to} className="hover:text-primary">
