@@ -17,6 +17,9 @@ const roles:Record<StaffRole,string>={manager:ROLE_LABELS.manager,cashier:ROLE_L
 const allModules = Object.keys(PERMISSION_KEYS) as PermissionKey[];
 // The deployed tenant-user-admin answers a role it does not know with this exact sentence.
 const UNKNOWN_ROLE_REFUSAL="راجع الاسم وكلمة المرور والوظيفة";
+// The deployed tenant-user-admin answers a support session with this sentence: it looks for an
+// owner membership only, and a platform admin working a cafe is not a member of that cafe.
+const SUPPORT_SESSION_REFUSAL="إدارة الموظفين متاحة لمالك الكافيه";
 function localDigits(phone:string){const d=phone.replace(/\D/g,"");return d.startsWith("0020")?d.slice(2):d.startsWith("20")?d.slice(2):d;}
 async function readEdgeFunctionError(error: unknown): Promise<string | null> {
  const context=(error as {context?:unknown}|null)?.context;
@@ -88,7 +91,34 @@ function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:b
   finally{createInFlight.current=false;setBusy(false);}
  }
  async function deleteEmployee(e:React.FormEvent){e.preventDefault();if(!deleting)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"delete_employee",tenant_id:tenantId,membership_id:deleting.id,reason:deleting.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر حذف الموظف");return;}await supabase.rpc("owner_mark_member_deleted",{_tenant:tenantId,_membership:deleting.id,_reason:deleting.reason});toast.success("تم حذف الموظف من الكافيه");setDeleting(null);await refresh();}
- async function resetPassword(e:React.FormEvent){e.preventDefault();if(!resetting)return;setBusy(true);const {data,error}=await supabase.functions.invoke("tenant-user-admin",{body:{action:"reset_password",tenant_id:tenantId,membership_id:resetting.id,password:resetting.password,reason:resetting.reason}});setBusy(false);if(error||data?.error){toast.error(data?.error??error?.message??"تعذر تغيير كلمة المرور");return;}toast.success("تم تغيير كلمة مرور الموظف");setResetting(null);}
+ async function resetPassword(e:React.FormEvent){
+  e.preventDefault();
+  if(!resetting)return;
+  setBusy(true);
+  const body={action:"reset_password",tenant_id:tenantId,membership_id:resetting.id,password:resetting.password,reason:resetting.reason};
+  const first=await supabase.functions.invoke("tenant-user-admin",{body});
+  const refusal=first.data?.error??(await readEdgeFunctionError(first.error))??first.error?.message??"";
+  const failed=Boolean(first.error||first.data?.error);
+  if(failed&&refusal.includes(SUPPORT_SESSION_REFUSAL)){
+   // The deployed tenant-user-admin only accepts an active owner membership, so a platform
+   // admin working through an operational support session is refused. platform-user-admin is
+   // already deployed and accepts a platform admin for the same reset, so the support session
+   // is served there instead of leaving the owner's support tool unable to reset a password.
+   const member=members.find(x=>x.id===resetting.id);
+   if(!member?.user_id){setBusy(false);toast.error(refusal||"تعذر تغيير كلمة المرور");return;}
+   const fallback=await supabase.functions.invoke("platform-user-admin",{body:{action:"reset_password",tenant_id:tenantId,user_id:member.user_id,password:resetting.password,reason:resetting.reason}});
+   setBusy(false);
+   const fallbackRefusal=fallback.data?.error??(await readEdgeFunctionError(fallback.error))??fallback.error?.message??"";
+   if(fallback.error||fallback.data?.error){toast.error(fallbackRefusal||refusal||"تعذر تغيير كلمة المرور");return;}
+   toast.success("تم تغيير كلمة مرور الموظف");
+   setResetting(null);
+   return;
+  }
+  setBusy(false);
+  if(failed){toast.error(refusal||"تعذر تغيير كلمة المرور");return;}
+  toast.success("تم تغيير كلمة مرور الموظف");
+  setResetting(null);
+ }
  async function save(e:React.FormEvent){
   e.preventDefault();
   if(!editing)return;
