@@ -41,7 +41,7 @@ export function reviewCountStat(count: number): ProofStat | null {
     .split("")
     .map((d) => digits[Number(d)] ?? d)
     .join("");
-  return { value, label: "كافيهات كتبوا رأيهم بنفسهم على صفحة الآراء" };
+  return { value, label: "كافيهات شاركوا تجربتهم على صفحة الآراء" };
 }
 
 /**
