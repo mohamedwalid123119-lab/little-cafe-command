@@ -19,18 +19,35 @@ const DESCRIPTION =
 
 // The approved plan prices. They come from the product owner's plan settings,
 // not from a marketing estimate — never edit one without his approval.
-const PLANS = [
-  { name: "شهري", price: "1,500", period: "جنيه / شهر", note: "تدفع شهر بشهر", best: false },
-  { name: "3 شهور", price: "3,500", period: "جنيه / 3 شهور", note: "أوفر من الشهري", best: false },
-  { name: "6 شهور", price: "6,000", period: "جنيه / 6 شهور", note: "أوفر من 3 شهور", best: false },
-  {
-    name: "سنوي",
-    price: "10,000",
-    period: "جنيه / سنة",
-    note: "أوفر باقة على المدة الطويلة",
-    best: true,
-  },
+const MONTHLY_PRICE = 1500;
+
+type Duration = {
+  name: string;
+  months: number;
+  price: number;
+  period: string;
+  /** The plan the owner wants shown at the top of the durations. */
+  best?: boolean;
+};
+
+const DURATIONS: Duration[] = [
+  { name: "سنوي", months: 12, price: 10000, period: "جنيه / سنة", best: true },
+  { name: "6 شهور", months: 6, price: 6000, period: "جنيه / 6 شهور" },
+  { name: "3 شهور", months: 3, price: 3500, period: "جنيه / 3 شهور" },
 ];
+
+/** 1500 → "1,500". Written by hand so the server and the browser agree. */
+function egp(value: number) {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/** What a duration works out to per month, and what it saves on the monthly price. */
+function durationMath(plan: Duration) {
+  return {
+    perMonth: Math.round(plan.price / plan.months),
+    savings: plan.months * MONTHLY_PRICE - plan.price,
+  };
+}
 
 const INCLUDED = [
   "كاشير وطاولات وفاتورة واحدة لكل ترابيزة",
@@ -56,6 +73,10 @@ const FAQS = [
     a: "لأ. كل الباقات فيها نفس المميزات بالكامل. الفرق الوحيد في مدة الاشتراك وسعرها.",
   },
   {
+    q: "أقدر أدفع لمدة أطول؟",
+    a: "أيوه — 3 شهور و6 شهور وسنة. كل ما المدة تطول السعر بيقل: الشهر في الباقة السنوية بيطلع 833 جنيه بدل 1,500.",
+  },
+  {
     q: "في تجربة قبل الدفع؟",
     a: "أيوه، ٧ أيام تجربة على كافيهك قبل أي اشتراك.",
   },
@@ -74,7 +95,7 @@ export const Route = createFileRoute("/pricing")({
   // published testimonials /reviews reads. Empty is a valid answer: no schema.
   loader: async () => loadCafeReviews(),
   head: () => {
-      return {
+    return {
       meta: [
         { title: TITLE },
         { name: "description", content: DESCRIPTION },
@@ -108,23 +129,64 @@ function PricingPage() {
       title="أسعار CAFE OS"
       intro={`${BRAND_LEGAL}. CAFE OS — اللي بيتكتب كمان «كوفي أو إس» — باقة واحدة فيها كل المميزات، والفرق بين الباقات في المدة بس. الأسعار بالجنيه المصري.`}
     >
-      <section className="grid gap-4 sm:grid-cols-2">
-        {PLANS.map((plan) => (
-          <div
-            key={plan.name}
-            className={`relative rounded-2xl border bg-card p-6 ${plan.best ? "border-primary shadow-sm" : ""}`}
-          >
-            {plan.best && (
-              <span className="absolute left-4 top-4 rounded-full bg-primary px-3 py-1 text-[11px] font-bold text-primary-foreground">
-                أوفر
-              </span>
-            )}
-            <p className="text-sm font-semibold text-primary">{plan.name}</p>
-            <p className="mt-3 text-3xl font-bold">{plan.price}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{plan.period}</p>
-            <p className="mt-4 text-xs text-muted-foreground">{plan.note}</p>
-          </div>
-        ))}
+      {/* The monthly price is the headline: it is the number a cafe owner compares first. */}
+      <section className="rounded-3xl border-2 border-primary bg-card px-5 py-8 text-center sm:px-8">
+        <p className="text-xs font-bold tracking-widest text-primary">الباقة الشهرية</p>
+        <p className="mt-4 flex flex-wrap items-baseline justify-center gap-x-2">
+          <span className="text-5xl font-bold leading-none">{egp(MONTHLY_PRICE)}</span>
+          <span className="text-sm font-semibold text-muted-foreground">جنيه / شهر</span>
+        </p>
+        <p className="mx-auto mt-4 max-w-md text-sm leading-8 text-muted-foreground">
+          تدفع شهر بشهر، وكل المميزات مفتوحة من أول يوم — من غير رسوم إعداد.
+        </p>
+        <Link
+          to="/auth"
+          className="mt-6 inline-block rounded-full bg-primary px-7 py-3 text-sm font-bold text-primary-foreground hover:opacity-90"
+        >
+          ابدأ تجربة ٧ أيام
+        </Link>
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-xl font-bold">تحب تدفع مدة أطول؟ السعر بيقل</h2>
+        <p className="mb-4 text-sm leading-8 text-muted-foreground">
+          نفس الباقة بالظبط، بتدفع مقدمًا فتوفّر. الباقة السنوية هي الأوفر.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {DURATIONS.map((plan) => {
+            const { perMonth, savings } = durationMath(plan);
+            return (
+              <div
+                key={plan.name}
+                className={`relative rounded-2xl border bg-card p-6 ${
+                  plan.best ? "border-primary shadow-sm sm:col-span-2" : ""
+                }`}
+              >
+                {plan.best && (
+                  <span className="absolute left-4 top-4 rounded-full bg-primary px-3 py-1 text-[11px] font-bold text-primary-foreground">
+                    الأوفر
+                  </span>
+                )}
+                <p className="text-sm font-semibold text-primary">{plan.name}</p>
+                <p className="mt-3 flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-3xl font-bold">{egp(plan.price)}</span>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {plan.period}
+                  </span>
+                </p>
+                <p className="mt-3 text-sm text-foreground">
+                  حوالي {egp(perMonth)} جنيه في الشهر
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  توفير {egp(savings)} جنيه عن الدفع الشهري
+                </p>
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-xs leading-7 text-muted-foreground">
+          الحساب على أساس سعر الشهر العادي: {egp(MONTHLY_PRICE)} جنيه × عدد شهور المدة.
+        </p>
       </section>
 
       <section>
