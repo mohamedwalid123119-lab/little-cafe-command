@@ -883,6 +883,10 @@ async function handleReviewSubmit(request: Request, env: ReportEnv): Promise<Res
         p_extra: field(body.extra, 400) || null,
         p_ip_hash: ipHash,
         p_hidden: honeypotFilled,
+        // A testimonial recorded while signed in as platform staff is kept and
+        // shown as an attributed quote, but it never enters the average or the
+        // AggregateRating: Google requires those to come from the user.
+        p_source: request.headers.get("authorization") ? "admin" : "public",
       },
     );
     if (!result?.ok) {

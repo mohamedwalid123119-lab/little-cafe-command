@@ -25,7 +25,24 @@ export type CafeReview = {
   q3_recommend: string;
   extra_text: string | null;
   created_at: string;
+  /**
+   * Where the testimonial came from: 'public' is the /rate form filled by the
+   * cafe itself, 'admin' is a row we recorded while signed in as platform
+   * staff. Both are shown on the page; only 'public' rows may enter the
+   * average and the AggregateRating, because Google requires a rating in
+   * structured data to come from the user. Rows written before the column
+   * existed arrive without it and count as 'public'.
+   */
+  source?: "public" | "admin";
 };
+
+/**
+ * The testimonials that may enter the average and the schema: the ones the
+ * cafes submitted themselves. Admin-recorded rows stay visible as quotes.
+ */
+export function aggregateEligible(reviews: CafeReview[]): CafeReview[] {
+  return reviews.filter((review) => (review.source ?? "public") !== "admin");
+}
 
 /**
  * Reads the published testimonials on the server.
@@ -120,7 +137,9 @@ export function reviewsProductJsonLd(reviews: CafeReview[]) {
     name: BRAND_NAME,
     alternateName: ["كوفي أو إس", "كافيه أو إس", "Cafe OS Egypt"],
     brand: { "@type": "Brand", name: BRAND_NAME },
-    ...(aggregateRatingOf(reviews) ? { aggregateRating: aggregateRatingOf(reviews) } : {}),
+    ...(aggregateRatingOf(aggregateEligible(reviews))
+      ? { aggregateRating: aggregateRatingOf(aggregateEligible(reviews)) }
+      : {}),
     review: reviewEntriesOf(reviews),
   };
 }
