@@ -99,7 +99,7 @@ function ReviewsPage() {
         reviews.length === 0
           ? `${BRAND_LEGAL}، نظام كافيهات مصري. كل شهادة هنا بتتنشر بكلام صاحب الكافيه نفسه وبتقييمه هو، باسم الكافيه والمنطقة.`
           : showAverage
-            ? `${BRAND_LEGAL}، نظام كافيهات مصري. ${cafesLabel(reviews.length)} شاركوا تجربتهم، ومتوسط تقييمهم ${starsLabel(averageOf(rated))}. الكلام بكلامهم زي ما هو.`
+            ? `${BRAND_LEGAL}، نظام كافيهات مصري. ${cafesLabel(reviews.length)} شاركوا تجربتهم، والمتوسط محسوب على ${cafesLabel(rated.length)} قدّموا رأيهم بأنفسهم: ${starsLabel(averageOf(rated))}. الكلام بكلامهم زي ما هو.`
             : `${BRAND_LEGAL}، نظام كافيهات مصري. ${cafesLabel(reviews.length)} شارك تجربته، بكلامه زي ما هو.`
       }
     >
@@ -113,7 +113,7 @@ function ReviewsPage() {
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-5 py-4">
               <span className="text-2xl font-bold">{starsLabel(averageOf(rated))}</span>
               <Stars value={Math.round(averageOf(rated))} className="size-5" />
-              <span className="text-sm text-muted-foreground">من {cafesLabel(reviews.length)}</span>
+              <span className="text-sm text-muted-foreground">من {cafesLabel(rated.length)}</span>
             </div>
           ) : null}
 
