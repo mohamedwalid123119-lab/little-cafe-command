@@ -32,7 +32,7 @@ export const MARKETING_PAGES = [
   { to: "/blog/best-cafe-management-software-egypt", label: "دليل اختيار النظام" },
   { to: "/system", label: "السيستم" },
   { to: "/how-it-works", label: "إزاي السيستم بيشتغل" },
-  { to: "/offline", label: "البيع بدون إنترنت" },
+  { to: "/works-offline", label: "البيع بدون إنترنت" },
   { to: "/start", label: "ابدأ مع CAFE OS" },
   { to: "/help", label: "الدعم والمساعدة" },
   { to: "/pricing", label: "الأسعار" },
