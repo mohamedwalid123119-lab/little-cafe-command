@@ -352,6 +352,11 @@ export function PurchaseInvoicesPanel() {
       if (error) throw error;
     },
     onSuccess: async () => {
+      // Clear the whole line, ingredient included: leaving the previous
+      // ingredient selected made the next line silently inherit it, so a milk
+      // line could be saved against coffee and post to the wrong stock.
+      setIngredientId("");
+      setUnit("kg");
       setQuantity("");
       setTotalPrice("");
       setConfirmBigQuantity(false);
