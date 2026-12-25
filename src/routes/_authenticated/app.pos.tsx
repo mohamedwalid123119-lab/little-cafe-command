@@ -2239,6 +2239,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       queryClient.invalidateQueries({ queryKey: ["pos-order-refunds"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-order-payments"] }),
       queryClient.invalidateQueries({ queryKey: ["pos-cash-movements"] }),
+      // The drawer figures and the "unpaid order" warning come from the database
+      // summary, not from the list on screen. Without this the panel kept showing
+      // the numbers from before the collection for a whole refresh cycle: a
+      // cashier saw 0 collected and an order that was already paid still flagged
+      // as unpaid, right next to a shift they were trying to close.
+      queryClient.invalidateQueries({ queryKey: ["pos-open-shift-summary"] }),
     ]);
   }
 
