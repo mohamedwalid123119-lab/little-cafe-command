@@ -131,6 +131,14 @@ function Costing({ tenantId }: { tenantId: string }) {
       ? "تكلفة الخامات محسوبة من طبقات شراء المخزون (FIFO): أقدم طبقة متاحة أولاً، بنفس الطريقة التي يخصم بها المخزون عند البيع. تكلفة المخزون الفعلية هي ما يخصمه النظام فعليًا، وإجمالي التكلفة يضيف عليها بدل الهالك."
       : "Ingredient cost comes from the inventory purchase layers (FIFO): oldest available layer first, the same way stock is drawn at the till. The FIFO stock cost is what the ledger actually charges; the total adds the waste allowance.",
     missingLayer: isArabic ? "خامة بدون طبقة تكلفة" : "Ingredient without a cost layer",
+    incompleteWarning: isArabic ? "التكلفة ناقصة:" : "Incomplete cost:",
+    incompleteWarningText: isArabic
+      ? "منتج أو حجم له وصفة لكن خامة من خاماته خلصت من المخزون، فالنظام مش قادر يحسب تكلفتها الحقيقية. التكلفة والربح ونسبة التكلفة بيبانوا أقل من الحقيقة، ومتوسط نسبة التكلفة فوق محسوب على المنتجات المكتملة بس. راجع المخزون أو سجّل فاتورة شراء للخامات الناقصة."
+      : "product(s) or variant(s) have a recipe but an ingredient is out of stock, so the real cost cannot be calculated. Cost, profit and cost % are understated for them, and the average cost % above counts only complete products. Check stock or post a purchase invoice for the missing ingredients.",
+    incompleteCost: isArabic ? "ناقص" : "incomplete",
+    incompleteCostTitle: isArabic
+      ? "التكلفة ناقصة: خامة في الوصفة مالهاش رصيد في المخزون"
+      : "Incomplete cost: an ingredient in the recipe has no stock",
   };
 
   const categories = useMemo(
@@ -157,13 +165,23 @@ function Costing({ tenantId }: { tenantId: string }) {
     (row) => row.recipe_id && Number(row.net_price ?? 0) > 0,
   );
 
+  // A variant whose ingredient has no stock left comes back with a cost of zero,
+  // because the FIFO layer it would be priced from is empty. That zero is not a
+  // cheap product, it is an unknown cost, so it is counted and named here instead
+  // of being averaged in or shown as a healthy margin.
+  const isCostIncomplete = (row: (typeof rows)[number]) =>
+    Boolean(row.recipe_id) &&
+    Boolean((row as unknown as { cost_missing_layers?: boolean }).cost_missing_layers);
+  const incompleteCostCount = activeRows.filter(isCostIncomplete).length;
+  const rowsWithCompleteCost = rowsWithRecipe.filter((row) => !isCostIncomplete(row));
+
   const averageFoodCost =
-    rowsWithRecipe.length > 0
-      ? rowsWithRecipe.reduce((sum, row) => {
+    rowsWithCompleteCost.length > 0
+      ? rowsWithCompleteCost.reduce((sum, row) => {
           const net = Number(row.net_price ?? 0);
           const cost = Number(row.total_cost ?? 0);
           return sum + (cost / net) * 100;
-        }, 0) / rowsWithRecipe.length
+        }, 0) / rowsWithCompleteCost.length
       : null;
 
   const filteredRows = useMemo(() => {
@@ -222,6 +240,12 @@ function Costing({ tenantId }: { tenantId: string }) {
       {missingRecipeCount > 0 && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           <strong>{t.warning}</strong> {missingRecipeCount} {t.warningText}
+        </div>
+      )}
+
+      {incompleteCostCount > 0 && (
+        <div className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+          <strong>{t.incompleteWarning}</strong> {incompleteCostCount} {t.incompleteWarningText}
         </div>
       )}
 
@@ -309,6 +333,7 @@ function Costing({ tenantId }: { tenantId: string }) {
                       ? (cost / net) * 100
                       : null;
 
+                  const costIncomplete = isCostIncomplete(row);
                   const target = Number(row.target_food_cost_percent ?? 0);
 
                   const suggestedPrice =
@@ -347,7 +372,14 @@ function Costing({ tenantId }: { tenantId: string }) {
                       <td className="p-3">{hasRecipe ? formatMoney(ingredientCost) : "—"}</td>
                       <td className="p-3">{hasRecipe ? formatMoney(packagingCost) : "—"}</td>
                       <td className="p-3">{hasRecipe ? formatMoney(wasteCost) : "—"}</td>
-                      <td className="p-3 font-semibold">{hasRecipe ? formatMoney(cost) : "—"}</td>
+                      <td className="p-3 font-semibold" title={costIncomplete ? t.incompleteCostTitle : undefined}>
+                        {hasRecipe ? formatMoney(cost) : "—"}
+                        {costIncomplete && (
+                          <span className="ms-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">
+                            {t.incompleteCost}
+                          </span>
+                        )}
+                      </td>
 
                       <td className="p-3">
                         {!hasRecipe
@@ -368,9 +400,21 @@ function Costing({ tenantId }: { tenantId: string }) {
                         }`}
                       >
                         {hasRecipe ? formatMoney(profit) : "—"}
+                        {costIncomplete && (
+                          <span className="ms-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">
+                            {t.incompleteCost}
+                          </span>
+                        )}
                       </td>
 
-                      <td className="p-3">{percentage(foodCost)}</td>
+                      <td className="p-3">
+                        {percentage(foodCost)}
+                        {costIncomplete && (
+                          <span className="ms-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">
+                            {t.incompleteCost}
+                          </span>
+                        )}
+                      </td>
 
                       <td className="p-3">
                         {suggestedPrice === null
