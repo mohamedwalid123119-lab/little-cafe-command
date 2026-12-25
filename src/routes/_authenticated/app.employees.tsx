@@ -82,7 +82,7 @@ function Employees({tenantId,canManage,ownerUserId}:{tenantId:string;canManage:b
    }
    toast.success("تم إنشاء حساب الموظف");
    setCreating(false);
-   setDraft({...draft,name:"",phone:"",password:"",modules:[...roleDefaultModules("cashier")]});
+   setDraft({name:"",phone:"",password:"",role:"cashier",branchId:branches.find(b=>b.is_main)?.id??branches[0]?.id??"",modules:[...roleDefaultModules("cashier")],reason:"إضافة موظف جديد"});
    await refresh();
   }catch(error){toast.error(error instanceof Error?error.message:"تعذر إنشاء الحساب");}
   finally{createInFlight.current=false;setBusy(false);}
