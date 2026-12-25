@@ -924,7 +924,7 @@ const SITEMAP_PATHS: { path: string; priority: string; changefreq: string }[] = 
   { path: "/pricing", priority: "0.9", changefreq: "weekly" },
   { path: "/system", priority: "0.9", changefreq: "weekly" },
   { path: "/how-it-works", priority: "0.9", changefreq: "weekly" },
-  { path: "/offline", priority: "0.9", changefreq: "weekly" },
+  { path: "/works-offline", priority: "0.9", changefreq: "weekly" },
   { path: "/start", priority: "0.8", changefreq: "weekly" },
   { path: "/help", priority: "0.8", changefreq: "weekly" },
   { path: "/cashier", priority: "0.8", changefreq: "weekly" },
