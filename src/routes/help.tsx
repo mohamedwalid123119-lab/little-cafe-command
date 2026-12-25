@@ -177,6 +177,13 @@ function HelpPage() {
         <p className="mt-3 text-xs text-muted-foreground">
           رقم واحد للدعم وللاشتراك: {WHATSAPP_DISPLAY}. زرار الواتساب بيفتح برسالة جاهزة.
         </p>
+        <div className="mt-4 rounded-2xl border border-primary/40 bg-card/60 p-5">
+          <h3 className="mb-2 text-sm font-bold">الدعم على واتساب ٢٤ ساعة</h3>
+          <p className="text-sm leading-8 text-muted-foreground">
+            الواتساب بيتجاوب عليه ٢٤ ساعة. ولو المشكلة بتحصل وقت شيفت شغال والكافيه واقف،
+            دي الأولوية: ابعت على الواتساب على طول وقول إن الشيفت واقف.
+          </p>
+        </div>
       </section>
 
       <section>
