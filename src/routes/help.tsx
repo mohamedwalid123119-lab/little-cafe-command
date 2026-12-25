@@ -231,7 +231,7 @@ function HelpPage() {
       <RelatedLinks
         items={[
           { to: "/start", label: "ابدأ مع CAFE OS" },
-          { to: "/offline", label: "البيع بدون إنترنت" },
+          { to: "/works-offline", label: "البيع بدون إنترنت" },
           { to: "/how-it-works", label: "إزاي السيستم بيشتغل" },
           { to: "/pricing", label: "الأسعار" },
         ]}
