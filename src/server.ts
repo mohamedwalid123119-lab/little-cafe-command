@@ -917,42 +917,219 @@ async function handleReviewsList(_request: Request, env: ReportEnv): Promise<Res
  * while there is at least one published testimonial, because an empty reviews
  * page is noindex and should not be advertised.
  */
-const SITEMAP_PATHS: { path: string; priority: string; changefreq: string }[] = [
+const SITEMAP_PATHS: {
+  path: string;
+  priority: string;
+  changefreq: string;
+  /**
+   * The date the page's own file last changed in git (UTC, YYYY-MM-DD).
+   * A fixed value, not the request time: it moves only when the page is
+   * actually edited, which is what makes it usable as a recrawl signal.
+   *
+   * Refresh one with: git log -1 --format=%cs -- src/routes/<route>.tsx
+   */
+  lastmod: string;
+}[] = [
   // "/" redirects to /auth (the owner's decision: the sign-in page is the home
   // page), so it is not listed — a sitemap lists the URL that answers.
-  { path: "/auth", priority: "1.0", changefreq: "weekly" },
-  { path: "/pricing", priority: "0.9", changefreq: "weekly" },
-  { path: "/system", priority: "0.9", changefreq: "weekly" },
-  { path: "/how-it-works", priority: "0.9", changefreq: "weekly" },
-  { path: "/works-offline", priority: "0.9", changefreq: "weekly" },
-  { path: "/start", priority: "0.8", changefreq: "weekly" },
-  { path: "/help", priority: "0.8", changefreq: "weekly" },
-  { path: "/cashier", priority: "0.8", changefreq: "weekly" },
-  { path: "/inventory", priority: "0.8", changefreq: "weekly" },
-  { path: "/staff", priority: "0.8", changefreq: "weekly" },
-  { path: "/reports", priority: "0.8", changefreq: "weekly" },
-  { path: "/branches", priority: "0.8", changefreq: "weekly" },
-  { path: "/case-studies", priority: "0.8", changefreq: "weekly" },
-  { path: "/features", priority: "0.8", changefreq: "weekly" },
-  { path: "/features/cashier", priority: "0.8", changefreq: "weekly" },
-  { path: "/features/inventory", priority: "0.8", changefreq: "weekly" },
-  { path: "/features/qr-menu", priority: "0.8", changefreq: "weekly" },
-  { path: "/features/shifts-reports", priority: "0.8", changefreq: "weekly" },
-  { path: "/cafe-management-cairo", priority: "0.7", changefreq: "weekly" },
-  { path: "/cafe-management-giza", priority: "0.7", changefreq: "weekly" },
-  { path: "/cafe-management-6-october", priority: "0.7", changefreq: "weekly" },
-  { path: "/blog/best-cafe-management-software-egypt", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-foodics", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-loyverse", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-dexef", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-hyper-design", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-noaat", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-eco-nizam", priority: "0.7", changefreq: "weekly" },
-  { path: "/compare-tawlety", priority: "0.7", changefreq: "weekly" },
-  { path: "/foodics-alternative-shisha", priority: "0.9", changefreq: "weekly" },
-  { path: "/works-with", priority: "0.7", changefreq: "weekly" },
-  { path: "/calculator", priority: "0.7", changefreq: "weekly" },
-  { path: "/partners", priority: "0.7", changefreq: "weekly" },
+  {
+    path: "/auth",
+    priority: "1.0",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/pricing",
+    priority: "0.9",
+    changefreq: "weekly",
+    lastmod: "2026-12-25",
+  },
+  {
+    path: "/system",
+    priority: "0.9",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/how-it-works",
+    priority: "0.9",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/works-offline",
+    priority: "0.9",
+    changefreq: "weekly",
+    lastmod: "2026-12-25",
+  },
+  {
+    path: "/start",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-25",
+  },
+  {
+    path: "/help",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-25",
+  },
+  {
+    path: "/cashier",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/inventory",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/staff",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/reports",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/branches",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/case-studies",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/features",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/features/cashier",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/features/inventory",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/features/qr-menu",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/features/shifts-reports",
+    priority: "0.8",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/cafe-management-cairo",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/cafe-management-giza",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/cafe-management-6-october",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/blog/best-cafe-management-software-egypt",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-foodics",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-loyverse",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-dexef",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-hyper-design",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-noaat",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-eco-nizam",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/compare-tawlety",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/foodics-alternative-shisha",
+    priority: "0.9",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/works-with",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-25",
+  },
+  {
+    path: "/calculator",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
+  {
+    path: "/partners",
+    priority: "0.7",
+    changefreq: "weekly",
+    lastmod: "2026-12-24",
+  },
 ];
 
 async function handleSitemap(_request: Request, env: ReportEnv): Promise<Response> {
@@ -968,7 +1145,13 @@ async function handleSitemap(_request: Request, env: ReportEnv): Promise<Respons
   }
 
   const entries = SITEMAP_PATHS.map((entry) => entry);
-  if (hasReviews) entries.splice(6, 0, { path: "/reviews", priority: "0.9", changefreq: "weekly" });
+  if (hasReviews)
+    entries.splice(6, 0, {
+      path: "/reviews",
+      priority: "0.9",
+      changefreq: "weekly",
+      lastmod: "2026-12-25",
+    });
 
   const body =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -976,7 +1159,7 @@ async function handleSitemap(_request: Request, env: ReportEnv): Promise<Respons
     entries
       .map(
         (entry) =>
-          `  <url>\n    <loc>${origin}${entry.path}</loc>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>\n`,
+          `  <url>\n    <loc>${origin}${entry.path}</loc>\n    <lastmod>${entry.lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>\n`,
       )
       .join("") +
     "</urlset>\n";
