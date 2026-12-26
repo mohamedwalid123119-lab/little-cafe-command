@@ -30,6 +30,7 @@ export const MARKETING_PAGES = [
   { to: "/cafe-management-giza", label: "كافيهات الجيزة" },
   { to: "/cafe-management-6-october", label: "كافيهات ٦ أكتوبر" },
   { to: "/blog/best-cafe-management-software-egypt", label: "دليل اختيار النظام" },
+  { to: "/blog/anzimat-idarat-al-cafehat-masr", label: "أفضل أنظمة إدارة الكافيهات في مصر" },
   { to: "/system", label: "السيستم" },
   { to: "/how-it-works", label: "إزاي السيستم بيشتغل" },
   { to: "/works-offline", label: "البيع بدون إنترنت" },
