@@ -118,8 +118,18 @@ export const Route = createRootRouteWithContext<{
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg", type: "image/svg+xml" },
+      {
+        rel: "icon",
+        href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os-32.png",
+        type: "image/png",
+        sizes: "32x32",
+      },
       { rel: "manifest", href: IS_CONTROL_APP ? "/manifest.control.webmanifest" : "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os.svg" },
+      {
+        rel: "apple-touch-icon",
+        href: IS_CONTROL_APP ? "/icons/cafe-os-control.svg" : "/icons/cafe-os-180.png",
+        sizes: "180x180",
+      },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       {
         rel: "preconnect",
