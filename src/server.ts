@@ -1245,10 +1245,20 @@ async function handlePushSend(request: Request, env: ReportEnv): Promise<Respons
 // twice and renders garbled.
 export default {
   async scheduled(_event: unknown, env: unknown, ctx: unknown) {
-    // The schedule carries four: the cafes' own reports, any new-cafe notice whose
-    // page never got the chance to ask for it, the shift closes of cafes that have
-    // no Telegram chat of their own, and the warning before a period runs out.
+    // The schedule carries five: a read-only touch of the database, the cafes' own
+    // reports, any new-cafe notice whose page never got the chance to ask for it,
+    // the shift closes of cafes that have no Telegram chat of their own, and the
+    // warning before a period runs out.
+    //
+    // The touch comes first and does not depend on the Telegram token: Supabase
+    // pauses a Free-plan project after a week without user queries, and every
+    // report task below returns early when no bot token is set. It reads one
+    // published review through the same public function the site already uses and
+    // writes nothing.
     const work = Promise.all([
+      serviceRpc(env as ReportEnv, "list_cafe_reviews", { p_limit: 1 }).catch((error) =>
+        console.error("keepalive failed", error),
+      ),
       sendDueOwnerReports(env as ReportEnv).catch((error) => console.error(error)),
       sendPendingSignupNotifications(env as ReportEnv).catch((error) => console.error(error)),
       sendExpiryNotices(env as ReportEnv).catch((error) => console.error(error)),
