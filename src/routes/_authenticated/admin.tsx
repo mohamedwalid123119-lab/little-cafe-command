@@ -149,7 +149,7 @@ const PLAN_FEATURES = [
 const emptyPlanDraft: PlanDraft = {
   id: null, code: "", name_ar: "", price_egp: "0", billing_period_days: "30",
   max_branches: "", max_users: "", max_products: "", max_orders_per_month: "",
-  trial_days: "14", grace_period_days: "3", features: {
+  trial_days: "7", grace_period_days: "3", features: {
     dashboard: true, pos: true, products: true, recipes: true, cost: true,
     inventory: true, purchasing: true, suppliers: true, expenses: true, reports: true,
     employees: true, settings: true, multi_branch: false, qr_menu: false, advanced_analytics: false,
