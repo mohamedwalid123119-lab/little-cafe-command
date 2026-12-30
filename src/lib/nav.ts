@@ -65,8 +65,8 @@ export const NAV_ITEMS: NavItem[] = [
     icon: ChefHat,
     title: "محطة الباريستا",
     titleEn: "Barista Station",
-    description: "استقبال الطلبات وقبولها أو رفضها.",
-    descriptionEn: "Receive, accept, and reject incoming orders.",
+    description: "استقبال الطلبات وبدء تحضيرها ومتابعة جاهزيتها.",
+    descriptionEn: "Receive orders, start preparation, and track readiness.",
   },
   {
     module: "pos",
