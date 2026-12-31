@@ -9,9 +9,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { recordOrderPrint } from "@/lib/print-record";
 import { q } from "@/lib/queries";
 import {
-  addToCart, changeDue, computeTotals, dominantMethod, isPaidOrder, itemCount,
+  addToCart, changeDue, computeTotals, discountAmount, DISCOUNT_TYPES, dominantMethod, isPaidOrder, itemCount,
+  MAX_DISCOUNT_PERCENT,
   PAYMENT_METHOD_LABELS, partsFromFields, partsRemaining, partsTotal, removeLine, SELECTABLE_PAYMENT_METHODS,
-  saleItems, setQuantity, type CartLine, type OrderType, type PaymentFields,
+  saleItems, setQuantity, type CartLine, type DiscountType, type OrderType, type PaymentFields,
   type PaymentMethod, type PaymentPart,
 } from "@/lib/pos";
 import { PaymentMethodsPanel } from "@/components/pos/payment-methods";
@@ -100,6 +101,8 @@ type OrderRow = {
   total: number;
   subtotal?: number;
   discount?: number;
+  /** The percentage the discount was taken as, on a bill discounted by percent. */
+  discount_percent?: number | null;
   tax?: number;
   service?: number;
   payment_method: string | null;
@@ -283,6 +286,10 @@ type ClosedShiftSummary = {
   unpaidTotal: number;
   cash: number;
   discount: number;
+  /** The same discounts split by kind; empty on a shift that took no percentage discount. */
+  discountAmountPart?: number;
+  discountPercentPart?: number;
+  discountPercentBills?: number;
   tax: number;
   openingBalance: number;
   expected: number;
@@ -326,6 +333,9 @@ type ShiftSummaryPayload = {
   orders_count: number;
   sales: number;
   discount: number;
+  discount_amount_part?: number;
+  discount_percent_part?: number;
+  discount_percent_bills?: number;
   tax: number;
   methods: Array<{ method: string; orders_count: number; total: number }>;
   drawer: {
@@ -434,6 +444,9 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
   const [productSearch, setProductSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState("0");
+  // A discount is typed either as money off the bill or as a percentage of it.
+  // The fixed amount stays the default, exactly as it behaved before.
+  const [discountType, setDiscountType] = useState<DiscountType>("amount");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   // Empty on purpose: a table's payment method is a decision the cashier makes
   // per table. A pre-filled value is how a cash table once went in as "أخرى".
@@ -873,7 +886,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         .from("orders")
         .select(`
           id, tenant_id, branch_id, cash_session_id, order_number, order_type, status, order_source, online_order_status, online_order_cancel_reason, online_order_cancelled_at, payment_status,
-          subtotal, discount, tax, service, total, payment_method, created_at, table_label, created_by,
+          subtotal, discount, discount_percent, tax, service, total, payment_method, created_at, table_label, created_by,
           deleted_at, notes, barista_status, barista_preparation_status, barista_rejection_reason, refunded_amount, shisha_status,
           order_items(id, variant_id, product_name, quantity, unit_price, line_total, notes, refunded_quantity, station, round_no, barista_ready_at)
         `)
@@ -1013,7 +1026,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       let request = (supabase as any)
         .from("orders")
-        .select("id, order_number, order_type, table_label, created_at, notes, subtotal, discount, tax, total, payment_method, payment_status, status, cash_session_id, order_items(variant_id, product_name, quantity, unit_price, line_total, notes)")
+        .select("id, order_number, order_type, table_label, created_at, notes, subtotal, discount, discount_percent, tax, total, payment_method, payment_status, status, cash_session_id, order_items(variant_id, product_name, quantity, unit_price, line_total, notes)")
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
         .eq("payment_status", "paid")
@@ -1079,6 +1092,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         notes: order.notes ?? null,
         subtotal: Number(order.subtotal ?? 0),
         discount: Number(order.discount ?? 0),
+        discountPercent: order.discount_percent != null ? Number(order.discount_percent) : null,
         tax: Number(order.tax ?? 0),
         service: Number(order.service ?? 0),
         total: Number(order.total ?? 0),
@@ -1145,6 +1159,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         notes: selectedOrder.notes ?? null,
         subtotal: Number(selectedOrder.subtotal ?? 0),
         discount: Number(selectedOrder.discount ?? 0),
+        discountPercent: selectedOrder.discount_percent != null ? Number(selectedOrder.discount_percent) : null,
         tax: Number(selectedOrder.tax ?? 0),
         total: Number(selectedOrder.total ?? 0),
         refundedAmount: Number(selectedOrder.refunded_amount ?? 0),
@@ -1180,7 +1195,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     const tickets: CafePrintOrder[] = tableOrders.map(order => ({
       orderNumber: order.order_number ?? "—", orderType: order.order_type, tableLabel: order.table_label ?? tableLabel,
       createdAt: order.created_at, notes: order.notes ?? null, subtotal: Number(order.subtotal ?? 0),
-      discount: Number(order.discount ?? 0), tax: Number(order.tax ?? 0), service: Number(order.service ?? 0), total: Number(order.total ?? 0),
+      discount: Number(order.discount ?? 0), discountPercent: order.discount_percent != null ? Number(order.discount_percent) : null,
+      tax: Number(order.tax ?? 0), service: Number(order.service ?? 0), total: Number(order.total ?? 0),
       refundedAmount: Number(order.refunded_amount ?? 0),
       paymentMethod: order.payment_method ?? null,
       items: (order.order_items ?? []).map(item => ({ name: item.product_name, quantity: Number(item.quantity),
@@ -1214,10 +1230,33 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
     table_moved: "نقل الطاولة",
   };
 
+  // What the cashier typed, as money. A percentage is read on the bill's items
+  // before the discount, and the database repeats the same rule when it saves.
+  const discountPercentValue = discountType === "percent" ? Number(discount) || 0 : null;
+  const discountPercentInvalid = discountPercentValue != null && discountPercentValue > MAX_DISCOUNT_PERCENT;
   const totals = useMemo(
-    () => computeTotals(cart, Number(discount) || 0, Number(tenant.vat_percent) || 0, tenant.prices_include_vat, Number(tenant.service_percent) || 0),
-    [cart, discount, tenant.vat_percent, tenant.prices_include_vat, tenant.service_percent],
+    () => computeTotals(cart, Number(discount) || 0, Number(tenant.vat_percent) || 0, tenant.prices_include_vat, Number(tenant.service_percent) || 0, discountPercentValue),
+    [cart, discount, discountPercentValue, tenant.vat_percent, tenant.prices_include_vat, tenant.service_percent],
   );
+
+  /**
+   * The discount as the two database calls take it: a fixed amount, or a
+   * percentage. A percentage of zero is no discount, so it goes in as an amount
+   * and the bill is left with nothing to explain.
+   */
+  function discountForRpc(): { _discount: number | null; _discount_percent: number | null } {
+    const typed = Number(discount) || 0;
+    if (discountType === "percent" && typed > 0) {
+      return { _discount: null, _discount_percent: Math.min(typed, MAX_DISCOUNT_PERCENT) };
+    }
+    return { _discount: typed, _discount_percent: null };
+  }
+
+  function assertDiscountValid() {
+    if (discountPercentInvalid) {
+      throw new Error(`نسبة الخصم لا تزيد عن ${MAX_DISCOUNT_PERCENT}%.`);
+    }
+  }
 
   const products = useMemo(() => {
     if (!categoryId) return [];
@@ -1241,6 +1280,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       if (!branchId) throw new Error("اختر الفرع أولاً.");
       if (!session?.id) throw new Error("لا توجد وردية مفتوحة.");
       if (!cart.length) throw new Error("السلة فارغة.");
+      assertDiscountValid();
       const soldOutLine = cart.find((line) => soldOut.has(line.variantId));
       if (soldOutLine) throw new Error(`«${soldOutLine.name}» نفدت كميته. شيله من السلة قبل إرسال الطلب.`);
       if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
@@ -1262,7 +1302,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _items: saleItems(cart),
         _order_type: orderType,
         _table_label: tableLabel.trim() || null,
-        _discount: Number(discount) || 0,
+        ...discountForRpc(),
         _notes: notes.trim() || null,
         _append: append,
         ...(target ? { _append_order: target } : {}),
@@ -1290,6 +1330,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       setMessage("تم إرسال الطلب للباريستا بنجاح. لو الطاولة كانت مفتوحة، الطلب اتضاف على نفس الفاتورة.");
       setCart([]);
       setDiscount("0");
+      setDiscountType("amount");
       setOrderType("dine_in");
       setTableLabel("");
       setNotes("");
@@ -1316,6 +1357,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       if (!editingOrderId) throw new Error("لا يوجد طلب قيد التعديل.");
       if (!session?.id) throw new Error("الوردية غير مفتوحة.");
       if (!cart.length) throw new Error("لا يمكن حفظ طلب فارغ.");
+      assertDiscountValid();
       if (orderType === "dine_in" && !tableLabel.trim()) throw new Error("اكتب رقم الطاولة.");
       if (orderType === "delivery") {
         if (!deliveryName.trim()) throw new Error("اكتب اسم العميل للتوصيل.");
@@ -1327,7 +1369,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         _items: saleItems(cart),
         _order_type: orderType,
         _table_label: tableLabel.trim() || null,
-        _discount: Number(discount) || 0,
+        ...discountForRpc(),
         _notes: notes.trim() || null,
       });
       if (error) throw error;
@@ -1342,6 +1384,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       setEditingOrderId(null);
       setCart([]);
       setDiscount("0");
+      setDiscountType("amount");
       setOrderType("dine_in");
       setTableLabel("");
       setNotes("");
@@ -1483,6 +1526,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       ordersCount: summary.paidCount,
       sales: summary.sales,
       discount: summary.discount,
+      ...(summary.discountPercentBills
+        ? {
+            discountAmountPart: summary.discountAmountPart ?? 0,
+            discountPercentPart: summary.discountPercentPart ?? 0,
+            discountPercentBills: summary.discountPercentBills,
+          }
+        : {}),
       tax: summary.tax,
       methods: summary.methods,
       openingBalance: summary.openingBalance,
@@ -1633,6 +1683,13 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
           unpaidTotal: Number(summary.unpaid.total),
           cash: Number(summary.drawer.cash_in),
           discount: Number(summary.discount),
+          ...(Number(summary.discount_percent_bills ?? 0) > 0
+            ? {
+                discountAmountPart: Number(summary.discount_amount_part ?? 0),
+                discountPercentPart: Number(summary.discount_percent_part ?? 0),
+                discountPercentBills: Number(summary.discount_percent_bills ?? 0),
+              }
+            : {}),
           tax: Number(summary.tax),
           openingBalance: Number(summary.session.opening_balance),
           expected: Number(summary.session.expected_balance ?? 0),
@@ -1994,7 +2051,8 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         orderType,
         tableLabel: tableLabel.trim() || null,
         notes: [notes.trim(), deliveryNote].filter(Boolean).join(" | ") || null,
-        discount: Number(discount) || 0,
+        discount: totals.discount,
+        discountPercent: totals.discountPercent ?? null,
         subtotal: totals.subtotal,
         tax: totals.tax,
         total: totals.total,
@@ -2021,6 +2079,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       }
       setCart([]);
       setDiscount("0");
+      setDiscountType("amount");
       setOrderType("dine_in");
       setTableLabel("");
       setNotes("");
@@ -2050,6 +2109,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
         notes: [sale.notes, "أوفلاين — لم تُرسل للسيرفر بعد"].filter(Boolean).join(" | "),
         subtotal: sale.subtotal,
         discount: sale.discount,
+        discountPercent: sale.discountPercent ?? null,
         tax: sale.tax,
         total: sale.total,
         paymentMethod: sale.method,
@@ -2261,7 +2321,12 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
       quantity: Number(item.quantity),
       notes: item.notes ?? undefined,
     })));
-    setDiscount(String(Number(order.discount ?? 0)));
+    // The bill keeps its own kind of discount when it comes back for editing.
+    const editPercent = order.discount_percent != null && Number(order.discount_percent) > 0
+      ? Number(order.discount_percent)
+      : null;
+    setDiscountType(editPercent != null ? "percent" : "amount");
+    setDiscount(String(editPercent ?? Number(order.discount ?? 0)));
     setOrderType(order.order_type as OrderType);
     setTableLabel(order.table_label ?? "");
     setNotes(order.notes ?? "");
@@ -3010,6 +3075,14 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               ["قيمة غير المحصل", money(closedShiftSummary.unpaidTotal, shiftCurrency)],
               ["كاش في الدرج", money(closedShiftSummary.cash, shiftCurrency)],
               ["الخصومات", money(closedShiftSummary.discount, shiftCurrency)],
+              // A shift that took a percentage discount names that part, so the
+              // owner can tell it from a fixed amount.
+              ...(closedShiftSummary.discountPercentBills
+                ? [[
+                    `خصومات بنسبة % (${closedShiftSummary.discountPercentBills})`,
+                    money(closedShiftSummary.discountPercentPart ?? 0, shiftCurrency),
+                  ] as [string, string][]]
+                : []),
             ] as [string, string][]).map(([label, value]) => (
               <div key={label} className="rounded-lg border bg-card p-2">
                 <p className="text-xs text-muted-foreground">{label}</p>
@@ -3249,6 +3322,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                         setEditingOrderId(null);
                         setCart([]);
                         setDiscount("0");
+                        setDiscountType("amount");
                         setOrderType("dine_in");
                         setTableLabel(group.tableLabel);
                         setAppendTarget(groupOrders[0]?.id ?? null);
@@ -3394,7 +3468,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
               <h3 className="text-xl font-black">{editingOrderId ? "تعديل طلب قائم" : "عملية بيع جديدة"}</h3>
               <p className="text-sm text-muted-foreground">{editingOrderId ? "عدّل الأصناف والكميات والخصم والطاولة ثم أعد الإرسال للباريستا" : "اختر المنتجات وأضفها إلى الفاتورة"}</p>
             </div>
-            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
+            <button onClick={() => { setEditingOrderId(null); setCart([]); setDiscount("0"); setDiscountType("amount"); setTableLabel(""); setNotes(""); setScreen("operations"); }} className="rounded-xl border px-4 py-2 text-sm">إلغاء والعودة للعمليات</button>
           </div>
 
           <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3 xl:grid-cols-[210px_minmax(400px,1.8fr)_minmax(260px,0.9fr)] xl:gap-4">
@@ -3456,9 +3530,41 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
                     </label>
                   </div>
                 )}
-                <label className="block text-sm font-semibold">الخصم بالجنيه
-                  <input type="number" min="0" max={totals.subtotal} value={discount} onChange={(e) => setDiscount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3" />
-                </label>
+                <div className="block text-sm font-semibold">
+                  <span>الخصم</span>
+                  <div className="mt-1 flex gap-2">
+                    <div role="group" aria-label="نوع الخصم" className="flex shrink-0 overflow-hidden rounded-lg border">
+                      {DISCOUNT_TYPES.map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          aria-pressed={discountType === kind}
+                          onClick={() => { setDiscountType(kind); setDiscount("0"); }}
+                          className={`h-10 px-3 text-sm font-bold ${discountType === kind ? "bg-primary text-primary-foreground" : "bg-background"}`}
+                        >
+                          {kind === "amount" ? "مبلغ" : "نسبة %"}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max={discountType === "percent" ? MAX_DISCOUNT_PERCENT : totals.subtotal}
+                      value={discount}
+                      onChange={(e) => setDiscount(e.target.value)}
+                      aria-label={discountType === "percent" ? "نسبة الخصم" : "الخصم بالجنيه"}
+                      className="h-10 w-full rounded-lg border bg-background px-3"
+                    />
+                  </div>
+                  <p className={`mt-1 text-xs ${discountPercentInvalid ? "font-bold text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
+                    {discountType === "percent"
+                      ? discountPercentInvalid
+                        ? `النسبة لا تزيد عن ${MAX_DISCOUNT_PERCENT}%.`
+                        : `النسبة على إجمالي ${money(totals.subtotal, tenant.currency)} = خصم ${money(totals.discount, tenant.currency)}`
+                      : `الخصم بالجنيه على إجمالي ${money(totals.subtotal, tenant.currency)}`}
+                  </p>
+                </div>
                 <label className="block text-sm font-semibold">ملاحظات الطلب / العميل
                   <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} className="mt-1 w-full rounded-lg border bg-background p-3" placeholder="ملاحظات عامة على الطلب أو طلبات العميل..." />
                 </label>
@@ -3466,7 +3572,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
 
               <div className="space-y-2 border-t pt-4 text-sm">
                 <div className="flex justify-between"><span>الإجمالي قبل الخصم</span><b>{money(totals.subtotal, tenant.currency)}</b></div>
-                <div className="flex justify-between"><span>الخصم</span><b>{money(totals.discount, tenant.currency)}</b></div>
+                <div className="flex justify-between"><span>الخصم{totals.discountPercent ? ` (${totals.discountPercent}%)` : ""}</span><b>{money(totals.discount, tenant.currency)}</b></div>
                 <div className="flex justify-between"><span>الخدمة</span><b>{money(totals.service, tenant.currency)}</b></div>
                 <div className="flex justify-between"><span>الضريبة</span><b>{money(totals.tax, tenant.currency)}</b></div>
                 <div className="flex justify-between border-t pt-3 text-lg font-black"><span>الإجمالي</span><span className="text-primary">{money(totals.total, tenant.currency)}</span></div>
@@ -3644,7 +3750,7 @@ function Cashier({ tenantId, preferredBranch, canCollect, canOpenShift, role }: 
             </div>
             <div className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between"><span>قبل الخصم</span><b>{money(Number(selectedOrder.subtotal ?? 0), tenant.currency)}</b></div>
-              <div className="flex justify-between"><span>الخصم</span><b>{money(Number(selectedOrder.discount ?? 0), tenant.currency)}</b></div>
+              <div className="flex justify-between"><span>الخصم{Number(selectedOrder.discount_percent ?? 0) > 0 ? ` (${Number(selectedOrder.discount_percent)}%)` : ""}</span><b>{money(Number(selectedOrder.discount ?? 0), tenant.currency)}</b></div>
               <div className="flex justify-between"><span>الضريبة</span><b>{money(Number(selectedOrder.tax ?? 0), tenant.currency)}</b></div>
               <div className="flex justify-between border-t pt-3 text-xl font-black"><span>الإجمالي</span><span className="text-primary">{money(Number(selectedOrder.total), tenant.currency)}</span></div>
               {orderRefundedTotal > 0 && (

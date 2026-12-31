@@ -10,6 +10,11 @@ export type CafePrintOrder = {
   notes: string | null;
   subtotal: number;
   discount: number;
+  /**
+   * The percentage the discount was taken as, when the cashier took it as a
+   * percentage. Empty on a bill with no discount or with a fixed one.
+   */
+  discountPercent?: number | null;
   tax: number;
   /** The service charge the bill carries; bills from before it existed leave it out. */
   service?: number;
@@ -52,6 +57,13 @@ function brandMark(): string {
 
 function money(value: number, currency: string): string {
   return `${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${escapePrintHtml(currency)}`;
+}
+
+/** A discount percentage as the paper shows it: 10, or 12.5 when it has a fraction. */
+function formatPercent(value: number): string {
+  const percent = Number(value);
+  if (!Number.isFinite(percent)) return "0";
+  return Number.isInteger(percent) ? String(percent) : String(Math.round(percent * 100) / 100);
 }
 
 /** How every method is named on paper, in both languages. */
@@ -505,6 +517,15 @@ function moneyDocumentHtml(params: {
       ) / 100,
     );
 
+  // A percentage bill says so on the paper, so the guest and the cashier read the
+  // same reason for the number. A fixed discount prints exactly as before.
+  const percentValue = order.discountPercent != null && Number(order.discountPercent) > 0
+    ? Number(order.discountPercent)
+    : null;
+  const discountLabel = percentValue != null
+    ? tr(`خصم ${formatPercent(percentValue)}%`, `Discount ${formatPercent(percentValue)}%`)
+    : tr("خصم", "Discount");
+
   const infoCells = [
     `<div class="c"><span>${tr("طلب", "Order")}</span><b>${escapePrintHtml(order.orderNumber)}</b></div>`,
   ];
@@ -664,7 +685,7 @@ function moneyDocumentHtml(params: {
     <div class="t"><span>${tr("الإجمالي", "Subtotal")}</span><b>${amount(order.subtotal)}</b></div>
     <div class="t"><span>${tr("خدمة", "Service")}</span><b>${amount(service)}</b></div>
     <div class="t"><span>${tr("الضريبة", "Tax")}</span><b>${amount(order.tax)}</b></div>
-    <div class="t"><span>${tr("خصم", "Discount")}</span><b>${amount(order.discount)}</b></div>
+    <div class="t"><span>${discountLabel}</span><b>${amount(order.discount)}</b></div>
   </div>
   <div class="net">
     <div class="netrow"><span>${tr("الصافي", "Net")}</span><b>${amount(order.total)} <small>${escapePrintHtml(currencyLabel)}</small></b></div>${refundRows}
@@ -695,6 +716,14 @@ export type ShiftReportInput = {
   ordersCount: number;
   sales: number;
   discount: number;
+  /**
+   * The same discounts split by how the cashier took them: bills with a fixed
+   * amount, and bills with a percentage. Absent on a shift that took none, and
+   * on an answer from a database that does not report the split yet.
+   */
+  discountAmountPart?: number;
+  discountPercentPart?: number;
+  discountPercentBills?: number;
   tax: number;
   /** Service charge collected in the shift, when the cafe charges one. */
   service?: number;
@@ -922,6 +951,18 @@ function shiftCloseSheetBody(input: ShiftReportInput): string {
   if (input.refundsTotal && input.refundsTotal > 0) {
     notes.push(`${tr("إجمالي المرتجعات", "Refunds")}: ${amount(input.refundsTotal)}`);
   }
+  // A shift that took a percentage discount says so here, next to the discount
+  // total, so the owner can tell a 10% bill from a 10-pound one. A shift with
+  // only fixed discounts prints exactly as it did before.
+  const percentBills = Number(input.discountPercentBills ?? 0);
+  const percentPart = Number(input.discountPercentPart ?? 0);
+  const amountPart = Number(input.discountAmountPart ?? 0);
+  const percentDiscountRows = percentBills > 0
+    ? `<table class="discounts">
+    <tr><td>${escapePrintHtml(tr("خصم مبلغ ثابت", "Fixed-amount discounts"))}</td><td class="amount">${escapePrintHtml(amount(amountPart))}</td></tr>
+    <tr><td>${escapePrintHtml(tr("خصم نسبة %", "Percentage discounts"))}<small> · ${escapePrintHtml(percentBills)}</small></td><td class="amount">${escapePrintHtml(amount(percentPart))}</td></tr>
+  </table>`
+    : "";
   const printedAt = input.printedAt ?? new Date().toISOString();
 
   return `
@@ -948,6 +989,7 @@ function shiftCloseSheetBody(input: ShiftReportInput): string {
     <div><span>${escapePrintHtml(tr("ضريبة", "Tax"))}</span><b>${escapePrintHtml(amount(input.tax))}</b></div>
     <div><span>${escapePrintHtml(tr("خدمة", "Service"))}</span><b>${escapePrintHtml(amount(input.service ?? 0))}</b></div>
   </div>
+  ${percentDiscountRows}
 
   <h2>${escapePrintHtml(tr("طرق الدفع", "Payment methods"))}</h2>
   <table>${methodRows}</table>

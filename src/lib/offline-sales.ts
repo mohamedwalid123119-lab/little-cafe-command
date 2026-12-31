@@ -34,6 +34,8 @@ export interface OfflineSale {
   tableLabel: string | null;
   notes: string | null;
   discount: number;
+  /** The percentage the discount was taken as, when the till took it as one. */
+  discountPercent?: number | null;
   subtotal: number;
   tax: number;
   total: number;

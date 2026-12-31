@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCafePrintHtml, buildRefundSlipHtml, escapePrintHtml } from "./printing";
+import { buildCafePrintHtml, buildRefundSlipHtml, buildShiftReportHtml, escapePrintHtml } from "./printing";
 
 const order = {
   orderNumber: 42,
@@ -204,5 +204,39 @@ describe("cafe print templates", () => {
     expect(html).toContain("إلغاء صنف بطلب المالك");
     expect(html).toContain("25.00");
     expect(html).toContain("تم إرجاع المخزون");
+  });
+});
+
+describe("discount kind on the paper", () => {
+  it("a percentage bill names its percentage next to the amount", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: { ...order, discount: 12, discountPercent: 10 },
+    });
+    expect(html).toContain("خصم 10%");
+    expect(html).toContain("12.00");
+  });
+
+  it("a fixed discount prints exactly the label it always printed", () => {
+    const html = buildCafePrintHtml({
+      kind: "receipt",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: { ...order, discount: 12 },
+    });
+    expect(html).toContain(">خصم<");
+    expect(html).not.toContain("خصم 10%");
+  });
+
+  it("a fractional percentage keeps its fraction", () => {
+    const html = buildCafePrintHtml({
+      kind: "customer_bill",
+      cafeName: "CAFE OS",
+      currency: "EGP",
+      order: { ...order, discount: 36.25, discountPercent: 12.5 },
+    });
+    expect(html).toContain("خصم 12.5%");
   });
 });

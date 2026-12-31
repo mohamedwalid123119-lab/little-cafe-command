@@ -241,3 +241,46 @@ describe("what a shift collected, split by where the money went", () => {
     });
   });
 });
+
+describe("percentage discounts on the close sheet", () => {
+  const withPercent: ShiftReportInput = {
+    ...tillInput,
+    discount: 90.25,
+    discountAmountPart: 25,
+    discountPercentPart: 65.25,
+    discountPercentBills: 2,
+  };
+
+  it("names the percentage part next to the fixed one", () => {
+    const html = buildShiftReportHtml(withPercent);
+    expect(html).toContain("خصم نسبة %");
+    expect(html).toContain("خصم مبلغ ثابت");
+    expect(html).toContain("65.25 EGP");
+    expect(html).toContain("25 EGP");
+  });
+
+  it("a shift with fixed discounts only prints the sheet it always printed", () => {
+    const html = buildShiftReportHtml(tillInput);
+    expect(html).not.toContain("خصم نسبة %");
+    expect(html).toContain("خصم");
+  });
+
+  it("the summary's split reaches the sheet through buildShiftReportInput", () => {
+    const built = buildShiftReportInput(
+      { ...summary, discount: 90.25, discount_amount_part: 25, discount_percent_part: 65.25, discount_percent_bills: 2 },
+      context,
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.input.discountPercentPart).toBe(65.25);
+    expect(built.input.discountAmountPart).toBe(25);
+    expect(built.input.discountPercentBills).toBe(2);
+  });
+
+  it("a summary without the split carries none, so the sheet stays as it was", () => {
+    const built = buildShiftReportInput(summary, context);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.input.discountPercentBills).toBeUndefined();
+  });
+});

@@ -95,7 +95,8 @@ async function replaySale(
         })),
         _order_type: sale.orderType,
         _table_label: sale.tableLabel,
-        _discount: sale.discount,
+        _discount: sale.discountPercent ? null : sale.discount,
+        _discount_percent: sale.discountPercent ?? null,
         _notes: sale.notes,
         // A queued sale is its own ticket. The database also has an overload
         // that appends to a table's open ticket, and leaving the flag out makes

@@ -133,27 +133,74 @@ export const itemCount = (lines: CartLine[]) => lines.reduce((s, l) => s + l.qua
 export interface Totals {
   subtotal: number;
   discount: number;
+  /** The percentage the discount was taken as, when it was a percentage bill. */
+  discountPercent?: number | null;
   service: number;
   tax: number;
   total: number;
 }
 
 /**
+ * How the cashier typed the discount: money off the bill, or a percentage of it.
+ * The fixed amount is the old behaviour and keeps its exact rules.
+ */
+export type DiscountType = "amount" | "percent";
+
+export const DISCOUNT_TYPES = ["amount", "percent"] as const;
+
+/** A percentage above this is not a discount the till accepts. */
+export const MAX_DISCOUNT_PERCENT = 100;
+
+/**
+ * The discount in money, from either kind. A percentage is taken on the bill's
+ * items before the discount, and can never take off more than they are worth.
+ * The database repeats these rules; this only keeps the screen in step with it.
+ */
+export function discountAmount(subtotal: number, type: DiscountType, value: number): number {
+  const sub = Math.max(0, Number.isFinite(subtotal) ? subtotal : 0);
+  const raw = Number.isFinite(value) ? value : 0;
+  if (type === "percent") {
+    const percent = Math.min(Math.max(raw, 0), MAX_DISCOUNT_PERCENT);
+    return r2(Math.min((sub * percent) / 100, sub));
+  }
+  return r2(Math.min(Math.max(raw, 0), sub));
+}
+
+/**
  * Same rules as public.create_sale: discount capped to subtotal, the service charge
  * taken on the discounted items, then VAT on the items plus the service, whether the
  * menu prices include VAT or the VAT is added on top.
+ *
+ * A percentage discount is read on the subtotal, so the paper, the screen and the
+ * saved bill all carry the same number.
  */
-export function computeTotals(lines: CartLine[], discount: number, vatPercent: number, pricesIncludeVat: boolean, servicePercent = 0): Totals {
+export function computeTotals(
+  lines: CartLine[],
+  discount: number,
+  vatPercent: number,
+  pricesIncludeVat: boolean,
+  servicePercent = 0,
+  discountPercent: number | null = null,
+): Totals {
   const subtotal = r2(lines.reduce((s, l) => s + lineTotal(l), 0));
-  const disc = r2(Math.min(Math.max(Number.isFinite(discount) ? discount : 0, 0), subtotal));
+  const percent = discountPercent != null && Number.isFinite(Number(discountPercent))
+    ? Math.min(Math.max(Number(discountPercent), 0), MAX_DISCOUNT_PERCENT)
+    : null;
+  const disc = percent != null
+    ? discountAmount(subtotal, "percent", percent)
+    : r2(Math.min(Math.max(Number.isFinite(discount) ? discount : 0, 0), subtotal));
+  const savedPercent = percent != null && disc > 0 ? r2(percent) : null;
   const vat = Number(vatPercent) || 0;
   const service = r2(((subtotal - disc) * (Number(servicePercent) || 0)) / 100);
+  // The percentage rides along only on a bill that has one, so a fixed discount
+  // keeps the exact object it always returned.
+  const percentKey = savedPercent != null ? { discountPercent: savedPercent } : {};
   if (pricesIncludeVat) {
     const total = r2(subtotal - disc + service);
-    return { subtotal, discount: disc, service, tax: r2(total - total / (1 + vat / 100)), total };
+    return { subtotal, discount: disc, ...percentKey, service, tax: r2(total - total / (1 + vat / 100)), total };
   }
   const tax = r2(((subtotal - disc + service) * vat) / 100);
-  return { subtotal, discount: disc, service, tax, total: r2(subtotal - disc + service + tax) };
+  return { subtotal, discount: disc, ...percentKey, service, tax, total: r2(subtotal - disc + service + tax) };
 }
 
 /** Change to hand back for a cash payment; null when the amount received is not enough. */

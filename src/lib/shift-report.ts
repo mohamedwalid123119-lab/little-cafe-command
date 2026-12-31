@@ -22,6 +22,10 @@ export type ShiftSummaryPayload = {
   orders_count: number;
   sales: number;
   discount: number;
+  /** The same discounts split by kind: bills with a fixed amount, bills with a percentage. */
+  discount_amount_part?: number;
+  discount_percent_part?: number;
+  discount_percent_bills?: number;
   tax: number;
   service?: number;
   methods: Array<{ method: string; orders_count: number; total: number }>;
@@ -140,6 +144,15 @@ export function buildShiftReportInput(
     ordersCount: Number(summary.orders_count ?? 0),
     sales: Number(summary.sales ?? 0),
     discount: Number(summary.discount ?? 0),
+    // Only carried when the shift took a percentage discount, so a shift with
+    // fixed discounts only keeps the sheet it printed before.
+    ...(Number(summary.discount_percent_bills ?? 0) > 0
+      ? {
+          discountAmountPart: Number(summary.discount_amount_part ?? 0),
+          discountPercentPart: Number(summary.discount_percent_part ?? 0),
+          discountPercentBills: Number(summary.discount_percent_bills ?? 0),
+        }
+      : {}),
     tax: Number(summary.tax ?? 0),
     service: Number(summary.service ?? 0),
     methods: (summary.methods ?? []).map((row) => ({
