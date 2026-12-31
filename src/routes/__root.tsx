@@ -97,6 +97,7 @@ export const Route = createRootRouteWithContext<{
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", content: IS_CONTROL_APP ? "#09090b" : "#0b0b0d" },
+      { name: "google-site-verification", content: "0-hJLWD9Sb3ft_shmpgVCh0Gf178MYeFKJQ4t44a1Lk" },
       { title: IS_CONTROL_APP ? "CAFE OS Control — مركز التحكم" : "CAFE OS | نظام كافيهات مصر — إدارة كافيهات ومبيعات ومخزون وتكاليف" },
       {
         name: "description",
